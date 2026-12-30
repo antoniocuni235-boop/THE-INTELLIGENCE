@@ -155,3 +155,20 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 - Cap memoria alti ma finiti per evitare crescita illimitata: 5.000 memorie strutturate, 300 note per NPC, 1.000 messaggi/decisioni/studi.
 - NPC 3D più umani: proporzioni/volti variati, occhi con blink/gaze, guance/mascella/capelli laterali, avambracci/mani, respiro, postura seduta con typing, camminata con rollio e gesti. Restano chiaramente etichettati **NPC AI / persone simulate, non umani veri**; Three.js non è fotorealismo MetaHuman.
 - Capital/MT5 non collegati da questa modifica; `realMoneyLocked=true` resta forzato anche dopo normalizzazione/migrazione.
+
+
+## Protezione scadenza Render Free 28/01/2027 — mirror permanente
+
+Il PostgreSQL gratuito Render scade il **28 gennaio 2027**: senza migrazione memoria/storico si perdono. Protezione implementata:
+
+1. Crea PostgreSQL permanente (Neon, Supabase o piano pagato) e imposta **`BACKUP_DATABASE_URL` solo nei secret Render**, mai GitHub/chat/frontend. Se serve SSL fuori dall'URL: `BACKUP_DATABASE_SSL=true`.
+2. Riavvia/deploy: ogni salvataggio stato viene **mirrorato automaticamente** su primario `DATABASE_URL` e backup, stessa tabella `centramind_state`. Verifica `/api/health`: `persistence.backupConfigured=true`, `backupHealthy=true`, `backupLastSavedAt` recente. Nessun URL/segreto è esposto.
+3. All'avvio vince lo stato DB più recente (`updated_at`): se primario è vuoto, cade o è più vecchio, carica backup e lo rimigra nel primario; se backup è vuoto/più vecchio, viene riempito dal primario.
+4. Prima della scadenza fai anche dump manuale da macchina sicura, usando variabili d'ambiente locali mai committate:
+   ```bash
+   pg_dump "$DATABASE_URL" --format=custom --file=centramind-backup.dump
+   pg_restore --clean --if-exists --no-owner --dbname="$BACKUP_DATABASE_URL" centramind-backup.dump
+   ```
+5. Switch definitivo prima del 28/01/2027: su Render imposta `DATABASE_URL` = URL PostgreSQL permanente (ex backup), riavvia, verifica health `mode:"postgres"`, `healthy:true`, memorie/agenti presenti; poi rimuovi o sostituisci `BACKUP_DATABASE_URL` con un secondo backup. Non aspettare cancellazione Render.
+
+Capital/MT5 non sono toccati da questa protezione; `realMoneyLocked=true` resta forzato.
