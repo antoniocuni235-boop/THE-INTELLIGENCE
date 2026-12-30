@@ -14,6 +14,9 @@ import type {
 } from '../shared/types';
 import {
   buildBacklitBookshelf,
+  buildCeilingLightRig,
+  buildGlassDoorway,
+  buildProfessionalWorkstation,
   buildBilliardPoolTable,
   buildBistroTableSet,
   buildCurvedSectionalSofa,
@@ -153,6 +156,19 @@ const WORLD_WALL_SPOTS: Array<{ x: number; z: number; rotY: number; seated: bool
   { x: 6.4, z: -1.0, rotY: Math.PI, seated: false },
 ];
 
+const EXPLORE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean; mission: NpcRig['mission'] }> = [
+  { x: 13.4, z: -10.2, rotY: Math.PI, seated: false, mission: 'RESEARCH' }, // north library
+  { x: 8.0, z: 7.0, rotY: Math.PI / 2, seated: false, mission: 'RESEARCH' }, // holo globe west
+  { x: 11.2, z: 7.0, rotY: -Math.PI / 2, seated: false, mission: 'RESEARCH' }, // holo globe east
+  { x: 16.4, z: 9.4, rotY: -Math.PI / 2, seated: false, mission: 'RESEARCH' }, // whiteboard
+  { x: -3.4, z: 5.2, rotY: -Math.PI / 2, seated: false, mission: 'LOUNGE' }, // aquarium
+  { x: -15.6, z: 7.0, rotY: -Math.PI / 2, seated: false, mission: 'LOUNGE' }, // cinema wall
+  { x: -13.8, z: 2.2, rotY: Math.PI, seated: false, mission: 'EXEC' }, // reception
+  { x: 0, z: -9.6, rotY: Math.PI, seated: false, mission: 'WORLD_WALL' }, // hero wall
+  { x: -9.4, z: -9.8, rotY: Math.PI, seated: false, mission: 'RESEARCH' }, // brain wall
+  { x: 8.6, z: -9.8, rotY: Math.PI, seated: false, mission: 'WORLD_WALL' }, // candle wall
+];
+
 interface NpcRig {
   agentId: string;
   deskIndex: number;
@@ -182,6 +198,9 @@ interface NpcRig {
   waitTimer: number;
   lastDirectiveStamp: string | null;
   lastZone: Agent['currentZone'];
+  tablet: THREE.Group;
+  headset: THREE.Group;
+  missionCycle: number;
 }
 
 const _v1 = new THREE.Vector3();
@@ -438,6 +457,54 @@ function buildRealisticHumanRig(
     head.add(gL, gR);
   }
 
+  // Tablet carried in left hand while walking / presenting (hidden while typing)
+  const tablet = new THREE.Group();
+  const tabBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.17, 0.24, 0.012),
+    new THREE.MeshStandardMaterial({ color: '#0c0f14', roughness: 0.35, metalness: 0.7 }),
+  );
+  const tabScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.15, 0.215),
+    new THREE.MeshBasicMaterial({ color: '#123a5c' }),
+  );
+  tabScreen.position.z = 0.008;
+  const tabChart = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.12, 0.05),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' }),
+  );
+  tabChart.position.set(0, 0.04, 0.009);
+  tablet.add(tabBody, tabScreen, tabChart);
+  tablet.position.set(0, -0.42, 0.1);
+  tablet.rotation.x = -0.7;
+  tablet.visible = false;
+  leftForearm.add(tablet);
+
+  // Headset with boom mic, worn by some NPCs at their desk
+  const headset = new THREE.Group();
+  const bandMesh = new THREE.Mesh(
+    new THREE.TorusGeometry(0.145, 0.013, 8, 20, Math.PI),
+    new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.45, metalness: 0.5 }),
+  );
+  bandMesh.rotation.z = 0;
+  const cupGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.035, 12);
+  const cupMat = new THREE.MeshStandardMaterial({ color: '#141a24', roughness: 0.5, metalness: 0.4 });
+  const cupL = new THREE.Mesh(cupGeo, cupMat);
+  cupL.rotation.z = Math.PI / 2;
+  cupL.position.set(-0.14, -0.01, 0);
+  const cupR = cupL.clone();
+  cupR.position.x = 0.14;
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.16, 6), cupMat);
+  boom.position.set(0.11, -0.07, 0.07);
+  boom.rotation.set(0.9, 0, 0.7);
+  const micTip = new THREE.Mesh(
+    new THREE.SphereGeometry(0.013, 8, 6),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' }),
+  );
+  micTip.position.set(0.055, -0.105, 0.125);
+  headset.add(bandMesh, cupL, cupR, boom, micTip);
+  headset.visible = deskIdx % 3 === 0;
+  head.add(headset);
+
   // Subtle status ring indicator above shoulder (static, no pulse animation)
   const statusDot = new THREE.Mesh(
     new THREE.SphereGeometry(0.045, 8, 8),
@@ -457,7 +524,12 @@ function buildRealisticHumanRig(
   root.add(hitMesh);
 
   const slot = DESK_SLOTS[deskIdx % DESK_SLOTS.length];
-  const homePos = new THREE.Vector3(slot.x, 0, slot.z + (slot.rotY === Math.PI ? 0.68 : -0.68));
+  // Chair offset (local -Z) rotated into world space for every desk orientation
+  const homePos = new THREE.Vector3(
+    slot.x - Math.sin(slot.rotY) * 0.68,
+    0,
+    slot.z - Math.cos(slot.rotY) * 0.68,
+  );
   root.position.copy(homePos);
   root.rotation.y = slot.rotY;
 
@@ -490,22 +562,55 @@ function buildRealisticHumanRig(
     waitTimer: 6 + (deskIdx % 8) * 1.9,
     lastDirectiveStamp: agent.directive?.issuedAt ?? null,
     lastZone: agent.currentZone,
+    tablet,
+    headset,
+    missionCycle: deskIdx,
   };
 }
 
+/**
+ * Corridor-graph routing so NPCs enter every room through real openings:
+ * central glass doorway (x=0, z=1.6) between Trading Floor and south rooms,
+ * central spine corridor (x=0) between Profit Lounge and Research Academy,
+ * desk aisles at z=-2.5 / z=3.4 so they never walk through workstations.
+ */
 function buildCleanPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
   const pts: THREE.Vector3[] = [];
-  if (from.distanceTo(to) < 1.8) {
+  const push = (x: number, z: number) => {
+    const last = pts[pts.length - 1];
+    if (!last || Math.hypot(last.x - x, last.z - z) > 0.35) pts.push(new THREE.Vector3(x, 0, z));
+  };
+  if (from.distanceTo(to) < 1.6) {
     pts.push(to.clone());
     return pts;
   }
-  const crossNorth = from.z < 1.6 && to.z >= 1.6;
-  const crossSouth = from.z >= 1.6 && to.z < 1.6;
-  if (crossNorth || crossSouth) {
-    // Pass cleanly through central marble portal (x=0, z=1.6)
-    pts.push(new THREE.Vector3(0, 0, from.z < 1.6 ? -0.6 : 3.2));
-    pts.push(new THREE.Vector3(0, 0, 1.6));
-    pts.push(new THREE.Vector3(0, 0, to.z < 1.6 ? -0.6 : 3.2));
+  const fromNorth = from.z < 1.6;
+  const toNorth = to.z < 1.6;
+  const fromWest = from.x < -1.3;
+  const toWest = to.x < -1.3;
+  const fromEast = from.x > 1.3;
+  const toEast = to.x > 1.3;
+
+  if (fromNorth !== toNorth) {
+    // Through the central sliding glass doorway
+    push(from.x, fromNorth ? -0.4 : 3.4);
+    push(0, fromNorth ? -0.4 : 3.4);
+    push(0, 1.6);
+    push(0, toNorth ? -0.4 : 3.4);
+    push(to.x, toNorth ? -0.4 : 3.4);
+  } else if (!fromNorth && ((fromWest && toEast) || (fromEast && toWest))) {
+    // Lounge <-> Academy: via central spine corridor, never through spine walls
+    push(fromWest ? -2.2 : 2.2, from.z);
+    push(0, Math.min(10.8, Math.max(3.4, from.z)));
+    push(0, Math.min(10.8, Math.max(3.4, to.z)));
+    push(toWest ? -2.2 : 2.2, to.z);
+  } else if (fromNorth && Math.abs(from.z - to.z) > 2.2) {
+    // North floor: use the central aisle between desk rows
+    push(from.x, -2.5);
+    push(to.x, -2.5);
+  } else if (!fromNorth && Math.abs(from.x - to.x) > 6) {
+    push(from.x, 3.4);
+    push(to.x, 3.4);
   }
   pts.push(to.clone());
   return pts;
@@ -569,7 +674,13 @@ export function Office3DScene({
   const [activePreset, setActivePreset] = useState<CameraPresetKey>('overview');
   const [audioOn, setAudioOn] = useState(false);
   const [labels, setLabels] = useState<OverlayLabel[]>([]);
-  const desiredPresetRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
+  const desiredPresetRef = useRef<{
+    pos: [number, number, number];
+    target: [number, number, number];
+    fromPos?: THREE.Vector3;
+    fromTarget?: THREE.Vector3;
+    t?: number;
+  } | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
   const liveCanvasesRef = useRef<{
     mt5?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
@@ -683,8 +794,11 @@ export function Office3DScene({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.18;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.toneMappingExposure = 1.22;
+    // Adaptive detail: cap pixel ratio on mobile/small screens, full on desktop
+    const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+    const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.5 : 1.85;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelCap));
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -702,8 +816,15 @@ export function Office3DScene({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.47;
-    controls.minDistance = 6;
+    controls.minPolarAngle = Math.PI * 0.08;
+    controls.minDistance = 3.2;
     controls.maxDistance = 54;
+    controls.enablePan = true;
+    controls.screenSpacePanning = false;
+    controls.panSpeed = 0.85;
+    controls.rotateSpeed = 0.72;
+    controls.zoomSpeed = 0.9;
+    controls.zoomToCursor = false;
     controls.update();
 
     const onControlStart = () => {
@@ -720,7 +841,7 @@ export function Office3DScene({
     keyLight.position.set(12, 24, 18);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
       keyLight.shadow.camera.left = -22;
       keyLight.shadow.camera.right = 22;
       keyLight.shadow.camera.top = 18;
@@ -747,18 +868,40 @@ export function Office3DScene({
     tradingGlow.position.set(0.0, 5.5, -5.5);
     scene.add(tradingGlow);
 
+    // Cinematic ceiling spots (no extra shadow maps: key light owns shadows)
+    const spotDefs: Array<[number, number, number, string, number]> = [
+      [-7, 5.4, -5.5, '#dbeafe', 55],
+      [7.5, 5.4, -5.5, '#dbeafe', 55],
+      [-9.5, 5.4, 6.8, '#ffd9a0', 48],
+      [9.6, 5.4, 6.8, '#bae6fd', 48],
+      [0, 5.4, 1.6, '#ffe9bf', 34],
+    ];
+    spotDefs.forEach(([x, y, z, color, intensity]) => {
+      const spot = new THREE.SpotLight(color, intensity, 17, Math.PI / 3.4, 0.65, 1.6);
+      spot.position.set(x, y, z);
+      spot.target.position.set(x, 0, z);
+      scene.add(spot, spot.target);
+    });
+    // Suspended linear ceiling lights + volumetric cones (hidden on software GL)
+    const ceilingRig = buildCeilingLightRig();
+    ceilingRig.cones.forEach((c) => { c.visible = !isSoftwareGl && !isMobile; });
+    scene.add(ceilingRig.group);
+
     // Night skyline backdrop outside penthouse
     scene.add(buildNightCitySkyline());
 
     // ---------- CORE PENTHOUSE ARCHITECTURE ----------
     const darkMarbleTex = makeDarkMarbleTexture(maxAniso, 6, 4);
     const marbleBumpTex = makeMarbleBumpTexture(maxAniso, 6, 4);
-    const floorMat = new THREE.MeshStandardMaterial({
+    const floorMat = new THREE.MeshPhysicalMaterial({
       map: darkMarbleTex,
       bumpMap: marbleBumpTex,
-      bumpScale: 0.018,
-      roughness: 0.16,
-      metalness: 0.24,
+      bumpScale: 0.014,
+      roughness: 0.13,
+      metalness: 0.32,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 1.25,
     });
     const wallDarkMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.52, metalness: 0.24 });
     const trimGoldMat = new THREE.MeshStandardMaterial({
@@ -834,6 +977,46 @@ export function Office3DScene({
     const divRightTop = divLeftTop.clone();
     divRightTop.position.x = 9.9;
     scene.add(divLeft, divRight, divLeftTop, divRightTop);
+
+    // Rounded cinematic corner posts with warm LED seams (reference silhouette)
+    [[-17.9, -11.9], [17.9, -11.9], [-17.9, 11.9], [17.9, 11.9]].forEach(([cx, cz]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 5.3, 18), wallDarkMat);
+      post.position.set(cx, 2.65, cz);
+      const seam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 5.3, 8), goldLedMat);
+      seam.position.set(cx * 0.982, 2.65, cz * 0.982);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.1, 18), trimGoldMat);
+      cap.position.set(cx, 5.35, cz);
+      scene.add(post, seam, cap);
+    });
+
+    // Central sliding glass doorway in the divider opening (animated by NPC proximity)
+    const doorway = buildGlassDoorway(3.5, 3.05);
+    doorway.group.position.set(0, 0, 1.6);
+    scene.add(doorway.group);
+    // Glass sidelights flanking the doorway + academy/lounge glass partitions
+    const sidelightGeo = new THREE.BoxGeometry(1.5, 3.0, 0.05);
+    [-2.55, 2.55].forEach((sx) => {
+      const sl = new THREE.Mesh(sidelightGeo, glassMat);
+      sl.position.set(sx, 1.5, 1.6);
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.06, 3.0, 0.08), trimGoldMat);
+      mullion.position.set(sx, 1.5, 1.6);
+      scene.add(sl, mullion);
+    });
+    // Floor reflection streaks under hero walls (fake glossy bounce, cheap)
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: '#38bdf8', transparent: true, opacity: 0.07, depthWrite: false,
+    });
+    const streak = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), streakMat);
+    streak.rotation.x = -Math.PI / 2;
+    streak.position.set(0, 0.012, -9.9);
+    scene.add(streak);
+    const warmStreak = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2.6),
+      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.06, depthWrite: false }),
+    );
+    warmStreak.rotation.x = -Math.PI / 2;
+    warmStreak.position.set(-9.5, 0.012, 4.2);
+    scene.add(warmStreak);
 
     // Central dark glass atrium spine separating Profit Lounge (SW) and Research Academy (SE)
     const spineL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 10.2), wallDarkMat);
@@ -975,72 +1158,43 @@ export function Office3DScene({
     const screenCache = new Map<MonitorAppKind, THREE.MeshBasicMaterial>();
     (['mt5', 'tradingview', 'quant', 'database', 'ai', 'mql5', 'news', 'backtest'] as MonitorAppKind[]).forEach((k) => {
       const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 144;
+      c.width = 512;
+      c.height = 288;
       drawMonitorAppScreen(c, k, markets, paperTrades, studies, news, mt5StatusLabel);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(4, maxAniso);
+      tex.anisotropy = Math.min(8, maxAniso);
       monitorScreenBank.push({ kind: k, canvas: c, tex });
       screenCache.set(k, new THREE.MeshBasicMaterial({ map: tex }));
     });
     liveCanvasesRef.current.monitors = monitorScreenBank;
 
-    DESK_SLOTS.forEach((slot) => {
+    const accentByKind: Record<MonitorAppKind, string> = {
+      mt5: '#22C55E', tradingview: '#38BDF8', quant: '#A78BFA', database: '#60A5FA',
+      ai: '#2DD4BF', mql5: '#F59E0B', news: '#FB7185', backtest: '#F3D27A',
+    };
+    const kindCycle: MonitorAppKind[] = ['mt5', 'tradingview', 'quant', 'database', 'ai', 'mql5', 'news', 'backtest'];
+    DESK_SLOTS.forEach((slot, slotIdx) => {
       const deskGroup = new THREE.Group();
       deskGroup.position.set(slot.x, 0, slot.z);
       deskGroup.rotation.y = slot.rotY;
 
-      const top = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.07, 0.95), deskDarkMat);
-      top.position.y = 0.76;
-      top.castShadow = true;
-      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.85), deskDarkMat);
-      legL.position.set(-0.92, 0.38, 0);
-      const legR = legL.clone();
-      legR.position.x = 0.92;
-      const trimFront = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.025, 0.02), trimGoldMat);
-      trimFront.position.set(0, 0.75, 0.48);
-      deskGroup.add(top, legL, legR, trimFront);
-
-      // Triple angled curved monitors per workstation
-      const screenMat = screenCache.get(slot.appKind)!;
-      [-0.62, 0, 0.62].forEach((ox, mi) => {
-        const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.38, 0.04), wallDarkMat);
-        bezel.position.set(ox, 1.08, 0.14 - Math.abs(ox) * 0.08);
-        bezel.rotation.y = ox * -0.25;
-        const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.32), screenMat);
-        scr.position.set(0, 0, -0.022);
-        scr.rotation.y = Math.PI;
-        if (mi === 1) {
-          const stand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.06), wallDarkMat);
-          stand.position.set(0, -0.22, 0.04);
-          bezel.add(stand);
-        }
-        bezel.add(scr);
-        deskGroup.add(bezel);
-      });
-
-      // Functional desk accessories (keyboard, mousepad, ergonomic mouse, coffee mug/tablet)
-      const padMat = new THREE.MeshStandardMaterial({ color: '#0c1018', roughness: 0.88, metalness: 0.05 });
-      const kbMat = new THREE.MeshStandardMaterial({ color: '#1e2430', roughness: 0.48, metalness: 0.35 });
-      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.006, 0.34), padMat);
-      pad.position.set(0, 0.798, -0.18);
-      const kb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.022, 0.16), kbMat);
-      kb.position.set(-0.08, 0.81, -0.18);
-      const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), kbMat);
-      mouse.scale.set(0.85, 0.5, 1.35);
-      mouse.position.set(0.28, 0.81, -0.18);
-      const mug = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.04, 0.036, 0.09, 10),
-        new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.28 }),
+      // Three distinct live screens per desk: primary app centre, related apps sides
+      const baseIdx = kindCycle.indexOf(slot.appKind);
+      const sideL = kindCycle[(baseIdx + 3) % kindCycle.length];
+      const sideR = kindCycle[(baseIdx + 5) % kindCycle.length];
+      const ws = buildProfessionalWorkstation(
+        [screenCache.get(slot.appKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
+        accentByKind[slot.appKind],
+        slotIdx,
       );
-      mug.position.set(0.68, 0.84, -0.16);
-      deskGroup.add(pad, kb, mouse, mug);
+      void ws.ledMats;
+      deskGroup.add(ws.group);
 
-      // Ergonomic chair positioned flush behind desk
+      // Ergonomic chair positioned flush behind desk (chair side = local -Z)
       const chair = buildExecutiveChair();
       chair.position.set(0, 0, -0.68);
-      chair.rotation.y = 0;
+      chair.rotation.y = 0; // backrest on -Z, sitter faces desk (+Z)
       deskGroup.add(chair);
 
       scene.add(deskGroup);
@@ -1299,6 +1453,7 @@ export function Office3DScene({
       const h = container.clientHeight || 720;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, w < 820 ? 1.5 : pixelCap));
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', handleResize);
@@ -1362,12 +1517,21 @@ export function Office3DScene({
           controls.target.lerp(_v2, 1 - Math.exp(-4.5 * dt));
         }
       } else if (desiredPresetRef.current) {
+        // Cinematic dolly: eased arc from current shot to preset (no jump cuts)
         const p = desiredPresetRef.current;
+        if (!p.fromPos) {
+          p.fromPos = camera.position.clone();
+          p.fromTarget = controls.target.clone();
+          p.t = 0;
+        }
+        p.t = Math.min(1, (p.t ?? 0) + dt / 1.9);
+        const e = p.t < 0.5 ? 4 * p.t ** 3 : 1 - (-2 * p.t + 2) ** 3 / 2; // easeInOutCubic
         _v1.set(...p.pos);
         _v2.set(...p.target);
-        camera.position.lerp(_v1, 1 - Math.exp(-4.5 * dt));
-        controls.target.lerp(_v2, 1 - Math.exp(-5.0 * dt));
-        if (camera.position.distanceTo(_v1) < 0.08) desiredPresetRef.current = null;
+        camera.position.lerpVectors(p.fromPos, _v1, e);
+        camera.position.y += Math.sin(e * Math.PI) * 1.1; // gentle crane arc
+        controls.target.lerpVectors(p.fromTarget!, _v2, e);
+        if (p.t >= 1) desiredPresetRef.current = null;
       }
       controls.update();
 
@@ -1426,8 +1590,24 @@ export function Office3DScene({
           if (rig.waypoints.length === 0) {
             rig.waitTimer -= dt;
             if (rig.waitTimer <= 0) {
-              const pick = idx % 5 === 0 && loungeUnlocked ? 'LOUNGE' : idx % 3 === 0 ? 'WORLD_WALL' : idx % 4 === 0 ? 'EXEC' : 'DESK';
-              if (pick === 'LOUNGE') {
+              rig.missionCycle += 1;
+              const cycle = rig.missionCycle;
+              const pick = cycle % 6 === 5
+                ? 'EXPLORE'
+                : cycle % 5 === 4 && loungeUnlocked
+                  ? 'LOUNGE'
+                  : cycle % 4 === 3
+                    ? 'WORLD_WALL'
+                    : cycle % 4 === 2
+                      ? 'EXEC'
+                      : 'DESK';
+              if (pick === 'EXPLORE') {
+                const s = EXPLORE_SPOTS[(idx + cycle) % EXPLORE_SPOTS.length];
+                rig.targetPos.set(s.x, 0, s.z);
+                rig.targetRotY = s.rotY;
+                rig.seated = s.seated;
+                rig.mission = s.mission;
+              } else if (pick === 'LOUNGE') {
                 const s = PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length];
                 rig.targetPos.set(s.x, 0, s.z);
                 rig.targetRotY = s.rotY;
@@ -1448,7 +1628,7 @@ export function Office3DScene({
                 rig.seated = true;
               }
               rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
-              rig.waitTimer = 22 + (idx % 9) * 3.5;
+              rig.waitTimer = 16 + (idx % 9) * 2.8;
             }
           }
         }
@@ -1547,7 +1727,37 @@ export function Office3DScene({
         } else {
           rig.jaw.scale.y = 1;
         }
+
+        // Tablet carried while walking/presenting; headset on at desk for some NPCs
+        rig.tablet.visible = walking || (!rig.seated && rig.mission !== 'DESK');
+        rig.headset.visible = rig.deskIndex % 3 === 0 && rig.seated && !walking;
+        // Standing presentation gesture: periodic point at wall/board with right arm
+        if (!walking && !rig.seated && rig.mission !== 'DESK') {
+          const gesture = Math.max(0, Math.sin(elapsed * 0.55 + rig.phase * 2.1));
+          rig.rightArm.rotation.x -= gesture * 0.85;
+          rig.rightForearm.rotation.x -= gesture * 0.25;
+          rig.head.rotation.y += gesture * 0.12;
+        }
+        // Seated mouse work: right hand small lateral moves, head scans monitors
+        if (!walking && rig.seated) {
+          rig.rightArm.rotation.z = -0.16 + Math.sin(elapsed * 0.9 + rig.phase) * 0.045;
+          rig.head.rotation.y = Math.sin(elapsed * 0.45 + rig.phase * 1.3) * 0.3;
+        }
       });
+
+      // Sliding glass doorway opens as any NPC approaches, sensor turns green
+      {
+        let nearest = Infinity;
+        rigs.forEach((r) => {
+          const d = Math.hypot(r.root.position.x, r.root.position.z - 1.6);
+          if (d < nearest) nearest = d;
+        });
+        const open = THREE.MathUtils.clamp(1 - (nearest - 0.9) / 1.6, 0, 1);
+        const slide = open * 1.45;
+        doorway.leftPanel.position.x += ((-0.875 - slide) - doorway.leftPanel.position.x) * Math.min(1, dt * 6);
+        doorway.rightPanel.position.x += ((0.875 + slide) - doorway.rightPanel.position.x) * Math.min(1, dt * 6);
+        doorway.sensorMat.color.set(open > 0.25 ? '#22C55E' : '#64748B');
+      }
 
       renderer.render(scene, camera);
 
