@@ -79,7 +79,7 @@ L'app risponde su `http://localhost:3000`.
 ### Verifica e test
 ```bash
 npm run lint
-npx tsx --test src/shared/*.test.ts
+npx tsx --test src/shared/*.test.ts server/db.test.ts
 npm run build
 ```
 
@@ -98,7 +98,7 @@ npm run build
 - **Chiavi solo server-side**: `GEMINI_API_KEY`, `MT5_BRIDGE_TOKEN` e `OWNER_API_TOKEN` restano solo in variabili d'ambiente server (`process.env`).
 - **Protezione opzionale API mutanti**: impostando `OWNER_API_TOKEN`, tutte le chiamate `POST /api/*` richiedono `Authorization: Bearer <token>`.
 - **Rate limiting leggero**: massimo 60 richieste `POST` al minuto per IP su `/api/*`.
-- **Backup automatici**: `server/db.ts` salva in modo atomico `data/office-db.json` e crea snapshot rotanti in `data/backups/` (ultimi 5 backup, non tracciati su Git).
+- **Memoria permanente PostgreSQL**: impostando `DATABASE_URL` come secret server, lo stato completo (agenti, memorie, studi, decisioni, paper trade, chat, audit) vive in tabella `centramind_state`, colonna JSONB, con upsert transazionale e salvataggio debounced. Al primo avvio, se la tabella è vuota, migra automaticamente `DB_PATH`; se PostgreSQL è assente/non raggiungibile usa il file locale e `/api/health` dichiara `persistence.mode`. Il file resta mirror/fallback con backup rotanti.
 - **MT5 Demo isolation**: `realMoneyLocked = true` lato server e controllo `ACCOUNT_TRADE_MODE_DEMO` sia nel bridge Python sia nell'EA MQL5.
 
 ---
@@ -118,7 +118,7 @@ docker run -d \
 Metti il container dietro HTTPS (Caddy, Nginx o Cloudflare Tunnel).
 
 ### Opzione B — AI Studio Publish / Cloud Run
-Usa il pulsante **Publish** integrato per pubblicare l'app online con HTTPS automatico. Per la persistenza su scala multi-istanza in futuro è possibile migrare lo strato `server/db.ts` verso PostgreSQL (es. Cloud SQL / Supabase) e Redis per coda job e cache.
+Usa il pulsante **Publish** integrato per pubblicare l'app online con HTTPS automatico. Per memoria che sopravvive a riavvii/deploy su hosting stateless imposta `DATABASE_URL` PostgreSQL come secret (Render Postgres/Supabase/Cloud SQL). Senza `DATABASE_URL` serve volume persistente `/app/data`; `/tmp` non è permanente.
 
 ---
 
@@ -133,7 +133,7 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 - **MT5 esterno**: richiede un computer Windows o VPS con terminale MetaTrader 5 Demo aperto e `mt5_demo_bridge.py` in esecuzione.
 - **Grafica 3D**: basata su WebGL/Three.js nel browser; non raggiunge il fotorealismo nativo di Unreal Engine 5 / MetaHuman.
 - **Ricerca YouTube / libri**: integrazione basata su metadati e fonti pubbliche aperte (arXiv, Wikipedia, GitHub API); nessuna trascrizione completa video o download di opere protette da copyright.
-- **Database attuale**: JSON atomico con backup rotanti in `data/backups/`, adatto a singola istanza; migrazione a PostgreSQL/Redis consigliata per deploy multi-replica ad alto carico.
+- **Database**: PostgreSQL JSONB supportato per singola istanza applicativa; senza `DATABASE_URL` fallback JSON su `DB_PATH`. Non usare più repliche che scrivono contemporaneamente sulla stessa riga senza locking/queue dedicato.
 
 
 ## Fase A — correzioni e persistenza (2026-12-30)
@@ -147,3 +147,11 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 - CI riproducibile: `package-lock.json` + `npm ci`; Office3D lazy-loaded.
 - EA DemoGuard blocco attivo opzionale (`InpActiveClose=true`): chiude solo DEMO + magic `240301` su daily-loss o SL/TP mancanti; mai posizioni manuali/altri magic.
 - Soldi reali sempre bloccati: `realMoneyLocked=true`, bridge/EA solo `ACCOUNT_TRADE_MODE_DEMO`.
+
+## Memoria permanente e NPC AI (2026-12-30)
+
+- `DATABASE_URL` attiva PostgreSQL JSONB: load all'avvio, migrazione file→PostgreSQL se tabella vuota, save debounced/transazionale, flush su SIGTERM/SIGINT, fallback/mirror file.
+- `/api/health` espone `persistence: { mode: "postgres"|"file", databaseConfigured, healthy, lastSavedAt, lastLoadedAt, pendingSave }`, senza URL/segreti.
+- Cap memoria alti ma finiti per evitare crescita illimitata: 5.000 memorie strutturate, 300 note per NPC, 1.000 messaggi/decisioni/studi.
+- NPC 3D più umani: proporzioni/volti variati, occhi con blink/gaze, guance/mascella/capelli laterali, avambracci/mani, respiro, postura seduta con typing, camminata con rollio e gesti. Restano chiaramente etichettati **NPC AI / persone simulate, non umani veri**; Three.js non è fotorealismo MetaHuman.
+- Capital/MT5 non collegati da questa modifica; `realMoneyLocked=true` resta forzato anche dopo normalizzazione/migrazione.

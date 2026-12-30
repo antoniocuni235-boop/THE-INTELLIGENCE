@@ -13,6 +13,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV DB_PATH=/app/data/office-db.json
+# DATABASE_URL va passata come secret runtime; non baked nell’immagine.
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund

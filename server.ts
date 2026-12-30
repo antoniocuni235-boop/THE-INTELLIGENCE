@@ -8,7 +8,9 @@ import { sanitizeConfig } from './src/shared/riskEngine';
 import {
   appendAgentMemory,
   appendAuditLog,
-  loadDb,
+  closePersistence,
+  getPersistenceStatus,
+  initPersistence,
   saveDb,
 } from './server/db';
 import { isGeminiConfigured, runOwnerChatReply } from './server/aiEngine';
@@ -46,8 +48,15 @@ const isProd = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError) {
+      res.status(400).json({ ok: false, message: 'JSON non valido.' });
+      return;
+    }
+    next(err);
+  });
 
-  const state = loadDb();
+  const state = await initPersistence();
 
   const startedAtMs = Date.now();
   const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -69,6 +78,11 @@ async function startServer() {
       if (!bucket || now > bucket.resetAt) {
         bucket = { count: 0, resetAt: now + 60_000 };
         rateBuckets.set(ip, bucket);
+      }
+      if (rateBuckets.size > 5000) {
+        for (const [key, value] of rateBuckets) {
+          if (now > value.resetAt) rateBuckets.delete(key);
+        }
       }
       bucket.count += 1;
       if (bucket.count > 60) {
@@ -108,6 +122,7 @@ async function startServer() {
       realMoneyLocked: state.config.realMoneyLocked,
       killSwitchActive: state.killSwitchActive,
       ownerAuthEnabled: Boolean(process.env.OWNER_API_TOKEN?.trim()),
+      persistence: getPersistenceStatus(),
     });
   });
 
@@ -1001,6 +1016,10 @@ async function startServer() {
     });
   });
 
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ ok: false, message: 'Endpoint API non trovato.' });
+  });
+
   // Serve Vite or built static assets
   if (!isProd) {
     const vite = await createViteServer({
@@ -1021,7 +1040,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[NPC Trading Office] Server attivo su http://localhost:${PORT}`);
     // Trigger initial real market scan shortly after boot (without blocking startup)
     setTimeout(() => {
@@ -1087,6 +1106,19 @@ async function startServer() {
     };
     setInterval(runAutoMeeting, state.config.autoMeetingIntervalSeconds * 1000);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Server] ${signal}: salvo memoria e chiudo.`);
+    httpServer.close(() => {
+      void closePersistence().finally(() => process.exit(0));
+    });
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 void startServer();
