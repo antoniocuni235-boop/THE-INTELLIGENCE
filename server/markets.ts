@@ -225,6 +225,61 @@ export async function fetchHistoricalCandlesForBacktest(
   throw new Error(`Candele storiche reali non disponibili per ${symbol} (DATA UNAVAILABLE).`);
 }
 
+/**
+ * Snapshot arricchito con le candele reali già fetchate per gli indicatori MTF
+ * (Binance klines 1h / Yahoo chart 1h): nessun fetch extra. Il campo è opzionale
+ * e locale finché `MarketSnapshot` in shared/types non lo dichiara; a runtime
+ * viaggia in /api/state e nella persistenza JSON così com'è.
+ */
+export type MarketSnapshotWithCandles = MarketSnapshot & {
+  candles?: Candle[];
+  candlesTimeframe?: '1h';
+  candlesSource?: string;
+};
+
+/** Candele tenute nello snapshot: BTC >= 60 garantite, payload /api/state contenuto. */
+const SNAPSHOT_CANDLES_MAX = 60;
+
+function snapshotCandles(candles: Candle[] | undefined): Candle[] | undefined {
+  if (!candles || candles.length === 0) return undefined;
+  return candles.slice(-SNAPSHOT_CANDLES_MAX).map((c) => ({ ...c }));
+}
+
+function prevCandles(prev: MarketSnapshot | undefined): Candle[] | undefined {
+  return snapshotCandles((prev as MarketSnapshotWithCandles | undefined)?.candles);
+}
+
+/** Ticker Yahoo per le candele crypto quando Binance è irraggiungibile (es. HTTP 451 geo). */
+const CRYPTO_YAHOO_TICKERS: Record<string, string> = {
+  BTCUSD: 'BTC-USD',
+  ETHUSD: 'ETH-USD',
+  SOLUSD: 'SOL-USD',
+  BNBUSD: 'BNB-USD',
+  XRPUSD: 'XRP-USD',
+  ADAUSD: 'ADA-USD',
+};
+
+/**
+ * Fallback candele 1h reali via Yahoo, chiamato SOLO se le klines Binance
+ * mancano: nel percorso normale non aggiunge né fetch né latenza allo scan.
+ */
+async function fetchCryptoCandlesYahooFallback(
+  symbol: string,
+): Promise<{ candles: Candle[]; source: string } | null> {
+  const ticker = CRYPTO_YAHOO_TICKERS[symbol];
+  if (!ticker) return null;
+  try {
+    const { candles } = await fetchYahooCandles(ticker, '1h', '10d');
+    const sliced = snapshotCandles(candles);
+    if (sliced && sliced.length > 0) {
+      return { candles: sliced, source: `Yahoo Finance Chart API (${ticker}, 1h)` };
+    }
+  } catch {
+    // Fonte fallback non raggiungibile: restano le ultime candele reali note.
+  }
+  return null;
+}
+
 function mergeRecentPrices(prev: number[] | undefined, candleCloses: number[], latestPrice: number): number[] {
   const base = prev && prev.length >= 6 ? [...prev] : candleCloses.slice(-24);
   if (Number.isFinite(latestPrice) && latestPrice > 0) {
@@ -291,7 +346,7 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
   for (let i = 0; i < WATCHLIST.length; i += BATCH_SIZE) {
     const batch = WATCHLIST.slice(i, i + BATCH_SIZE);
     const batchResults = await Promise.all(
-      batch.map(async (def): Promise<MarketSnapshot> => {
+      batch.map(async (def): Promise<MarketSnapshotWithCandles> => {
       const prevSnap = prevBySymbol.get(def.symbol);
       // CRYPTO
       if (def.assetClass === 'Crypto' && def.binancePair) {
@@ -299,6 +354,7 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
         if (b && Number.isFinite(b.lastPrice) && b.lastPrice > 0) {
           const mtf: TimeframeSummary[] = [];
           let candleCloses: number[] = [];
+          let realCandles: Candle[] | undefined;
           try {
             const [c1h, c4h, c1d] = await Promise.all([
               fetchBinanceKlines(def.binancePair, '1h', 80),
@@ -306,11 +362,23 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
               fetchBinanceKlines(def.binancePair, '1d', 80),
             ]);
             candleCloses = c1h.map((c) => c.close);
+            realCandles = snapshotCandles(c1h);
             mtf.push(summarizeTimeframe(c1h, '1h', 'Binance Public API'));
             mtf.push(summarizeTimeframe(c4h, '4h', 'Binance Public API'));
             mtf.push(summarizeTimeframe(c1d, '1d', 'Binance Public API'));
           } catch {
             // Price still valid even if klines rate-limited
+          }
+          let candlesSource = 'Binance Public API (klines 1h)';
+          if (!realCandles) {
+            const fallback = await fetchCryptoCandlesYahooFallback(def.symbol);
+            if (fallback) {
+              realCandles = fallback.candles;
+              candlesSource = fallback.source;
+              if (mtf.length === 0 && realCandles.length >= 20) {
+                mtf.push(summarizeTimeframe(realCandles, '1h', fallback.source));
+              }
+            }
           }
           return {
             symbol: def.symbol,
@@ -327,11 +395,19 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
             mtf,
             mt5Eligible: def.mt5Eligible,
             recentPrices: mergeRecentPrices(prevSnap?.recentPrices, candleCloses, b.lastPrice),
-          };
+            // Candele 1h reali appena fetchate; se le klines sono rate-limited
+            // restano le ultime candele reali note (timestamp incluso, mai inventate).
+            candles: realCandles ?? prevCandles(prevSnap),
+            candlesTimeframe: '1h',
+            candlesSource,
+          } satisfies MarketSnapshotWithCandles;
         }
 
         const cg = def.coingeckoId ? cgMap[def.coingeckoId] : undefined;
         if (cg?.usd && cg.usd > 0) {
+          const knownCandles = prevCandles(prevSnap);
+          const fallback = knownCandles ? null : await fetchCryptoCandlesYahooFallback(def.symbol);
+          const cgCandles = knownCandles ?? fallback?.candles;
           return {
             symbol: def.symbol,
             displayName: def.displayName,
@@ -344,11 +420,20 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
             status: 'APERTO',
             source: 'CoinGecko Public API',
             timestamp: nowIso,
-            mtf: [],
+            mtf:
+              cgCandles && cgCandles.length >= 20
+                ? [summarizeTimeframe(cgCandles, '1h', fallback?.source ?? 'Candele reali note 1h')]
+                : [],
             mt5Eligible: def.mt5Eligible,
-          };
+            candles: cgCandles,
+            candlesTimeframe: '1h',
+            candlesSource: fallback?.source ?? 'Ultime candele reali note (1h)',
+          } satisfies MarketSnapshotWithCandles;
         }
 
+        const unavailableFallback = prevCandles(prevSnap)
+          ? null
+          : await fetchCryptoCandlesYahooFallback(def.symbol);
         return {
           symbol: def.symbol,
           displayName: def.displayName,
@@ -364,7 +449,10 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
           errorReason: 'Binance e CoinGecko non hanno risposto.',
           mtf: [],
           mt5Eligible: def.mt5Eligible,
-        };
+          candles: prevCandles(prevSnap) ?? unavailableFallback?.candles,
+          candlesTimeframe: '1h',
+          candlesSource: unavailableFallback?.source ?? 'Ultime candele reali note (1h)',
+        } satisfies MarketSnapshotWithCandles;
       }
 
       // TRADITIONAL MARKETS (Forex, Metals, Indices, Stocks/ETF, Commodities)
@@ -410,7 +498,10 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
                 candles.map((c) => Number(c.close.toPrecision(6))),
                 cleanPrice,
               ),
-            };
+              candles: snapshotCandles(candles) ?? prevCandles(prevSnap),
+              candlesTimeframe: '1h',
+              candlesSource: `Yahoo Finance Chart API (${def.yahooTicker}, 1h)`,
+            } satisfies MarketSnapshotWithCandles;
           }
         } catch (err) {
           errors.push(`${def.symbol} Yahoo error: ${err instanceof Error ? err.message : 'errore'}`);
@@ -440,7 +531,10 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
             timestamp: nowIso,
             mtf: [],
             mt5Eligible: def.mt5Eligible,
-          };
+            candles: prevCandles(prevSnap),
+            candlesTimeframe: '1h',
+            candlesSource: 'Ultime candele reali note (Yahoo Finance 1h)',
+          } satisfies MarketSnapshotWithCandles;
         }
       }
 
@@ -459,7 +553,10 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
         errorReason: 'Impossibile ottenere quotazione reale in questo scan.',
         mtf: [],
         mt5Eligible: def.mt5Eligible,
-      };
+        candles: prevCandles(prevSnap),
+        candlesTimeframe: '1h',
+        candlesSource: 'Ultime candele reali note (Yahoo Finance 1h)',
+      } satisfies MarketSnapshotWithCandles;
       }),
     );
     snapshots.push(...batchResults);
@@ -489,9 +586,32 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
 
   const now = new Date();
   const nowIso = now.toISOString();
-  const nextBySymbol = new Map<string, MarketSnapshot>(
-    existing.map((s) => [s.symbol, { ...s, recentPrices: s.recentPrices ? [...s.recentPrices] : [] }]),
+  const nextBySymbol = new Map<string, MarketSnapshotWithCandles>(
+    existing.map((s) => {
+      const withCandles = s as MarketSnapshotWithCandles;
+      return [
+        s.symbol,
+        {
+          ...withCandles,
+          recentPrices: s.recentPrices ? [...s.recentPrices] : [],
+          candles: snapshotCandles(withCandles.candles),
+        },
+      ];
+    }),
   );
+
+  // Il tick live aggiorna close/high/low dell'ultima candela 1h reale solo
+  // finché siamo dentro la sua ora: nessuna candela nuova inventata.
+  const applyTickToLastCandle = (snap: MarketSnapshotWithCandles, price: number) => {
+    const last = snap.candles?.[snap.candles.length - 1];
+    if (!last || !Number.isFinite(price) || price <= 0) return;
+    const nowMs = Date.now();
+    if (nowMs >= last.time && nowMs < last.time + 60 * 60 * 1000) {
+      last.close = price;
+      if (price > last.high) last.high = price;
+      if (price < last.low) last.low = price;
+    }
+  };
   let updatedCount = 0;
 
   // 1) All 6 Crypto pairs in one single fast Binance 24hr ticker call
@@ -515,6 +635,7 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
           snap.timestamp = nowIso;
           snap.source = 'Binance Public REST API (Live)';
           snap.recentPrices = mergeRecentPrices(snap.recentPrices, [], lastPrice);
+          applyTickToLastCandle(snap, lastPrice);
           updatedCount += 1;
         }
       }
@@ -564,6 +685,7 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
             rawClose.slice(-24).map((v) => Number(v.toPrecision(6))),
             clean,
           );
+          applyTickToLastCandle(snap, clean);
           updatedCount += 1;
         }
       } catch {

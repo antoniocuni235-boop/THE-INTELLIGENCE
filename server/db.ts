@@ -29,6 +29,7 @@ import {
   type ArchivedEventInput, type MemoryArchiveStats,
 } from './memoryArchive';
 import type { RagDocument } from '../src/shared/ragEngine';
+import { computeAgentMotivation } from '../src/shared/liveRealism';
 
 export const ACTIVE_MEMORY_CAP = 12000;
 export const ACTIVE_AGENT_NOTES_CAP = 1000;
@@ -210,6 +211,9 @@ function mergeAgentsWithV2Roster(existing: Agent[]): Agent[] {
     if (!existingIds.has(fresh.id)) {
       merged.push(fresh);
     }
+  }
+  for (const ag of merged) {
+    if (!ag.motivation) ag.motivation = computeAgentMotivation({agentId:ag.id, netPnl:ag.measuredPnl, studyCount:ag.studyCount, measuredTrades:ag.measuredTrades, currentZone:ag.currentZone});
   }
   return merged;
 }
