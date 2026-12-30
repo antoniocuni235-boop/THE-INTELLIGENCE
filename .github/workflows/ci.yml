@@ -20,7 +20,7 @@ jobs:
           node-version: "22"
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: TypeScript check (lint)
         run: npm run lint
@@ -30,6 +30,9 @@ jobs:
 
       - name: Production build (Vite + esbuild server)
         run: npm run build
+
+      - name: Python bridge syntax
+        run: python3 -m py_compile mt5/mt5_demo_bridge.py
 
       - name: Security check (dependency audit, non-blocking warning)
         run: npm audit --omit=dev --audit-level=high || true
