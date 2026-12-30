@@ -144,7 +144,14 @@ export default function App() {
       });
       const data = await res.json();
       if (data.state) setState(data.state);
-      showNotice('ok', nextPaused ? 'Scan automatico messo in pausa.' : 'Scan automatico ripreso.');
+      showNotice(
+        res.ok ? 'ok' : 'err',
+        res.ok
+          ? nextPaused
+            ? 'Scan automatico messo in pausa.'
+            : 'Scan automatico ripreso.'
+          : data.message || 'Errore aggiornamento scan automatico.',
+      );
     } finally {
       setBusy(false);
     }
@@ -221,7 +228,7 @@ export default function App() {
       const res = await apiFetch('/api/mt5/test', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
-      showNotice(data.mt5?.connected ? 'ok' : 'err', data.mt5?.message || 'Test MT5 eseguito.');
+      showNotice(data.mt5?.connected ? 'ok' : 'err', data.mt5?.message || data.message || 'Test MT5 eseguito.');
     } finally {
       setBusy(false);
     }
@@ -261,7 +268,7 @@ export default function App() {
       const res = await apiFetch('/api/risk/cancel', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
-      showNotice('ok', 'Richiesta modifica rischio annullata.');
+      showNotice(res.ok ? 'ok' : 'err', res.ok ? 'Richiesta modifica rischio annullata.' : data.message || 'Errore annullamento richiesta rischio.');
     } finally {
       setBusy(false);
     }
@@ -279,7 +286,7 @@ export default function App() {
       });
       const data = await res.json();
       if (data.state) setState(data.state);
-      showNotice(next ? 'err' : 'ok', data.message || 'Stato Kill Switch aggiornato.');
+      showNotice(!res.ok || next ? 'err' : 'ok', data.message || 'Stato Kill Switch aggiornato.');
     } finally {
       setBusy(false);
     }
@@ -378,7 +385,7 @@ export default function App() {
             <div className="flex items-center gap-2.5 text-xs shrink-0">
               {state && (
                 <span className="hidden sm:inline font-mono text-[11px] text-[#CBD5E1] whitespace-nowrap">
-                  {state.counters.activeAgents}/{state.counters.totalAgents} NPC · MT5:{' '}
+                  {state.counters.activeAgents}/{state.counters.totalAgents} Agenti · MT5:{' '}
                   <strong className={state.mt5.connected ? 'text-[#4ADE80]' : 'text-[#FBBF24]'}>
                     {state.mt5.statusLabel}
                   </strong>
@@ -456,7 +463,7 @@ export default function App() {
 
             {loading || !state ? (
               <div className="w-full h-full flex items-center justify-center text-sm text-[#CBD5E1]">
-                Caricamento quartier generale 3D e 30 agenti AI/NPC...
+                Caricamento quartier generale 3D · 30 AI TRADING AGENTS...
               </div>
             ) : (
               <React.Suspense fallback={<div className="p-6 text-sm">Caricamento ufficio 3D…</div>}><Office3DScene
@@ -518,7 +525,7 @@ export default function App() {
 
             {loading || !state ? (
               <div className="bg-white border border-[#E2E8F0] rounded-lg p-10 text-center text-sm text-[#64748B]">
-                Caricamento database persistente e agenti AI/NPC...
+                Caricamento database persistente · 30 AI TRADING AGENTS...
               </div>
             ) : (
               <>
@@ -545,7 +552,7 @@ export default function App() {
 
                   <div className="pt-2.5 border-t border-[#F1F5F9] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-sm">
                     <div>
-                      <div className="text-xs text-[#64748B]">NPC attivi</div>
+                      <div className="text-xs text-[#64748B]">Agenti attivi</div>
                       <div className="font-mono text-lg font-semibold text-[#0F172A] tabular-nums" data-testid="counter-agents">
                         {state.counters.activeAgents}/{state.counters.totalAgents}
                       </div>
@@ -655,7 +662,7 @@ export default function App() {
           <footer className="border-t border-[#E2E8F0] bg-white mt-8">
             <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 text-xs text-[#64748B] flex flex-wrap items-center justify-between gap-2">
               <span>
-                The Intelligence City · {state?.counters.totalAgents ?? 30} agenti AI / NPC specializzati, mai persone umane reali.
+                The Intelligence City · {state?.counters.totalAgents ?? 30} AI TRADING AGENTS specializzati.
               </span>
               <span>
                 Nessuna promessa di guadagno · Soldi reali sempre bloccati · MT5 Demo: {state?.mt5.statusLabel ?? 'NON COLLEGATO'}.
@@ -668,7 +675,7 @@ export default function App() {
       {/* Live feed SSE richiudibile (chiuso di default, non intasa l'ufficio) */}
       <LiveFeedPanel />
 
-      {/* NPC Full Dossier Modal */}
+      {/* Agent Full Dossier Modal */}
       {selectedAgent && state && (
         <NpcDossierModal
           agent={selectedAgent}
@@ -698,7 +705,7 @@ export default function App() {
         />
       )}
 
-      {/* Owner Command Chat Drawer (for non-office tabs) */}
+      {/* Chat Drawer (for non-office tabs) */}
       {state && !isOfficeFullScreen && (
         <OwnerChatDrawer
           open={chatOpen}
