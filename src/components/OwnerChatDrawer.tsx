@@ -15,7 +15,7 @@ const QUICK_COMMANDS = [
   'Stato dei mercati aperti, chiusi e DATA UNAVAILABLE.',
   'Riepilogo rischio attuale, daily stop e trade PAPER.',
   'Quali libri/fonti reali avete studiato e cosa serve testare?',
-  'Qual è lo stato del bridge RoboForex MT5 Demo?',
+  'Mostratemi le cinque migliori opportunità live.',
 ];
 
 export function OwnerChatDrawer({
@@ -44,21 +44,21 @@ export function OwnerChatDrawer({
       className="fixed inset-0 z-50 bg-[#0F172A]/40 flex justify-end"
       role="dialog"
       aria-modal="true"
-      aria-label="Chat Grande Proprietario"
+      aria-label="Chat agenti"
     >
       <div className="bg-white w-full max-w-2xl h-full flex flex-col border-l border-[#E2E8F0]">
         <div className="px-5 py-4 border-b border-[#E2E8F0] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <MessageSquare className="w-5 h-5 text-[#1E3A5F] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-base font-bold text-[#0F172A] truncate">Chat Grande Proprietario</h2>
+              <h2 className="text-base font-bold text-[#0F172A] truncate">Chat agenti</h2>
               <p className="text-xs text-[#64748B]">Risposte basate SOLO su dati, prezzi e log veri nel database</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Chiudi chat proprietario"
+            aria-label="Chiudi chat"
             className="p-2 rounded-md border border-[#E2E8F0] text-[#475569] hover:text-[#0F172A]"
           >
             <X className="w-5 h-5" />
@@ -76,7 +76,7 @@ export function OwnerChatDrawer({
             onChange={(e) => setTarget(e.target.value)}
             className="px-3 py-1.5 text-sm bg-white border border-[#CBD5E1] rounded-md text-[#0F172A] max-w-full"
           >
-            <option value="ALL">Tutti i {agents.length} NPC (risponde Chief)</option>
+            <option value="ALL">Tutti i {agents.length} agenti (risponde Chief)</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name} — {a.role} {a.fired ? '(LICENZIATO)' : a.poweredOff ? '(SPENTO)' : ''}
@@ -125,7 +125,7 @@ export function OwnerChatDrawer({
                 {m.agentResponses && m.agentResponses.length > 0 && (
                   <div className="mt-2.5 pt-2.5 border-t border-[#E2E8F0]">
                     <div className="text-xs font-semibold text-[#1E3A5F] mb-1.5">
-                      Risposte di tutti i {m.agentResponses.length} NPC:
+                      Risposte di tutti i {m.agentResponses.length} agenti:
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                       {m.agentResponses.map((ar) => (
@@ -154,14 +154,14 @@ export function OwnerChatDrawer({
         {/* Input */}
         <form onSubmit={handleSubmit} className="px-5 py-3 border-t border-[#E2E8F0] bg-white flex gap-2">
           <label htmlFor="owner-chat-input" className="sr-only">
-            Comando proprietario
+            Comando agli agenti
           </label>
           <input
             id="owner-chat-input"
             type="text"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Scrivi comando a tutti o singolo NPC..."
+            placeholder="Scrivi comando a tutti o a un singolo agente..."
             className="flex-1 min-w-0 px-3 py-3 text-sm border border-[#CBD5E1] rounded-md text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#1E3A5F]"
           />
           <button

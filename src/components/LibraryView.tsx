@@ -343,7 +343,7 @@ export function LibraryView({
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                     <span className="text-xs text-[#64748B] font-mono tabular-nums">
-                      Studiato da {learners.length} NPC
+                      Studiato da {learners.length} agenti
                     </span>
                   </div>
                 </div>

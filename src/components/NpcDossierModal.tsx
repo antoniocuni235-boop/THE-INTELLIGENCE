@@ -185,7 +185,7 @@ export function NpcDossierModal({
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-[#15803D] text-white hover:bg-[#166534] disabled:opacity-50 whitespace-nowrap"
               >
                 <UserCheck className="w-4 h-4" />
-                Riassumi NPC
+                Riassumi agente
               </button>
             ) : (
               <>
@@ -205,7 +205,7 @@ export function NpcDossierModal({
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-[#FECACA] text-[#B91C1C] bg-[#FEF2F2] hover:bg-[#FEE2E2] disabled:opacity-50 whitespace-nowrap"
                 >
                   <UserX className="w-4 h-4" />
-                  Licenzia NPC
+                  Licenzia agente
                 </button>
                 <button
                   type="button"
@@ -408,7 +408,7 @@ export function NpcDossierModal({
           <div>
             <h3 className="text-sm font-semibold text-[#0F172A] mb-2">Libri e fonti studiate ({agentStudies.length})</h3>
             {agentStudies.length === 0 ? (
-              <p className="text-xs text-[#64748B]">Nessuno studio completato ancora da questo NPC.</p>
+              <p className="text-xs text-[#64748B]">Nessuno studio completato ancora da questo agente.</p>
             ) : (
               <div className="divide-y divide-[#F1F5F9] border border-[#E2E8F0] rounded-md">
                 {agentStudies.map((s) => (

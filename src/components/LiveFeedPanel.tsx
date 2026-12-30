@@ -223,7 +223,7 @@ export function LiveFeedPanel() {
                 </span>{' '}
                 · {btc?.candlesCount ?? 0} candele 1h reali
               </span>
-              <span>{activeAgents.length}/{tick.agents.length} NPC attivi</span>
+              <span>{activeAgents.length}/{tick.agents.length} agenti attivi</span>
               <span>Scan: {tick.lastScanStatus}{tick.paused ? ' · PAUSA' : ''}</span>
               {tick.killSwitchActive && <span className="text-[#F87171] font-bold">KILL SWITCH</span>}
               {lastHeartbeatUtc && <span>Heartbeat {lastHeartbeatUtc} UTC</span>}
@@ -332,7 +332,7 @@ export function LiveFeedPanel() {
             {/* Ultimo dialogo tra agenti */}
             {tick.recentDialogues[0] && (
               <div>
-                <h3 className="font-semibold text-[#E2E8F0] mb-1.5">Ultimo dialogo NPC</h3>
+                <h3 className="font-semibold text-[#E2E8F0] mb-1.5">Ultimo dialogo agenti</h3>
                 <div className="rounded border border-[#1E3356] bg-[#101E35] px-2 py-1.5">
                   <div className="font-mono text-[10px] text-[#94A3B8]">
                     {tick.recentDialogues[0].fromAgentName} → {tick.recentDialogues[0].toAgentName}

@@ -37,8 +37,10 @@ import {
   makeFeatureQuotesTexture,
   makeGoldWallSignTexture,
   makeMarbleBumpTexture,
+  makeGlowGradientTexture,
   makePlushRugTexture,
   makeResearchWhiteboardTexture,
+  makeWallPanelTexture,
   type MonitorAppKind,
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
@@ -72,7 +74,7 @@ const CAMERA_PRESETS: Record<
   CameraPresetKey,
   { label: string; pos: [number, number, number]; target: [number, number, number] }
 > = {
-  overview: { label: 'Panoramica HQ', pos: [0.0, 20.6, 27.6], target: [0.0, 0.2, 0.4] },
+  overview: { label: 'Panoramica HQ', pos: [5.2, 21.5, 29.5], target: [-0.4, 0.1, 0.2] },
   trading_floor: { label: 'Trading Floor', pos: [0.0, 10.6, 8.8], target: [0.0, 1.4, -6.2] },
   workstation: { label: 'Postazione', pos: [-5.8, 2.35, -2.0], target: [-8.2, 1.15, -4.4] },
   profit_lounge: { label: 'Profit Lounge', pos: [-9.2, 8.2, 17.6], target: [-9.4, 0.9, 6.6] },
@@ -186,6 +188,8 @@ interface NpcRig {
   rightForearm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftShin: THREE.Group;
+  rightShin: THREE.Group;
   statusDot: THREE.Mesh;
   hitMesh: THREE.Mesh;
   homePos: THREE.Vector3;
@@ -215,255 +219,496 @@ function dampAngle(current: number, target: number, lambda: number, dt: number):
   return current + diff * (1 - Math.exp(-lambda * dt));
 }
 
+interface HumanSharedGeo {
+  torsoGeo: THREE.CylinderGeometry;
+  skirtGeo: THREE.CylinderGeometry;
+  hipGeo: THREE.SphereGeometry;
+  chestGeo: THREE.SphereGeometry;
+  shoulderGeo: THREE.SphereGeometry;
+  headGeo: THREE.SphereGeometry;
+  neckGeo: THREE.CylinderGeometry;
+  armUpperGeo: THREE.CylinderGeometry;
+  forearmGeo: THREE.CylinderGeometry;
+  elbowGeo: THREE.SphereGeometry;
+  handGeo: THREE.SphereGeometry;
+  fingerGeo: THREE.CapsuleGeometry;
+  thighGeo: THREE.CylinderGeometry;
+  shinGeo: THREE.CylinderGeometry;
+  kneeGeo: THREE.SphereGeometry;
+  shoeSoleGeo: THREE.BoxGeometry;
+  shoeUpperGeo: THREE.SphereGeometry;
+  shoeHeelGeo: THREE.BoxGeometry;
+  buttonGeo: THREE.SphereGeometry;
+  cuffGeo: THREE.CylinderGeometry;
+}
+
+const _npcBrassMat = new THREE.MeshStandardMaterial({ color: '#c9a23b', metalness: 0.85, roughness: 0.3 });
+const _npcDarkButtonMat = new THREE.MeshStandardMaterial({ color: '#14181f', metalness: 0.4, roughness: 0.35 });
+const _npcPocketSquareMat = new THREE.MeshStandardMaterial({ color: '#f3ead8', roughness: 0.85 });
+const _npcSoleMat = new THREE.MeshStandardMaterial({ color: '#0a0c10', roughness: 0.6, metalness: 0.1 });
+
+/**
+ * Adult-proportioned NPC (~7.5 heads tall): smaller head, long legs with a
+ * real knee joint, tailored jacket (tapered waist, lapels, shirt V, tie,
+ * buttons, pocket square, flap pockets), tapered trousers with crease,
+ * shaped shoes, articulated arms with cuffs and fingers. `detail=false`
+ * (mobile tier) drops the smallest ornaments, keeping the silhouette.
+ */
 function buildRealisticHumanRig(
   agent: Agent,
   deskIdx: number,
-  shared: {
-    torsoGeo: THREE.CylinderGeometry;
-    hipGeo: THREE.CylinderGeometry;
-    shoulderGeo: THREE.SphereGeometry;
-    headGeo: THREE.SphereGeometry;
-    neckGeo: THREE.CylinderGeometry;
-    armUpperGeo: THREE.CapsuleGeometry;
-    handGeo: THREE.SphereGeometry;
-    legGeo: THREE.CapsuleGeometry;
-    shoeGeo: THREE.BoxGeometry;
-  },
+  shared: HumanSharedGeo,
+  detail = true,
 ): NpcRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // Varied human proportions (subtle realistic height/build differences)
-  const heightScale = 0.94 + ((deskIdx * 17) % 14) * 0.01;
-  body.scale.setScalar(heightScale);
+  // Adult height/build variation: 1.66–1.87 m at the 1.80 m base rig
+  const heightScale = 0.94 + ((deskIdx * 17) % 13) * 0.01;
+  const buildScale = 0.92 + ((deskIdx * 11) % 5) * 0.045;
+  body.scale.set(heightScale * buildScale, heightScale, heightScale);
 
-  const skinMat = new THREE.MeshStandardMaterial({ color: agent.visual.skin, roughness: 0.62, metalness: 0.02 });
-  const suitMat = new THREE.MeshStandardMaterial({ color: agent.visual.suit, roughness: 0.56, metalness: 0.08 });
-  const shirtMat = new THREE.MeshStandardMaterial({ color: agent.visual.shirt, roughness: 0.72, metalness: 0.02 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: agent.visual.hair, roughness: 0.75, metalness: 0.04 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: '#111419', roughness: 0.36, metalness: 0.25 });
+  const skinMat = new THREE.MeshPhysicalMaterial({
+    color: agent.visual.skin, roughness: 0.58, metalness: 0,
+    clearcoat: 0.12, clearcoatRoughness: 0.7, sheen: 0.25, sheenColor: agent.visual.skin, sheenRoughness: 0.8,
+  });
+  const suitMat = new THREE.MeshPhysicalMaterial({
+    color: agent.visual.suit, roughness: 0.62, metalness: 0.04,
+    sheen: 0.55, sheenColor: agent.visual.suit, sheenRoughness: 0.62,
+  });
+  const suitDarkMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(agent.visual.suit).multiplyScalar(0.72), roughness: 0.66, metalness: 0.04,
+    sheen: 0.45, sheenColor: agent.visual.suit, sheenRoughness: 0.66,
+  });
+  const shirtMat = new THREE.MeshPhysicalMaterial({
+    color: agent.visual.shirt, roughness: 0.78, metalness: 0,
+    sheen: 0.35, sheenColor: agent.visual.shirt, sheenRoughness: 0.8,
+  });
+  const hairMat = new THREE.MeshPhysicalMaterial({
+    color: agent.visual.hair, roughness: 0.52, metalness: 0.02,
+    sheen: 0.7, sheenColor: agent.visual.hair, sheenRoughness: 0.5,
+  });
+  const shoeMat = new THREE.MeshPhysicalMaterial({
+    color: '#17120e', roughness: 0.28, metalness: 0.08, clearcoat: 0.85, clearcoatRoughness: 0.25,
+  });
 
-  // Ground contact shadow
+  // Soft elliptical contact shadow (real shadow map adds the directional one)
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.32, 16),
-    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.36, depthWrite: false }),
+    new THREE.CircleGeometry(0.3, 20),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.34, depthWrite: false }),
   );
   shadowDisc.rotation.x = -Math.PI / 2;
   shadowDisc.position.y = 0.015;
+  shadowDisc.scale.set(1, 0.78, 1);
   root.add(shadowDisc);
 
-  // Articulated legs + shoes
-  const leftLeg = new THREE.Group();
-  leftLeg.position.set(-0.095, 0.78, 0);
-  const lLegMesh = new THREE.Mesh(shared.legGeo, suitMat);
-  lLegMesh.position.y = -0.36;
-  lLegMesh.castShadow = true;
-  const lShoe = new THREE.Mesh(shared.shoeGeo, shoeMat);
-  lShoe.position.set(0, -0.74, 0.05);
-  leftLeg.add(lLegMesh, lShoe);
+  // ---- Legs: thigh + knee + shin + shaped shoe (hip joint at y=0.88) ----
+  const buildLeg = (side: 1 | -1) => {
+    const leg = new THREE.Group();
+    leg.position.set(side * 0.088, 0.88, 0);
+    const thigh = new THREE.Mesh(shared.thighGeo, suitMat);
+    thigh.position.y = -0.22;
+    thigh.castShadow = true;
+    const knee = new THREE.Mesh(shared.kneeGeo, suitMat);
+    knee.position.y = -0.44;
+    knee.scale.set(1, 0.9, 1);
+    leg.add(thigh, knee);
+    if (detail) {
+      const crease = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.4, 0.006), suitDarkMat);
+      crease.position.set(0, -0.22, 0.058);
+      leg.add(crease);
+    }
+    const shin = new THREE.Group();
+    shin.position.y = -0.44;
+    const shinMesh = new THREE.Mesh(shared.shinGeo, suitMat);
+    shinMesh.position.y = -0.2;
+    shinMesh.castShadow = true;
+    shin.add(shinMesh);
+    if (detail) {
+      const crease = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.36, 0.005), suitDarkMat);
+      crease.position.set(0, -0.2, 0.046);
+      shin.add(crease);
+    }
+    // Shoe: sole, polished upper, toe cap, heel block
+    const shoe = new THREE.Group();
+    shoe.position.set(0, -0.4, 0.01);
+    const sole = new THREE.Mesh(shared.shoeSoleGeo, _npcSoleMat);
+    sole.position.set(0, -0.032, 0.045);
+    const upper = new THREE.Mesh(shared.shoeUpperGeo, shoeMat);
+    upper.scale.set(0.92, 0.52, 2.05);
+    upper.position.set(0, -0.012, 0.04);
+    upper.castShadow = true;
+    const heel = new THREE.Mesh(shared.shoeHeelGeo, _npcSoleMat);
+    heel.position.set(0, -0.03, -0.055);
+    shoe.add(sole, upper, heel);
+    if (detail) {
+      const toeCap = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.006, 0.01), _npcSoleMat);
+      toeCap.position.set(0, 0.012, 0.125);
+      toeCap.rotation.x = 0.5;
+      shoe.add(toeCap);
+    }
+    shin.add(shoe);
+    leg.add(shin);
+    return { leg, shin };
+  };
+  const left = buildLeg(-1);
+  const right = buildLeg(1);
+  const leftLeg = left.leg;
+  const rightLeg = right.leg;
+  const leftShin = left.shin;
+  const rightShin = right.shin;
 
-  const rightLeg = new THREE.Group();
-  rightLeg.position.set(0.095, 0.78, 0);
-  const rLegMesh = new THREE.Mesh(shared.legGeo, suitMat);
-  rLegMesh.position.y = -0.36;
-  rLegMesh.castShadow = true;
-  const rShoe = new THREE.Mesh(shared.shoeGeo, shoeMat);
-  rShoe.position.set(0, -0.74, 0.05);
-  rightLeg.add(rLegMesh, rShoe);
-
-  // Tailored torso, hips, lapel collar, tie
+  // ---- Tailored torso: hips, jacket skirt, tapered waist, chest ----
   const hips = new THREE.Mesh(shared.hipGeo, suitMat);
-  hips.position.y = 0.84;
+  hips.scale.set(1.06, 0.78, 0.82);
+  hips.position.y = 0.9;
+  const skirt = new THREE.Mesh(shared.skirtGeo, suitMat);
+  skirt.scale.set(1, 1, 0.8);
+  skirt.position.y = 1.0;
+  skirt.castShadow = true;
   const torso = new THREE.Mesh(shared.torsoGeo, suitMat);
-  torso.position.y = 1.13;
+  torso.scale.set(1, 1, 0.76);
+  torso.position.y = 1.25;
   torso.castShadow = true;
-  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.26, 0.05), shirtMat);
-  shirtV.position.set(0, 1.24, 0.115);
-  torso.scale.set(0.94 + ((deskIdx * 11) % 5) * 0.035, 1, 0.82 + ((deskIdx * 7) % 4) * 0.045);
-  hips.scale.set(0.96 + ((deskIdx * 5) % 4) * 0.03, 1, 0.86);
-  body.add(hips, torso, shirtV);
-  const lapelGeo = new THREE.BoxGeometry(0.055, 0.3, 0.018);
-  const leftLapel = new THREE.Mesh(lapelGeo, suitMat);
-  leftLapel.position.set(-0.082, 1.22, 0.132);
-  leftLapel.rotation.z = 0.24;
-  const rightLapel = leftLapel.clone();
-  rightLapel.position.x = 0.082;
-  rightLapel.rotation.z = -0.24;
-  const buttonMat = new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.65, roughness: 0.32 });
-  const button1 = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), buttonMat);
-  button1.position.set(0, 1.02, 0.151);
-  const button2 = button1.clone();
-  button2.position.y = 0.94;
-  body.add(leftLapel, rightLapel, button1, button2);
-  if (agent.visual.tie) {
-    const tie = new THREE.Mesh(
-      new THREE.BoxGeometry(0.036, 0.24, 0.02),
-      new THREE.MeshStandardMaterial({ color: agent.visual.tie, roughness: 0.45 }),
-    );
-    tie.position.set(0, 1.2, 0.145);
-    body.add(tie);
+  const chest = new THREE.Mesh(shared.chestGeo, suitMat);
+  chest.scale.set(1.28, 0.72, 0.82);
+  chest.position.y = 1.42;
+  chest.castShadow = true;
+  const waistband = new THREE.Mesh(new THREE.CylinderGeometry(0.138, 0.142, 0.045, 16), suitDarkMat);
+  waistband.scale.set(1, 1, 0.8);
+  waistband.position.y = 0.945;
+  body.add(hips, skirt, torso, chest, waistband);
+
+  // Shirt V (tapered panel) + collar wings
+  const shirtShape = new THREE.Shape();
+  shirtShape.moveTo(-0.058, 0.17);
+  shirtShape.lineTo(0.058, 0.17);
+  shirtShape.lineTo(0.012, -0.17);
+  shirtShape.lineTo(-0.012, -0.17);
+  shirtShape.closePath();
+  const shirtV = new THREE.Mesh(new THREE.ShapeGeometry(shirtShape), shirtMat);
+  shirtV.position.set(0, 1.31, 0.121);
+  shirtV.rotation.x = 0.09;
+  body.add(shirtV);
+  [-1, 1].forEach((side) => {
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.075, 0.012), shirtMat);
+    collar.position.set(side * 0.045, 1.485, 0.112);
+    collar.rotation.set(-0.25, side * 0.35, side * -0.5);
+    body.add(collar);
+  });
+
+  // Notch lapels: shaped flat extrusions angled over the chest
+  const lapelShape = new THREE.Shape();
+  lapelShape.moveTo(0, 0.19);
+  lapelShape.lineTo(0.062, 0.1);
+  lapelShape.lineTo(0.038, 0.045);
+  lapelShape.lineTo(0.055, -0.16);
+  lapelShape.lineTo(0.005, -0.19);
+  lapelShape.closePath();
+  const lapelGeo = new THREE.ExtrudeGeometry(lapelShape, { depth: 0.008, bevelEnabled: false });
+  [-1, 1].forEach((side) => {
+    const lapel = new THREE.Mesh(lapelGeo, suitDarkMat);
+    lapel.position.set(side * 0.018, 1.3, 0.123);
+    lapel.scale.x = side;
+    lapel.rotation.set(0.07, side * 0.22, side * 0.1);
+    body.add(lapel);
+  });
+
+  // Jacket buttons (closed below the shirt V), flap pockets, pocket square
+  [[1.1, 0.113], [1.005, 0.124]].forEach(([by, bz], i) => {
+    const btn = new THREE.Mesh(shared.buttonGeo, i === 0 ? _npcBrassMat : _npcDarkButtonMat);
+    btn.position.set(0, by, bz);
+    btn.scale.z = 0.55;
+    body.add(btn);
+  });
+  [-1, 1].forEach((side) => {
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.028, 0.012), suitDarkMat);
+    flap.position.set(side * 0.1, 1.03, 0.106);
+    flap.rotation.y = side * 0.28;
+    body.add(flap);
+  });
+  if (detail) {
+    const welt = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, 0.01), suitDarkMat);
+    welt.position.set(-0.098, 1.375, 0.116);
+    welt.rotation.set(0, -0.3, 0.1);
+    const square = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.035, 0.008), _npcPocketSquareMat);
+    square.position.set(-0.098, 1.398, 0.116);
+    square.rotation.set(0, -0.3, 0.18);
+    body.add(welt, square);
   }
 
-  // Shoulders & articulated arms + skin hands
-  const leftArm = new THREE.Group();
-  leftArm.position.set(-0.22, 1.32, 0);
-  const lShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
-  const lArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
-  lArmMesh.position.y = -0.2;
-  lArmMesh.scale.y = 0.78;
-  const leftForearm = new THREE.Group();
-  leftForearm.position.y = -0.36;
-  const lForearmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), suitMat);
-  lForearmMesh.position.y = -0.13;
-  const lCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.048, 0.045, 8), shirtMat);
-  lCuff.position.y = -0.27;
-  const lHand = new THREE.Mesh(shared.handGeo, skinMat);
-  lHand.scale.set(0.82, 1.18, 0.62);
-  lHand.position.y = -0.34;
-  leftForearm.add(lForearmMesh, lCuff, lHand);
-  leftArm.add(lShoulder, lArmMesh, leftForearm);
+  // Tie: knot + tapered blade + brass clip
+  if (agent.visual.tie) {
+    const tieMat = new THREE.MeshPhysicalMaterial({
+      color: agent.visual.tie, roughness: 0.42, sheen: 0.8, sheenColor: agent.visual.tie, sheenRoughness: 0.45,
+    });
+    const knot = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.024, 0.045, 4), tieMat);
+    knot.position.set(0, 1.465, 0.13);
+    knot.rotation.y = Math.PI / 4;
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(-0.021, 0.15);
+    bladeShape.lineTo(0.021, 0.15);
+    bladeShape.lineTo(0.027, -0.1);
+    bladeShape.lineTo(0, -0.16);
+    bladeShape.lineTo(-0.027, -0.1);
+    bladeShape.closePath();
+    const blade = new THREE.Mesh(new THREE.ShapeGeometry(bladeShape), tieMat);
+    blade.position.set(0, 1.29, 0.129);
+    blade.rotation.x = 0.05;
+    body.add(knot, blade);
+    if (detail) {
+      const clip = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.009, 0.008), _npcBrassMat);
+      clip.position.set(0, 1.33, 0.138);
+      body.add(clip);
+    }
+  }
 
-  const rightArm = new THREE.Group();
-  rightArm.position.set(0.22, 1.32, 0);
-  const rShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
-  const rArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
-  rArmMesh.position.y = -0.2;
-  rArmMesh.scale.y = 0.78;
-  const rightForearm = new THREE.Group();
-  rightForearm.position.y = -0.36;
-  const rForearmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), suitMat);
-  rForearmMesh.position.y = -0.13;
-  const rCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.048, 0.045, 8), shirtMat);
-  rCuff.position.y = -0.27;
-  const rHand = new THREE.Mesh(shared.handGeo, skinMat);
-  rHand.scale.set(0.82, 1.18, 0.62);
-  rHand.position.y = -0.34;
-  rightForearm.add(rForearmMesh, rCuff, rHand);
-  rightArm.add(rShoulder, rArmMesh, rightForearm);
+  // ---- Arms: shoulder pad, tapered upper arm, elbow, forearm, cuff, hand ----
+  const buildArm = (side: 1 | -1) => {
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.21, 1.45, 0);
+    const pad = new THREE.Mesh(shared.shoulderGeo, suitMat);
+    pad.scale.set(1, 0.85, 1.05);
+    pad.castShadow = true;
+    const upper = new THREE.Mesh(shared.armUpperGeo, suitMat);
+    upper.position.y = -0.15;
+    upper.castShadow = true;
+    const elbow = new THREE.Mesh(shared.elbowGeo, suitMat);
+    elbow.position.y = -0.3;
+    arm.add(pad, upper, elbow);
+    const forearm = new THREE.Group();
+    forearm.position.y = -0.3;
+    const foreMesh = new THREE.Mesh(shared.forearmGeo, suitMat);
+    foreMesh.position.y = -0.135;
+    foreMesh.castShadow = true;
+    const cuff = new THREE.Mesh(shared.cuffGeo, shirtMat);
+    cuff.position.y = -0.262;
+    forearm.add(foreMesh, cuff);
+    if (detail) {
+      for (let b = 0; b < 2; b++) {
+        const sb = new THREE.Mesh(shared.buttonGeo, _npcDarkButtonMat);
+        sb.scale.setScalar(0.55);
+        sb.position.set(side * 0.04, -0.225 - b * 0.022, 0.012);
+        forearm.add(sb);
+      }
+    }
+    const hand = new THREE.Group();
+    hand.position.y = -0.305;
+    const palm = new THREE.Mesh(shared.handGeo, skinMat);
+    palm.scale.set(0.78, 1.15, 0.5);
+    palm.position.y = -0.03;
+    hand.add(palm);
+    if (detail) {
+      for (let f = 0; f < 4; f++) {
+        const finger = new THREE.Mesh(shared.fingerGeo, skinMat);
+        finger.position.set(-0.021 + f * 0.014, -0.085, 0.002);
+        finger.scale.y = f === 1 || f === 2 ? 1 : 0.82;
+        hand.add(finger);
+      }
+      const thumb = new THREE.Mesh(shared.fingerGeo, skinMat);
+      thumb.position.set(-side * 0.032, -0.045, 0.014);
+      thumb.rotation.z = side * 0.65;
+      thumb.scale.y = 0.8;
+      hand.add(thumb);
+    }
+    forearm.add(hand);
+    arm.add(forearm);
+    return { arm, forearm };
+  };
+  const leftA = buildArm(-1);
+  const rightA = buildArm(1);
+  const leftArm = leftA.arm;
+  const rightArm = rightA.arm;
+  const leftForearm = leftA.forearm;
+  const rightForearm = rightA.forearm;
 
-  // Neck, head, face features (eyes, eyebrows, animated jaw lip-sync), hair styles, optional glasses
+  // ---- Neck + smaller adult head (group scaled 0.9, centre y=1.665) ----
   const neck = new THREE.Mesh(shared.neckGeo, skinMat);
-  neck.position.y = 1.43;
+  neck.position.y = 1.525;
   const head = new THREE.Group();
-  head.position.set(0, 1.56, 0);
+  head.position.set(0, 1.665, 0);
+  head.scale.setScalar(0.9);
   const skull = new THREE.Mesh(shared.headGeo, skinMat);
-  skull.scale.set(0.9 + ((deskIdx * 13) % 5) * 0.025, 1.08, 0.94);
+  skull.scale.set(0.9 + ((deskIdx * 13) % 5) * 0.025, 1.1, 0.95);
   skull.castShadow = true;
-  const jawShape = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), skinMat);
-  jawShape.scale.set(0.82, 0.72, 0.82);
-  jawShape.position.set(0, -0.072, 0.018);
-  const leftCheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), skinMat);
-  leftCheek.scale.set(1, 0.72, 0.55);
-  leftCheek.position.set(-0.068, -0.018, 0.098);
+  const jawShape = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 12), skinMat);
+  jawShape.scale.set(0.8, 0.7, 0.8);
+  jawShape.position.set(0, -0.074, 0.016);
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), skinMat);
+  chin.scale.set(1.05, 0.72, 0.8);
+  chin.position.set(0, -0.112, 0.062);
+  const leftCheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), skinMat);
+  leftCheek.scale.set(1, 0.7, 0.5);
+  leftCheek.position.set(-0.068, -0.02, 0.096);
   const rightCheek = leftCheek.clone();
   rightCheek.position.x = 0.068;
-  head.add(skull, jawShape, leftCheek, rightCheek);
+  head.add(skull, jawShape, chin, leftCheek, rightCheek);
 
-  // Eyes (sclera + iris + pupil catchlight), eyebrows, ears, subtle nose bridge & lip-sync jaw
+  // Eyes (sclera + iris + pupil + catchlight + upper lid), brows, nose, ears, lips
   const scleraMat = new THREE.MeshBasicMaterial({ color: '#f1f5f9' });
-  const irisMat = new THREE.MeshBasicMaterial({ color: deskIdx % 3 === 0 ? '#1e3a5f' : '#2c221e' });
-  const browMat = new THREE.MeshStandardMaterial({ color: agent.visual.hair, roughness: 0.78 });
+  const irisMat = new THREE.MeshBasicMaterial({ color: deskIdx % 3 === 0 ? '#1e3a5f' : deskIdx % 3 === 1 ? '#3b2a1c' : '#22402e' });
+  const browMat = new THREE.MeshStandardMaterial({ color: agent.visual.hair, roughness: 0.8 });
+  const lidMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(agent.visual.skin).multiplyScalar(0.88), roughness: 0.65,
+  });
 
-  const lSclera = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), scleraMat);
-  lSclera.position.set(-0.044, 0.022, 0.118);
-  const rSclera = lSclera.clone();
-  rSclera.position.x = 0.044;
-  const lIris = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), irisMat);
-  lIris.position.set(-0.044, 0.022, 0.132);
-  const rIris = lIris.clone();
-  rIris.position.x = 0.044;
-  const lBrow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.008, 0.012), browMat);
-  lBrow.position.set(-0.044, 0.052, 0.122);
+  const makeEye = (side: 1 | -1) => {
+    const eye = new THREE.Group();
+    eye.position.set(side * 0.044, 0.022, 0.116);
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.019, 10, 8), scleraMat);
+    sclera.scale.set(1.15, 0.92, 0.72);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 8, 8), irisMat);
+    iris.position.z = 0.013;
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 6), new THREE.MeshBasicMaterial({ color: '#020617' }));
+    pupil.position.z = 0.02;
+    eye.add(sclera, iris, pupil);
+    if (detail) {
+      const catch_ = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+      catch_.position.set(0.004, 0.005, 0.023);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.007, 0.01), lidMat);
+      lid.position.set(0, 0.016, 0.01);
+      lid.rotation.x = -0.35;
+      eye.add(catch_, lid);
+    }
+    return eye;
+  };
+  const leftEye = makeEye(-1);
+  const rightEye = makeEye(1);
+  const lBrow = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.009, 0.012), browMat);
+  lBrow.position.set(-0.044, 0.055, 0.12);
+  lBrow.rotation.z = 0.08;
   const rBrow = lBrow.clone();
   rBrow.position.x = 0.044;
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.052, 6), skinMat);
-  nose.rotation.x = Math.PI * 0.42;
-  nose.position.set(0, -0.004, 0.138);
-  const lEar = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), skinMat);
-  lEar.scale.set(0.45, 1.1, 0.7);
-  lEar.position.set(-0.132, 0.006, -0.005);
+  rBrow.rotation.z = -0.08;
+  const noseBridge = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.055, 0.018), skinMat);
+  noseBridge.position.set(0, 0.012, 0.126);
+  noseBridge.rotation.x = 0.18;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.017, 0.05, 8), skinMat);
+  nose.rotation.x = Math.PI * 0.44;
+  nose.position.set(0, -0.012, 0.136);
+  const lEar = new THREE.Mesh(new THREE.SphereGeometry(0.023, 8, 8), skinMat);
+  lEar.scale.set(0.42, 1.15, 0.72);
+  lEar.position.set(-0.128, 0.004, -0.004);
   const rEar = lEar.clone();
-  rEar.position.x = 0.132;
-  const leftEye = new THREE.Group();
-  leftEye.position.set(-0.044, 0.022, 0.118);
-  lSclera.position.set(0, 0, 0);
-  lIris.position.set(0, 0, 0.014);
-  const lPupil = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 6), new THREE.MeshBasicMaterial({ color: '#020617' }));
-  lPupil.position.z = 0.021;
-  const lCatch = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
-  lCatch.position.set(0.004, 0.005, 0.024);
-  leftEye.add(lSclera, lIris, lPupil, lCatch);
-  const rightEye = new THREE.Group();
-  rightEye.position.set(0.044, 0.022, 0.118);
-  rSclera.position.set(0, 0, 0);
-  rIris.position.set(0, 0, 0.014);
-  const rPupil = lPupil.clone();
-  const rCatch = lCatch.clone();
-  rightEye.add(rSclera, rIris, rPupil, rCatch);
-  const upperLip = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.008, 0.012), new THREE.MeshStandardMaterial({ color: '#8a4a42', roughness: 0.7 }));
-  upperLip.position.set(0, -0.045, 0.126);
-  head.add(leftEye, rightEye, lBrow, rBrow, nose, lEar, rEar, upperLip);
-
-  // Animated lip-sync mouth
-  const jaw = new THREE.Mesh(
-    new THREE.BoxGeometry(0.052, 0.014, 0.018),
-    new THREE.MeshStandardMaterial({ color: '#7e3f38', roughness: 0.65 }),
-  );
-  jaw.position.set(0, -0.052, 0.124);
-  head.add(jaw);
-
-  // Hairstyle variations
-  const style = agent.visual.hairStyle;
-  if (style === 'bun') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), hairMat);
-    bun.position.set(0, 0.05, -0.14);
-    head.add(cap, bun);
-  } else if (style === 'bob') {
-    const bob = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.22, 0.24), hairMat);
-    bob.position.set(0, 0.02, -0.03);
-    head.add(bob);
-  } else if (style === 'curly') {
-    const curl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 1), hairMat);
-    curl.position.set(0, 0.045, -0.01);
-    head.add(curl);
-  } else if (style === 'buzz') {
-    const buzz = new THREE.Mesh(new THREE.SphereGeometry(0.138, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
-    head.add(buzz);
-  } else {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    cap.position.y = 0.015;
-    head.add(cap);
+  rEar.position.x = 0.128;
+  const lipMat = new THREE.MeshStandardMaterial({ color: '#8a4a42', roughness: 0.62 });
+  const upperLip = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.008, 0.012), lipMat);
+  upperLip.position.set(0, -0.046, 0.122);
+  head.add(leftEye, rightEye, lBrow, rBrow, noseBridge, nose, lEar, rEar, upperLip);
+  if (detail) {
+    [-1, 1].forEach((side) => {
+      const nostril = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 6, 6),
+        new THREE.MeshBasicMaterial({ color: '#3a2420' }));
+      nostril.position.set(side * 0.009, -0.03, 0.13);
+      head.add(nostril);
+    });
   }
 
-  if (style !== 'buzz') {
-    const sideHairGeo = new THREE.SphereGeometry(0.055, 8, 8);
+  // Animated lip-sync lower lip / jaw
+  const jaw = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.013, 0.017),
+    new THREE.MeshStandardMaterial({ color: '#7e3f38', roughness: 0.6 }),
+  );
+  jaw.position.set(0, -0.054, 0.12);
+  head.add(jaw);
+
+  // Hairstyles with shaped volume (no hard boxes)
+  const style = agent.visual.hairStyle;
+  const capGeo = new THREE.SphereGeometry(0.141, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.6);
+  if (style === 'bun') {
+    const cap = new THREE.Mesh(capGeo, hairMat);
+    cap.scale.set(0.94, 1.05, 0.98);
+    cap.position.y = 0.012;
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.058, 12, 10), hairMat);
+    bun.position.set(0, 0.075, -0.125);
+    const nape = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), hairMat);
+    nape.scale.set(0.9, 0.85, 0.55);
+    nape.position.set(0, -0.03, -0.095);
+    head.add(cap, bun, nape);
+  } else if (style === 'bob') {
+    const bob = new THREE.Mesh(new THREE.SphereGeometry(0.15, 18, 14), hairMat);
+    bob.scale.set(0.98, 1.12, 1.0);
+    bob.position.set(0, 0.015, -0.028);
+    const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.135, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), hairMat);
+    fringe.position.set(0, 0.028, 0.008);
+    head.add(bob, fringe);
+  } else if (style === 'curly') {
+    const curl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.148, 1), hairMat);
+    curl.scale.set(0.95, 0.92, 0.98);
+    curl.position.set(0, 0.045, -0.012);
+    head.add(curl);
+    if (detail) {
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2;
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), hairMat);
+        puff.position.set(Math.cos(a) * 0.1, 0.1 + (i % 2) * 0.035, Math.sin(a) * 0.1 - 0.01);
+        head.add(puff);
+      }
+    }
+  } else if (style === 'buzz') {
+    const buzz = new THREE.Mesh(new THREE.SphereGeometry(0.136, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.54), hairMat);
+    buzz.scale.set(0.93, 1.06, 0.97);
+    buzz.position.y = 0.008;
+    head.add(buzz);
+  } else if (style === 'parted') {
+    const cap = new THREE.Mesh(capGeo, hairMat);
+    cap.scale.set(0.94, 1.04, 0.98);
+    cap.position.y = 0.016;
+    const sweep = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), hairMat);
+    sweep.scale.set(1.25, 0.42, 0.85);
+    sweep.position.set(0.028, 0.108, 0.055);
+    sweep.rotation.z = -0.16;
+    head.add(cap, sweep);
+  } else {
+    const cap = new THREE.Mesh(capGeo, hairMat);
+    cap.scale.set(0.94, 1.04, 0.98);
+    cap.position.y = 0.014;
+    const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), hairMat);
+    fringe.scale.set(1.3, 0.4, 0.7);
+    fringe.position.set(0, 0.1, 0.075);
+    head.add(cap, fringe);
+  }
+  if (style !== 'buzz' && style !== 'bob') {
+    const sideHairGeo = new THREE.SphereGeometry(0.052, 10, 8);
     const leftSideHair = new THREE.Mesh(sideHairGeo, hairMat);
-    leftSideHair.scale.set(0.55, style === 'bob' ? 1.9 : 1.25, 0.9);
-    leftSideHair.position.set(-0.122, style === 'bob' ? -0.035 : 0.035, -0.018);
+    leftSideHair.scale.set(0.5, 1.35, 0.9);
+    leftSideHair.position.set(-0.118, 0.03, -0.02);
     const rightSideHair = leftSideHair.clone();
-    rightSideHair.position.x = 0.122;
-    const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), hairMat);
-    backHair.scale.set(0.92, style === 'bob' ? 1.25 : 0.92, 0.62);
-    backHair.position.set(0, style === 'bob' ? -0.015 : 0.045, -0.075);
+    rightSideHair.position.x = 0.118;
+    const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.122, 14, 12), hairMat);
+    backHair.scale.set(0.9, 0.95, 0.6);
+    backHair.position.set(0, 0.04, -0.078);
     head.add(leftSideHair, rightSideHair, backHair);
   }
 
   if (agent.visual.glasses) {
-    const frameMat = new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.7, roughness: 0.3 });
-    const gL = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.005, 6, 12), frameMat);
-    gL.position.set(-0.045, 0.025, 0.132);
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#1a140e', metalness: 0.75, roughness: 0.28 });
+    const gL = new THREE.Mesh(new THREE.TorusGeometry(0.031, 0.0045, 6, 18), frameMat);
+    gL.position.set(-0.045, 0.025, 0.13);
     const gR = gL.clone();
     gR.position.x = 0.045;
-    head.add(gL, gR);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.005, 0.005), frameMat);
+    bridge.position.set(0, 0.032, 0.13);
+    head.add(gL, gR, bridge);
+    if (detail) {
+      [-1, 1].forEach((side) => {
+        const temple = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.005, 0.13), frameMat);
+        temple.position.set(side * 0.082, 0.038, 0.065);
+        head.add(temple);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.029, 18),
+          new THREE.MeshBasicMaterial({ color: '#dbeafe', transparent: true, opacity: 0.1, depthWrite: false }));
+        lens.position.set(side * 0.045, 0.025, 0.129);
+        head.add(lens);
+      });
+    }
   }
 
   // Tablet carried in left hand while walking / presenting (hidden while typing)
   const tablet = new THREE.Group();
   const tabBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.17, 0.24, 0.012),
-    new THREE.MeshStandardMaterial({ color: '#0c0f14', roughness: 0.35, metalness: 0.7 }),
+    new THREE.MeshStandardMaterial({ color: '#0c0f14', roughness: 0.3, metalness: 0.75 }),
   );
   const tabScreen = new THREE.Mesh(
     new THREE.PlaneGeometry(0.15, 0.215),
@@ -484,12 +729,11 @@ function buildRealisticHumanRig(
   // Headset with boom mic, worn by some NPCs at their desk
   const headset = new THREE.Group();
   const bandMesh = new THREE.Mesh(
-    new THREE.TorusGeometry(0.145, 0.013, 8, 20, Math.PI),
-    new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.45, metalness: 0.5 }),
+    new THREE.TorusGeometry(0.145, 0.013, 8, 22, Math.PI),
+    new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.42, metalness: 0.55 }),
   );
-  bandMesh.rotation.z = 0;
-  const cupGeo = new THREE.CylinderGeometry(0.045, 0.045, 0.035, 12);
-  const cupMat = new THREE.MeshStandardMaterial({ color: '#141a24', roughness: 0.5, metalness: 0.4 });
+  const cupGeo = new THREE.CylinderGeometry(0.046, 0.046, 0.036, 14);
+  const cupMat = new THREE.MeshStandardMaterial({ color: '#141a24', roughness: 0.48, metalness: 0.42 });
   const cupL = new THREE.Mesh(cupGeo, cupMat);
   cupL.rotation.z = Math.PI / 2;
   cupL.position.set(-0.14, -0.01, 0);
@@ -507,19 +751,19 @@ function buildRealisticHumanRig(
   headset.visible = deskIdx % 3 === 0;
   head.add(headset);
 
-  // Subtle status ring indicator above shoulder (static, no pulse animation)
+  // Small status bead with brass ring above the head (static, no pulse)
   const statusDot = new THREE.Mesh(
-    new THREE.SphereGeometry(0.045, 8, 8),
+    new THREE.SphereGeometry(0.034, 10, 8),
     new THREE.MeshBasicMaterial({ color: '#22C55E' }),
   );
-  statusDot.position.set(0, 1.88, 0);
+  statusDot.position.set(0, 1.9, 0);
 
   // Invisible raycast proxy for crisp clicking without stalling pointermove
   const hitMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.42, 0.42, 2.0, 8),
+    new THREE.CylinderGeometry(0.4, 0.4, 1.95, 8),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  hitMesh.position.y = 1.0;
+  hitMesh.position.y = 0.98;
   hitMesh.userData = { agentId: agent.id };
 
   body.add(leftLeg, rightLeg, leftArm, rightArm, neck, head, statusDot);
@@ -551,6 +795,8 @@ function buildRealisticHumanRig(
     rightForearm,
     leftLeg,
     rightLeg,
+    leftShin,
+    rightShin,
     statusDot,
     hitMesh,
     homePos,
@@ -750,10 +996,10 @@ export function Office3DScene({
     const height = container.clientHeight || 720;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#090d16');
-    scene.fog = new THREE.Fog('#090d16', 44, 88);
+    scene.background = new THREE.Color('#070a11');
+    scene.fog = new THREE.Fog('#070a11', 52, 105);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 160);
+    const camera = new THREE.PerspectiveCamera(35, width / height, 0.2, 170);
     camera.position.set(...CAMERA_PRESETS.overview.pos);
 
     const renderer = new THREE.WebGLRenderer({
@@ -762,11 +1008,17 @@ export function Office3DScene({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    // Adaptive detail: cap pixel ratio on mobile/small screens, full on desktop
+    renderer.toneMappingExposure = 1.12;
+    // Adaptive quality tiers: mobile/software-GL get lite NPC/workstation
+    // detail, fewer lights and a lower pixel-ratio cap; a runtime FPS guard
+    // (in tick) steps resolution down/up so motion stays smooth.
     const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+    const lowPower = isMobile || isSoftwareGl
+      || (navigator.hardwareConcurrency ?? 8) <= 4
+      || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
     const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.5 : 1.85;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelCap));
+    let pixelRatio = Math.min(window.devicePixelRatio, pixelCap);
+    renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -777,6 +1029,7 @@ export function Office3DScene({
     // Studio PBR environment reflection for dark marble, gold LED trim, and glass
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.5;
     pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -802,14 +1055,15 @@ export function Office3DScene({
     controls.addEventListener('start', onControlStart);
 
     // Cinematic warm/cool penthouse lighting rig (matching twilight skyline + warm gold LED cove light)
-    const hemi = new THREE.HemisphereLight('#93c5fd', '#2b241d', 0.92);
+    const hemi = new THREE.HemisphereLight('#a8c4e8', '#33271a', 0.72);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#fff2d6', 1.65);
+    const keyLight = new THREE.DirectionalLight('#ffe9c4', 1.9);
     keyLight.position.set(12, 24, 18);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(isMobile ? 1024 : 2048, isMobile ? 1024 : 2048);
+      keyLight.shadow.mapSize.set(lowPower ? 1024 : 2048, lowPower ? 1024 : 2048);
+      keyLight.shadow.radius = 4;
       keyLight.shadow.camera.left = -22;
       keyLight.shadow.camera.right = 22;
       keyLight.shadow.camera.top = 18;
@@ -819,7 +1073,7 @@ export function Office3DScene({
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#60a5fa', 0.85);
+    const rimLight = new THREE.DirectionalLight('#5b8fd6', 0.65);
     rimLight.position.set(-18, 14, -18);
     scene.add(rimLight);
 
@@ -844,7 +1098,8 @@ export function Office3DScene({
       [9.6, 5.4, 6.8, '#bae6fd', 48],
       [0, 5.4, 1.6, '#ffe9bf', 34],
     ];
-    spotDefs.forEach(([x, y, z, color, intensity]) => {
+    // Mobile tier keeps the two trading spots + lounge spot only
+    (lowPower ? [spotDefs[0], spotDefs[1], spotDefs[2]] : spotDefs).forEach(([x, y, z, color, intensity]) => {
       const spot = new THREE.SpotLight(color, intensity, 17, Math.PI / 3.4, 0.65, 1.6);
       spot.position.set(x, y, z);
       spot.target.position.set(x, 0, z);
@@ -852,7 +1107,7 @@ export function Office3DScene({
     });
     // Suspended linear ceiling lights + volumetric cones (hidden on software GL)
     const ceilingRig = buildCeilingLightRig();
-    ceilingRig.cones.forEach((c) => { c.visible = !isSoftwareGl && !isMobile; });
+    ceilingRig.cones.forEach((c) => { c.visible = !lowPower; });
     scene.add(ceilingRig.group);
 
     // Night skyline backdrop outside penthouse
@@ -864,14 +1119,20 @@ export function Office3DScene({
     const floorMat = new THREE.MeshPhysicalMaterial({
       map: darkMarbleTex,
       bumpMap: marbleBumpTex,
-      bumpScale: 0.014,
-      roughness: 0.38,
-      metalness: 0.18,
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.55,
-      envMapIntensity: 0.38,
+      bumpScale: 0.01,
+      roughness: 0.21,
+      metalness: 0.08,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 1.05,
+      specularIntensity: 1.1,
     });
-    const wallDarkMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.52, metalness: 0.24 });
+    const wallPanelTex = makeWallPanelTexture(maxAniso, 10, 1);
+    const wallDarkMat = new THREE.MeshPhysicalMaterial({
+      map: wallPanelTex, color: '#c8ccd4', roughness: 0.46, metalness: 0.22,
+      clearcoat: 0.3, clearcoatRoughness: 0.5, envMapIntensity: 0.55,
+    });
+    const wallPlainMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.5, metalness: 0.26, envMapIntensity: 0.5 });
     const trimGoldMat = new THREE.MeshStandardMaterial({
       color: '#C9A23B',
       emissive: '#8A6712',
@@ -880,15 +1141,22 @@ export function Office3DScene({
       metalness: 0.9,
     });
     const goldLedMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: '#1e3a5f',
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: '#b9dcf2',
       transparent: true,
-      opacity: 0.24,
-      roughness: 0.08,
-      metalness: 0.4,
+      opacity: 0.16,
+      roughness: 0.04,
+      metalness: 0,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.5,
+      side: THREE.DoubleSide,
       depthWrite: false,
     });
-    const deskDarkMat = new THREE.MeshStandardMaterial({ color: '#171c25', roughness: 0.34, metalness: 0.38 });
+    const deskDarkMat = new THREE.MeshPhysicalMaterial({
+      color: '#161b24', roughness: 0.28, metalness: 0.3,
+      clearcoat: 0.55, clearcoatRoughness: 0.32, envMapIntensity: 0.8,
+    });
 
     // Main penthouse marble slab
     const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(36.4, 0.4, 24.4), floorMat);
@@ -936,9 +1204,9 @@ export function Office3DScene({
     scene.add(coveN, coveW, coveE);
 
     // Structural south divider separating Trading Floor from Profit Lounge & Research Academy
-    const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallDarkMat);
+    const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallPlainMat);
     divLeft.position.set(-9.9, 0.68, 1.6);
-    const divRight = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallDarkMat);
+    const divRight = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallPlainMat);
     divRight.position.set(9.9, 0.68, 1.6);
     const divLeftTop = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.08, 0.38), trimGoldMat);
     divLeftTop.position.set(-9.9, 1.38, 1.6);
@@ -957,6 +1225,41 @@ export function Office3DScene({
       scene.add(post, seam, cap);
     });
 
+    // Brass wall battens + warm skirting LED along the outer walls (reference trim)
+    const battenGeo = new THREE.BoxGeometry(0.045, 5.0, 0.045);
+    for (let bx = -16.2; bx <= 16.21; bx += 3.6) {
+      const batten = new THREE.Mesh(battenGeo, trimGoldMat);
+      batten.position.set(bx, 2.55, -11.78);
+      scene.add(batten);
+    }
+    [-17.78, 17.78].forEach((wx) => {
+      for (let bz = -9; bz <= 9.01; bz += 3.6) {
+        const batten = new THREE.Mesh(battenGeo, trimGoldMat);
+        batten.position.set(wx, 2.5, bz);
+        scene.add(batten);
+      }
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 23.6), goldLedMat);
+      skirt.position.set(wx, 0.07, 0);
+      scene.add(skirt);
+    });
+    const skirtN = new THREE.Mesh(new THREE.BoxGeometry(35.6, 0.045, 0.04), goldLedMat);
+    skirtN.position.set(0, 0.07, -11.78);
+    scene.add(skirtN);
+    // Glass balustrade with brass handrail on top of the south divider
+    [-9.9, 9.9].forEach((cx) => {
+      const balGlass = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.72, 0.035), glassMat);
+      balGlass.position.set(cx, 1.78, 1.6);
+      const handrail = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 15.6, 10), trimGoldMat);
+      handrail.rotation.z = Math.PI / 2;
+      handrail.position.set(cx, 2.16, 1.6);
+      scene.add(balGlass, handrail);
+      for (let px = -7.2; px <= 7.21; px += 2.4) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.78, 8), trimGoldMat);
+        post.position.set(cx + px, 1.78, 1.6);
+        scene.add(post);
+      }
+    });
+
     // Central sliding glass doorway in the divider opening (animated by NPC proximity)
     const doorway = buildGlassDoorway(3.5, 3.05);
     doorway.group.position.set(0, 0, 1.6);
@@ -970,30 +1273,36 @@ export function Office3DScene({
       mullion.position.set(sx, 1.5, 1.6);
       scene.add(sl, mullion);
     });
-    // Floor reflection streaks under hero walls (fake glossy bounce, cheap)
-    const streakMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8', transparent: true, opacity: 0.010, depthWrite: false,
-    });
-    const streak = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), streakMat);
-    streak.rotation.x = -Math.PI / 2;
-    streak.position.set(0, 0.012, -9.9);
-    scene.add(streak);
-    const warmStreak = new THREE.Mesh(
-      new THREE.PlaneGeometry(14, 2.6),
-      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.008, depthWrite: false }),
-    );
-    warmStreak.rotation.x = -Math.PI / 2;
-    warmStreak.position.set(-9.5, 0.012, 4.2);
-    scene.add(warmStreak);
+    // Glossy light pools on the marble (gradient sprites, additive, cheap):
+    // cool spill from the hero screens, warm pools in lounge / academy / entry
+    const glowTex = makeGlowGradientTexture(maxAniso);
+    const glowPool = (x: number, z: number, w: number, d: number, color: string, opacity: number) => {
+      const pool = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, d),
+        new THREE.MeshBasicMaterial({
+          map: glowTex, color, transparent: true, opacity, depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        }),
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(x, 0.012, z);
+      scene.add(pool);
+    };
+    glowPool(0, -9.6, 30, 5.2, '#2e6ea8', 0.22);
+    glowPool(15.9, -5.5, 4.6, 13, '#2e6ea8', 0.17);
+    glowPool(-9.8, 6.9, 13.5, 8.5, '#b97e2e', 0.2);
+    glowPool(9.6, 6.9, 13.5, 8.5, '#2e6ea8', 0.16);
+    glowPool(0, 10.9, 7.5, 2.6, '#c99a3e', 0.2);
+    glowPool(0, 1.6, 5.5, 3.4, '#c99a3e', 0.15);
 
     // Central dark glass atrium spine separating Profit Lounge (SW) and Research Academy (SE)
-    const spineL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 10.2), wallDarkMat);
+    const spineL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 10.2), wallPlainMat);
     spineL.position.set(-1.3, 1.8, 6.8);
     const spineR = spineL.clone();
     spineR.position.x = 1.3;
     const spineGlass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 9.8), glassMat);
     spineGlass.position.set(-1.3, 1.8, 6.8);
-    const spineCapL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.2), wallDarkMat);
+    const spineCapL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.2), wallPlainMat);
     spineCapL.position.set(-1.3, 3.64, 6.8);
     const spineLedL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 10.1), goldLedMat);
     spineLedL.position.set(-1.3, 3.69, 6.8);
@@ -1110,8 +1419,30 @@ export function Office3DScene({
     quotesWall.rotation.y = -Math.PI / 2;
     scene.add(quotesWall);
 
+    // Architectural screen frames: black bezel slab + brass pinline + top LED
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#0a0d13', roughness: 0.32, metalness: 0.65, envMapIntensity: 0.7 });
+    const addScreenFrame = (w: number, h: number, x: number, y: number, z: number, ry: number) => {
+      const holder = new THREE.Group();
+      holder.position.set(x, y, z);
+      holder.rotation.y = ry;
+      const bezel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.22, h + 0.22, 0.09), frameMat);
+      bezel.position.z = -0.055;
+      const pinline = new THREE.Mesh(new THREE.BoxGeometry(w + 0.26, 0.035, 0.03), trimGoldMat);
+      pinline.position.set(0, h / 2 + 0.13, -0.02);
+      const underGlow = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.025, 0.025), goldLedMat);
+      underGlow.position.set(0, -h / 2 - 0.13, -0.01);
+      holder.add(bezel, pinline, underGlow);
+      scene.add(holder);
+    };
+    addScreenFrame(4.8, 4.9, -15.8, 2.7, -9.4, Math.PI * 0.25);
+    addScreenFrame(6.0, 4.5, -9.4, 2.8, -11.74, 0);
+    addScreenFrame(11.4, 4.5, -0.4, 2.8, -11.74, 0);
+    addScreenFrame(6.2, 4.5, 8.6, 2.8, -11.74, 0);
+    addScreenFrame(8.8, 4.4, 17.74, 2.65, -6.2, -Math.PI / 2);
+    addScreenFrame(3.8, 3.6, 17.74, 2.4, 0.0, -Math.PI / 2);
+
     // Top-Left Executive Reception Counter w/ Gold Crown + Round Coffee Table
-    const receptionDesk = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.02, 0.8), wallDarkMat);
+    const receptionDesk = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.02, 0.8), wallPlainMat);
     receptionDesk.position.set(-13.8, 0.51, 0.9);
     const recCrown = buildGoldCrownMesh(0.55);
     recCrown.position.set(-13.8, 0.56, 1.33);
@@ -1167,6 +1498,7 @@ export function Office3DScene({
         [screenCache.get(primaryKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
         accentByKind[primaryKind],
         slotIdx,
+        lowPower ? 'lite' : 'full',
       );
       void ws.ledMats;
       deskGroup.add(ws.group);
@@ -1235,9 +1567,10 @@ export function Office3DScene({
     );
     loungeSign.position.set(-9.5, 2.8, 2.28);
     scene.add(loungeSign);
+    addScreenFrame(8.6, 2.05, -9.5, 2.8, 2.28, 0);
 
     // Back bar wall behind lounge header
-    const loungeBack = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.8, 0.25), wallDarkMat);
+    const loungeBack = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.8, 0.25), wallPlainMat);
     loungeBack.position.set(-9.6, 1.9, 2.08);
     scene.add(loungeBack);
 
@@ -1257,6 +1590,7 @@ export function Office3DScene({
     cinemaWall.position.set(-17.7, 2.4, 7.0);
     cinemaWall.rotation.y = Math.PI / 2;
     scene.add(cinemaWall);
+    addScreenFrame(7.2, 2.85, -17.7, 2.4, 7.0, Math.PI / 2);
 
     const barCounter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 6.4), deskDarkMat);
     barCounter.position.set(-16.1, 0.52, 7.0);
@@ -1308,7 +1642,7 @@ export function Office3DScene({
     });
 
     // ---------- BOTTOM-RIGHT: THE RESEARCH ACADEMY — LEARN • RESEARCH • INNOVATE ----------
-    const acadBack = new THREE.Mesh(new THREE.BoxGeometry(15.8, 4.1, 0.25), wallDarkMat);
+    const acadBack = new THREE.Mesh(new THREE.BoxGeometry(15.8, 4.1, 0.25), wallPlainMat);
     acadBack.position.set(9.6, 2.05, 2.08);
     scene.add(acadBack);
 
@@ -1323,6 +1657,7 @@ export function Office3DScene({
     );
     acadSign.position.set(9.6, 3.48, 2.28);
     scene.add(acadSign);
+    addScreenFrame(10.8, 1.45, 9.6, 3.48, 2.28, 0);
 
     const matrixCanvas = document.createElement('canvas');
     matrixCanvas.width = 1024;
@@ -1338,6 +1673,7 @@ export function Office3DScene({
     );
     matrixWall.position.set(9.6, 1.5, 2.28);
     scene.add(matrixWall);
+    addScreenFrame(11.6, 2.25, 9.6, 1.5, 2.28, 0);
 
     // Hero Glowing Holographic Earth Globe on tiered illuminated pedestal + volumetric cyan cone
     const { group: globeGroup, earth: globeEarth, ring1: globeRing1, ring2: globeRing2 } = buildHolographicEarthGlobe(maxAniso);
@@ -1372,6 +1708,7 @@ export function Office3DScene({
     wb.position.set(17.6, 1.85, 9.4);
     wb.rotation.y = -Math.PI / 2;
     scene.add(wb);
+    addScreenFrame(3.2, 2.1, 17.6, 1.85, 9.4, -Math.PI / 2);
 
     [[2.4, 10.6], [16.4, 10.8]].forEach(([px, pz]) => {
       const p = buildPottedTropicalPlant(0.95);
@@ -1380,19 +1717,31 @@ export function Office3DScene({
     });
 
     // ---------- 30 REALISTIC DIGITAL PROFESSIONALS ----------
-    const sharedGeo = {
-      torsoGeo: new THREE.CylinderGeometry(0.18, 0.145, 0.48, 12),
-      hipGeo: new THREE.CylinderGeometry(0.145, 0.16, 0.16, 12),
-      shoulderGeo: new THREE.SphereGeometry(0.068, 8, 8),
-      headGeo: new THREE.SphereGeometry(0.132, 16, 14),
-      neckGeo: new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8),
-      armUpperGeo: new THREE.CapsuleGeometry(0.048, 0.34, 4, 8),
-      handGeo: new THREE.SphereGeometry(0.042, 8, 8),
-      legGeo: new THREE.CapsuleGeometry(0.058, 0.56, 4, 8),
-      shoeGeo: new THREE.BoxGeometry(0.1, 0.07, 0.19),
+    const sharedGeo: HumanSharedGeo = {
+      torsoGeo: new THREE.CylinderGeometry(0.168, 0.128, 0.52, 18),
+      skirtGeo: new THREE.CylinderGeometry(0.142, 0.166, 0.24, 18),
+      hipGeo: new THREE.SphereGeometry(0.145, 16, 12),
+      chestGeo: new THREE.SphereGeometry(0.145, 18, 14),
+      shoulderGeo: new THREE.SphereGeometry(0.072, 14, 12),
+      headGeo: new THREE.SphereGeometry(0.132, 22, 18),
+      neckGeo: new THREE.CylinderGeometry(0.042, 0.052, 0.13, 12),
+      armUpperGeo: new THREE.CylinderGeometry(0.056, 0.043, 0.3, 14),
+      forearmGeo: new THREE.CylinderGeometry(0.043, 0.033, 0.27, 14),
+      elbowGeo: new THREE.SphereGeometry(0.044, 12, 10),
+      handGeo: new THREE.SphereGeometry(0.042, 12, 10),
+      fingerGeo: new THREE.CapsuleGeometry(0.0062, 0.038, 3, 6),
+      thighGeo: new THREE.CylinderGeometry(0.07, 0.054, 0.44, 16),
+      shinGeo: new THREE.CylinderGeometry(0.052, 0.036, 0.4, 16),
+      kneeGeo: new THREE.SphereGeometry(0.056, 14, 12),
+      shoeSoleGeo: new THREE.BoxGeometry(0.092, 0.024, 0.26),
+      shoeUpperGeo: new THREE.SphereGeometry(0.052, 14, 12),
+      shoeHeelGeo: new THREE.BoxGeometry(0.08, 0.045, 0.07),
+      buttonGeo: new THREE.SphereGeometry(0.013, 10, 8),
+      cuffGeo: new THREE.CylinderGeometry(0.04, 0.043, 0.045, 12),
     };
 
-    const rigs: NpcRig[] = agentsRef.current.map((ag, idx) => buildRealisticHumanRig(ag, ag.visual.deskIndex ?? idx, sharedGeo));
+    const rigs: NpcRig[] = agentsRef.current.map((ag, idx) =>
+      buildRealisticHumanRig(ag, ag.visual.deskIndex ?? idx, sharedGeo, !lowPower));
     const hitMeshes = rigs.map((r) => r.hitMesh);
     rigs.forEach((r) => scene.add(r.root));
 
@@ -1436,7 +1785,7 @@ export function Office3DScene({
       const h = container.clientHeight || 720;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, w < 820 ? 1.5 : pixelCap));
+      renderer.setPixelRatio(pixelRatio);
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', handleResize);
@@ -1446,6 +1795,8 @@ export function Office3DScene({
     let disposed = false;
     let prevTime = performance.now();
     let elapsed = 0;
+    let fpsEma = 60;
+    let lastQualityCheck = 0;
     let lastOverlayUpdate = 0;
     let lastCinemaUpdate = 0;
 
@@ -1472,8 +1823,25 @@ export function Office3DScene({
     const tick = () => {
       if (disposed) return;
       const now = performance.now();
-      const dt = Math.min(0.08, (now - prevTime) / 1000);
+      const rawDt = (now - prevTime) / 1000;
+      const dt = Math.min(0.08, rawDt);
       prevTime = now;
+      // Adaptive resolution: step pixel ratio down if FPS sags, back up when
+      // there is headroom (checked every 2.5 s, never on software GL pacing)
+      if (!isSoftwareGl && rawDt > 0 && rawDt < 0.5) {
+        fpsEma = fpsEma * 0.95 + (1 / rawDt) * 0.05;
+        if (now - lastQualityCheck > 2500) {
+          lastQualityCheck = now;
+          const maxRatio = Math.min(window.devicePixelRatio, pixelCap);
+          if (fpsEma < 42 && pixelRatio > 0.85) {
+            pixelRatio = Math.max(0.85, pixelRatio - 0.25);
+            renderer.setPixelRatio(pixelRatio);
+          } else if (fpsEma > 57 && pixelRatio < maxRatio) {
+            pixelRatio = Math.min(maxRatio, pixelRatio + 0.15);
+            renderer.setPixelRatio(pixelRatio);
+          }
+        }
+      }
       if (!pausedRef.current) elapsed += dt;
 
       // Animate Holographic Earth Globe in Research Academy
@@ -1661,6 +2029,8 @@ export function Office3DScene({
           rig.body.rotation.y = stride * 0.045;
           rig.leftLeg.rotation.x = stride * 0.46;
           rig.rightLeg.rotation.x = -stride * 0.46;
+          rig.leftShin.rotation.x = 0.1 + Math.max(0, Math.cos(elapsed * 7.2 + rig.phase)) * 0.55;
+          rig.rightShin.rotation.x = 0.1 + Math.max(0, -Math.cos(elapsed * 7.2 + rig.phase)) * 0.55;
           rig.leftLeg.rotation.z = 0.025;
           rig.rightLeg.rotation.z = -0.025;
           rig.leftArm.rotation.x = -stride * 0.36;
@@ -1676,18 +2046,20 @@ export function Office3DScene({
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.targetRotY, 6, dt);
           rig.body.rotation.y = Math.sin(elapsed * 0.55 + rig.phase) * 0.018;
           if (rig.seated) {
-            rig.body.position.y = -0.22 + breath * 0.006;
+            rig.body.position.y = -0.355 + breath * 0.006;
             rig.body.rotation.z = Math.sin(elapsed * 0.8 + rig.phase) * 0.012;
-            rig.leftLeg.rotation.x = -Math.PI * 0.46;
-            rig.rightLeg.rotation.x = -Math.PI * 0.45;
+            rig.leftLeg.rotation.x = -Math.PI * 0.455;
+            rig.rightLeg.rotation.x = -Math.PI * 0.448;
+            rig.leftShin.rotation.x = 1.32;
+            rig.rightShin.rotation.x = 1.28;
             rig.leftLeg.rotation.z = 0.055;
             rig.rightLeg.rotation.z = -0.055;
-            rig.leftArm.rotation.x = -0.52 + Math.sin(elapsed * 5.2 + rig.phase) * 0.035;
-            rig.rightArm.rotation.x = -0.52 + Math.cos(elapsed * 5.6 + rig.phase) * 0.035;
-            rig.leftArm.rotation.z = 0.16;
-            rig.rightArm.rotation.z = -0.16;
-            rig.leftForearm.rotation.x = -0.72 + Math.sin(elapsed * 8.4 + rig.phase) * 0.09;
-            rig.rightForearm.rotation.x = -0.72 + Math.cos(elapsed * 8.9 + rig.phase) * 0.09;
+            rig.leftArm.rotation.x = -0.4 + Math.sin(elapsed * 5.2 + rig.phase) * 0.03;
+            rig.rightArm.rotation.x = -0.4 + Math.cos(elapsed * 5.6 + rig.phase) * 0.03;
+            rig.leftArm.rotation.z = 0.15;
+            rig.rightArm.rotation.z = -0.15;
+            rig.leftForearm.rotation.x = -1.22 + Math.sin(elapsed * 8.4 + rig.phase) * 0.07;
+            rig.rightForearm.rotation.x = -1.22 + Math.cos(elapsed * 8.9 + rig.phase) * 0.07;
             rig.head.rotation.x = 0.1 + Math.sin(elapsed * 1.15 + rig.phase) * 0.025;
           } else {
             const weightShift = Math.sin(elapsed * 0.72 + rig.phase);
@@ -1696,6 +2068,8 @@ export function Office3DScene({
             rig.body.rotation.z = weightShift * 0.018;
             rig.leftLeg.rotation.x = weightShift * 0.025;
             rig.rightLeg.rotation.x = -weightShift * 0.025;
+            rig.leftShin.rotation.x = 0.03;
+            rig.rightShin.rotation.x = 0.03;
             rig.leftLeg.rotation.z = 0.035;
             rig.rightLeg.rotation.z = -0.035;
             rig.leftArm.rotation.x = -0.08 + Math.sin(elapsed * 1.5 + rig.phase) * 0.04;
@@ -1743,7 +2117,7 @@ export function Office3DScene({
         }
         // Seated mouse work: right hand small lateral moves, head scans monitors
         if (!walking && rig.seated) {
-          rig.rightArm.rotation.z = -0.16 + Math.sin(elapsed * 0.9 + rig.phase) * 0.045;
+          rig.rightArm.rotation.z = -0.15 + Math.sin(elapsed * 0.9 + rig.phase) * 0.045;
           rig.head.rotation.y = Math.sin(elapsed * 0.45 + rig.phase * 1.3) * 0.3;
         }
       });
@@ -1779,7 +2153,7 @@ export function Office3DScene({
           const rig = rigs.find((r) => r.agentId === id);
           const ag = curAgents.find((a) => a.id === id);
           if (!rig || !ag) return;
-          _proj.set(rig.root.position.x, rig.root.position.y + 2.02, rig.root.position.z);
+          _proj.set(rig.root.position.x, rig.root.position.y + 2.04, rig.root.position.z);
           _proj.project(camera);
           if (_proj.z > 1) return;
           const cleanText = text ? cleanTooltipText(text, 88) : undefined;
@@ -1846,11 +2220,11 @@ export function Office3DScene({
         ref={mountRef}
         className="w-full h-full"
         role="img"
-        aria-label="Centramind Intelligence City 3D — 30 agenti AI/NPC realistici in ufficio finanziario di lusso"
+        aria-label="Centramind Intelligence City 3D — 30 AI Trading Agents in ufficio finanziario di lusso"
       />
 
       <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-3 py-1 text-[11px] font-bold tracking-wide text-[#bae6fd]">
-        30 NPC AI · persone simulate, non umani veri
+        30 AI TRADING AGENTS
       </div>
 
       {/* Minimal uncrowded overlay tags (only hover / focused / live speaking agent) */}
@@ -1868,7 +2242,7 @@ export function Office3DScene({
             }`}
           >
             <div className="font-semibold truncate">
-              {lb.code ? `${lb.code} ` : ''}AI NPC · {lb.name}
+              {lb.code ? `${lb.code} ` : ''}{lb.name}
             </div>
             <div className="text-[10px] text-[#94a3b8] truncate">{lb.role}</div>
             {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words [overflow-wrap:anywhere]">{lb.text}</div>}

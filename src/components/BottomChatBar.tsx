@@ -114,7 +114,7 @@ export function BottomChatBar({
         <div
           className="absolute bottom-full left-0 right-0 bg-[#0D182C] border-t border-[#26406B] shadow-2xl max-h-[52vh] flex flex-col"
           role="region"
-          aria-label="Cronologia Chat Proprietario e Collaborazioni NPC"
+          aria-label="Cronologia chat e collaborazioni agenti"
         >
           <div className="px-4 py-2 border-b border-[#1E3356] flex flex-wrap items-center justify-between gap-2 text-xs text-[#CBD5E1]">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Vista pannello chat">
@@ -130,7 +130,7 @@ export function BottomChatBar({
                 }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" />
-                Chat Proprietario ({messages.length})
+                Chat ({messages.length})
               </button>
               <button
                 type="button"
@@ -144,7 +144,7 @@ export function BottomChatBar({
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                Collaborazioni NPC ({agentDialogues.length})
+                Collaborazioni agenti ({agentDialogues.length})
               </button>
             </div>
             <div className="flex items-center gap-3">
@@ -171,7 +171,7 @@ export function BottomChatBar({
             {drawerTab === 'chat' ? (
               recentMessages.length === 0 ? (
                 <p className="text-xs text-[#94A3B8] py-2">
-                  Comandi rapidi: &quot;Analizzate Bitcoin&quot;, &quot;Simula rischio 50%&quot;, &quot;Confrontate tutte le strategie&quot;, &quot;Controllate gli errori degli ultimi 30 giorni&quot;, &quot;Mostratemi le cinque migliori opportunità&quot;, &quot;Preparate un rapporto completo&quot;, &quot;Fate una riunione tutti e {agents.length}&quot;.
+                  Comandi rapidi: &quot;Analizzate Bitcoin&quot;, &quot;Confrontate tutte le strategie&quot;, &quot;Controllate gli errori degli ultimi 30 giorni&quot;, &quot;Mostratemi le cinque migliori opportunità&quot;, &quot;Preparate un rapporto completo&quot;, &quot;Fate una riunione tutti e {agents.length}&quot;.
                 </p>
               ) : (
                 recentMessages.map((m) => (
@@ -192,7 +192,7 @@ export function BottomChatBar({
                     {m.agentResponses && m.agentResponses.length > 0 && (
                       <div className="mt-2 pt-2 border-t border-[#26406B]">
                         <div className="text-[11px] font-semibold text-[#F3D27A] mb-1.5">
-                          Risposte di tutti i {m.agentResponses.length} NPC:
+                          Risposte di tutti i {m.agentResponses.length} agenti:
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                           {m.agentResponses.map((ar) => (
@@ -287,7 +287,7 @@ export function BottomChatBar({
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Scrivi comando (es. Analizzate BTC, Simula rischio 50%, Top 5 opportunità)..."
+          placeholder="Scrivi comando (es. Analizzate BTC, Confrontate le strategie, Top 5 opportunità)..."
           className="flex-1 min-w-[160px] px-3 py-2 text-sm bg-[#101C32] border border-[#26406B] rounded-md text-white placeholder-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
         />
 

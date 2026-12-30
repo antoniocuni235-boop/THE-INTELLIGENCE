@@ -30,7 +30,7 @@ const WORLD_H = 740;
 const ZONES: Record<OfficeZone, { label: string; sub: string; x: number; y: number; w: number; h: number }> = {
   mercati: { label: 'Sala Mercati 24/7', sub: 'Quotazioni reali & monitor multi-timeframe', x: 24, y: 24, w: 690, h: 210 },
   riunioni: { label: 'Sala Riunioni & Governance', sub: 'Chief · Risk · Watchdog · Auditor', x: 734, y: 24, w: 642, h: 210 },
-  scrivanie: { label: 'Area Operativa Scrivanie (PC)', sub: '30 postazioni agenti AI/NPC', x: 24, y: 256, w: 940, h: 460 },
+  scrivanie: { label: 'Area Operativa Scrivanie (PC)', sub: '30 postazioni AI Trading Agents', x: 24, y: 256, w: 940, h: 460 },
   biblioteca: { label: 'Research Academy', sub: 'Studio libri, paper pubblici & ricerca quant', x: 984, y: 256, w: 392, h: 310 },
   profit_lounge: { label: 'The Profit Lounge', sub: 'Area premio sbloccata solo da profitti verificati', x: 984, y: 580, w: 392, h: 136 },
 };
@@ -744,9 +744,9 @@ export function OfficeCanvas({ agents, markets, onSelectAgent, paused }: OfficeC
     <div className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
       <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-base font-semibold text-[#0F172A]">Ufficio Operativo — {agents.length} Agenti AI / NPC</h2>
+          <h2 className="text-base font-semibold text-[#0F172A]">Ufficio Operativo — {agents.length} AI Trading Agents</h2>
           <p className="text-xs text-[#64748B]">
-            Agenti AI/NPC simulati (mai persone umane vere) · Clicca un personaggio per scheda completa, log reali e comando singolo
+            30 AI TRADING AGENTS · Clicca un agente per scheda completa, log e comando singolo
           </p>
         </div>
         {hoveredAgent ? (
@@ -764,7 +764,7 @@ export function OfficeCanvas({ agents, markets, onSelectAgent, paused }: OfficeC
         <canvas
           ref={canvasRef}
           data-testid="office-canvas"
-          aria-label={`Mappa interattiva dell'ufficio trading con ${agents.length} agenti AI/NPC`}
+          aria-label={`Mappa interattiva dell'ufficio trading con ${agents.length} AI Trading Agents`}
           className="w-full min-w-[780px] h-auto block cursor-pointer"
           onMouseMove={(e) => {
             const hit = hitTestAgent(e.clientX, e.clientY);

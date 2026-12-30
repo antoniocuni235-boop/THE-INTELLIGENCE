@@ -184,15 +184,18 @@ export function Mt5AndRulesView({
     <div className="space-y-6">
       {/* Owner Risk Control Center */}
       <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
-        <div className="flex flex-wrap items-end gap-2 rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3">
-          <label className="text-xs font-semibold text-[#334155]">
-            OWNER_API_TOKEN (solo memoria sessione, mai salvato)
-            <input type="password" autoComplete="off" value={ownerTokenInput} onChange={(e) => setOwnerTokenInput(e.target.value)} placeholder={ownerTokenSaved ? 'Token attivo in memoria' : 'Incolla token proprietario se impostato sul server'} className="mt-1 block w-72 max-w-full rounded border border-[#CBD5E1] bg-white px-2 py-1.5 font-mono text-xs" />
-          </label>
-          <button type="button" className="rounded bg-[#1E3A5F] px-3 py-1.5 text-xs font-semibold text-white" onClick={() => { setOwnerApiToken(ownerTokenInput); setOwnerTokenSaved(hasOwnerApiToken()); setOwnerTokenInput(''); }}>Usa token</button>
-          <button type="button" className="rounded border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold" onClick={() => { clearOwnerApiToken(); setOwnerTokenSaved(false); setOwnerTokenInput(''); }}>Cancella</button>
-          <span className="text-xs text-[#475569]">{ownerTokenSaved ? 'Header Authorization attivo per POST /api/*.' : 'Nessun token in memoria: POST ok solo se server senza OWNER_API_TOKEN.'}</span>
-        </div>
+        <details className="rounded border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-2">
+          <summary className="cursor-pointer text-xs font-semibold text-[#475569] select-none">Admin</summary>
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-[#334155]">
+              Token Admin (solo memoria sessione, mai salvato)
+              <input type="password" autoComplete="off" value={ownerTokenInput} onChange={(e) => setOwnerTokenInput(e.target.value)} placeholder={ownerTokenSaved ? 'Token attivo in memoria' : 'Incolla token Admin'} className="mt-1 block w-72 max-w-full rounded border border-[#CBD5E1] bg-white px-2 py-1.5 font-mono text-xs" />
+            </label>
+            <button type="button" className="rounded bg-[#1E3A5F] px-3 py-1.5 text-xs font-semibold text-white" onClick={() => { setOwnerApiToken(ownerTokenInput); setOwnerTokenSaved(hasOwnerApiToken()); setOwnerTokenInput(''); }}>Usa token</button>
+            <button type="button" className="rounded border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold" onClick={() => { clearOwnerApiToken(); setOwnerTokenSaved(false); setOwnerTokenInput(''); }}>Cancella</button>
+            {ownerTokenSaved && <span className="text-xs text-[#475569]">Autorizzazione Admin attiva per questa sessione.</span>}
+          </div>
+        </details>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-mono font-semibold text-[#1E3A5F] flex items-center gap-1.5">
