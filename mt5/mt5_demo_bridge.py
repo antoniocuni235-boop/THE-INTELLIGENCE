@@ -42,6 +42,8 @@ ALLOWED_SYMBOLS = {
 }
 MAX_RISK_PCT_CAP = 2.0
 MAX_OPEN_POSITIONS = int(os.environ.get("MT5_MAX_OPEN_POSITIONS", "4"))
+# Commissione stimata per lotto (stessa formula web calculateMt5LotSize: lossPerLot = ticks*tickValue + commissionPerLot)
+COMMISSION_PER_LOT = max(0.0, float(os.environ.get("MT5_COMMISSION_PER_LOT", "7")))
 LOG_PATH = Path(os.environ.get("MT5_AUDIT_LOG", "mt5_bridge_audit.jsonl"))
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -94,7 +96,7 @@ def ensure_demo_mt5(retries: int = 2):
     raise HTTPException(status_code=503, detail=last_err or "Terminale MetaTrader 5 non raggiungibile.")
 
 
-def compute_safe_lot(acc_equity: float, risk_pct: float, symbol_info, entry_price: float, sl_price: float) -> float:
+def compute_safe_lot(acc_equity: float, risk_pct: float, symbol_info, entry_price: float, sl_price: float, commission_per_lot: float | None = None) -> float:
     bounded_risk = max(0.25, min(float(risk_pct), MAX_RISK_PCT_CAP))
     sl_distance = abs(entry_price - sl_price)
     if sl_distance <= 0:
@@ -106,14 +108,17 @@ def compute_safe_lot(acc_equity: float, risk_pct: float, symbol_info, entry_pric
         raise HTTPException(status_code=400, detail="Specifiche tick simbolo non disponibili.")
 
     risk_money = acc_equity * (bounded_risk / 100.0)
-    loss_per_lot = (sl_distance / tick_size) * tick_value
+    commission = COMMISSION_PER_LOT if commission_per_lot is None else max(0.0, float(commission_per_lot))
+    loss_per_lot = (sl_distance / tick_size) * tick_value + commission
     raw_lot = risk_money / loss_per_lot if loss_per_lot > 0 else 0.0
 
     vol_min = float(symbol_info.volume_min or 0.01)
     vol_max = min(float(symbol_info.volume_max or 1.0), 1.0)  # Hard safety cap DEMO 1.0 lot
     vol_step = float(symbol_info.volume_step or 0.01)
     steps = max(0, int(raw_lot / vol_step))
-    lot = max(vol_min, min(vol_max, steps * vol_step))
+    lot = min(vol_max, steps * vol_step)
+    if lot < vol_min:
+        raise HTTPException(status_code=400, detail="Volume sicuro inferiore al minimo: ordine bloccato per non superare il rischio.")
     return round(lot, 2)
 
 
