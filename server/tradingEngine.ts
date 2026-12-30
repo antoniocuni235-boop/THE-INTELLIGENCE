@@ -312,6 +312,52 @@ export async function testMt5BridgeConnection(): Promise<Mt5BridgeStatus> {
   }
 }
 
+export interface Mt5CloseAllResult {
+  attempted: boolean;
+  ok: boolean;
+  closed: Array<string | number>;
+  errors: unknown[];
+  message: string;
+}
+
+export async function closeAllMt5BridgePositions(): Promise<Mt5CloseAllResult> {
+  const bridgeUrl = process.env.MT5_BRIDGE_URL?.trim();
+  const bridgeToken = process.env.MT5_BRIDGE_TOKEN?.trim();
+  if (!bridgeUrl) {
+    return { attempted: false, ok: false, closed: [], errors: [], message: 'Bridge MT5 non configurato: nessuna chiusura MT5 inviata.' };
+  }
+  if (!isSafeBridgeUrl(bridgeUrl)) {
+    return { attempted: false, ok: false, closed: [], errors: [], message: 'URL bridge MT5 non valido/bloccato: nessuna chiusura MT5 inviata.' };
+  }
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(`${bridgeUrl.replace(/\/+$/, '')}/close-all`, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(bridgeToken ? { Authorization: `Bearer ${bridgeToken}` } : {}),
+        },
+        body: JSON.stringify({ reason: 'KILL_SWITCH', magic: 240301 }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; closed?: unknown[]; errors?: unknown[]; message?: string; detail?: string };
+      const closed = Array.isArray(data.closed) ? data.closed.filter((x): x is string|number => typeof x==='string'||typeof x==='number') : [];
+      const errors = Array.isArray(data.errors) ? data.errors : [];
+      const ok = res.ok && data.ok !== false && errors.length === 0;
+      return {
+        attempted: true, ok, closed, errors,
+        message: ok
+          ? `Bridge MT5 Demo /close-all OK: chiuse ${closed.length} posizioni magic 240301${closed.length ? ` (${closed.join(', ')})` : ''}.`
+          : `Bridge MT5 Demo /close-all HTTP ${res.status}: chiuse ${closed.length}, errori ${errors.length}${data.message||data.detail ? ` — ${data.message ?? data.detail}` : ''}.`,
+      };
+    } finally { clearTimeout(timer); }
+  } catch (err) {
+    return { attempted: true, ok: false, closed: [], errors: [err instanceof Error ? err.message : String(err)], message: `Bridge MT5 Demo /close-all non raggiungibile/timeout: ${err instanceof Error ? err.message : 'errore di rete'}.` };
+  }
+}
+
 async function submitOrderToMt5Bridge(params: {
   symbol: string;
   direction: 'LONG' | 'SHORT';
@@ -590,6 +636,11 @@ export async function runFullMarketScan(
 
     syncPaperTradesWithSnapshots(state, snapshots, nowIso);
 
+    // Heartbeat MT5 sincronizzato ad ogni scan periodico/manuale:
+    // aggiorna se DEMO verificato, azzera se bridge assente/caduto/non DEMO.
+    const mt5ScanStatus = await testMt5BridgeConnection();
+    state.mt5HeartbeatAt = mt5ScanStatus.connected ? new Date().toISOString() : null;
+
     // Update scanner agents' live tasks from real counts
     const openCount = snapshots.filter((s) => s.status === 'APERTO').length;
     const closedCount = snapshots.filter((s) => s.status === 'CHIUSO').length;
@@ -798,9 +849,8 @@ export async function runFullMarketScan(
         });
       }
 
-      if (process.env.MT5_BRIDGE_URL?.trim()) {
-        await testMt5BridgeConnection();
-      }
+      const mt5AfterOrder = await testMt5BridgeConnection();
+      state.mt5HeartbeatAt = mt5AfterOrder.connected ? new Date().toISOString() : null;
 
       const decision: DecisionRecord = {
         id: decisionId,
