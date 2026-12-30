@@ -162,7 +162,7 @@ export function createEmptyState(): PersistentDbState {
         agentId: 'memory_keeper',
         agentName: 'Valentina Riva (Pattern Recognition)',
         message:
-          'Intelligence City v3.0 inizializzata: 30 agenti AI/NPC specializzati, base di conoscenza precaricata e memoria strutturata a 6 strati, soldi reali bloccati.',
+          'Intelligence City v3.0 inizializzata: 30 AI Trading Agents specializzati, base di conoscenza precaricata e memoria strutturata a 6 strati, soldi reali bloccati.',
       },
     ],
     ownerActions: [],
@@ -195,6 +195,7 @@ function mergeAgentsWithV2Roster(existing: Agent[]): Agent[] {
     if (!fresh) return ag;
     return {
       ...ag,
+      label: fresh.label,
       codeNumber: fresh.codeNumber,
       role: fresh.role,
       department: fresh.department,

@@ -94,7 +94,7 @@ export async function runAiStudyWithSearch(
   if (ai) {
     try {
       const prompt = [
-        `Sei ${agent.name} (${agent.role}, reparto ${agent.department}), un agente AI/NPC di un ufficio trading quantitativo serio.`,
+        `Sei ${agent.name} (${agent.role}, reparto ${agent.department}), un AI Trading Agent di un ufficio trading quantitativo serio.`,
         `Stai studiando la fonte pubblica reale: "${book.title}" di ${book.author} (${book.url}).`,
         `Concetto di partenza verificato: ${book.keyConcept}.`,
         publicLine,
@@ -237,7 +237,7 @@ export async function runAgentCollaborationTurnAi(params: {
   if (ai) {
     try {
       const prompt = [
-        `Simula uno scambio operativo BREVE, reale e professionale tra due colleghi AI/NPC della Intelligence City (possono fare domande, contestare prove, ammettere limiti o errori passati):`,
+        `Simula uno scambio operativo BREVE, reale e professionale tra due AI Trading Agents della Intelligence City (possono fare domande, contestare prove, ammettere limiti o errori passati):`,
         `- MITTENTE: ${fromAgent.codeNumber ?? ''} ${fromAgent.name} (${fromAgent.role}) — ${fromPersona} — Memoria: ${fromMemStruct || fromAgent.memoryNotes.slice(0, 4).join(' | ')}`,
         `- DESTINATARIO: ${toAgent.codeNumber ?? ''} ${toAgent.name} (${toAgent.role}) — ${toPersona} — Memoria: ${toMemStruct || toAgent.memoryNotes.slice(0, 4).join(' | ')}`,
         `ARGOMENTO: ${topic}`,
@@ -360,17 +360,17 @@ export async function runOwnerChatReply(
     : '';
   const scopeLabel = targetAgent
     ? `Rispondi come ${targetAgent.codeNumber ?? ''} ${targetAgent.name} (${targetAgent.role}, reparto ${targetAgent.department}). Postazione software attiva: ${toolInfo.software} (${toolInfo.taskLabel}). ${speakerPersona} La tua memoria personale persistente: ${targetAgent.memoryNotes.slice(0, 12).join(' | ')}. Studi completati: ${targetAgent.studyCount}.`
-    : `Rispondi come ${speaker.codeNumber ?? ''} ${speaker.name} (${speaker.role}) a nome dei ${state.agents.filter((a) => !a.fired && !a.poweredOff).length}/${state.agents.length} agenti AI/NPC attivi della Intelligence City (${state.agents.filter((a) => a.fired).length} licenziati). Postazione software attiva: ${toolInfo.software}. ${speakerPersona} Memoria storica del team: ${chiefMemories}.`;
+    : `Rispondi come ${speaker.codeNumber ?? ''} ${speaker.name} (${speaker.role}) a nome dei ${state.agents.filter((a) => !a.fired && !a.poweredOff).length}/${state.agents.length} AI Trading Agents attivi della Intelligence City (${state.agents.filter((a) => a.fired).length} licenziati). Postazione software attiva: ${toolInfo.software}. ${speakerPersona} Memoria storica del team: ${chiefMemories}.`;
 
   const prompt = [
     scopeLabel,
-    `Sei un agente AI/NPC professionale e rigoroso (mai dire che sei un umano vero). Rispondi in italiano chiaro, preciso, ricordando sempre ordini precedenti, dialoghi tra colleghi e dati reali.`,
+    `Sei un AI Trading Agent professionale e rigoroso: presentati con nome e ruolo, senza attribuirti esperienze umane, conti reali o risultati non registrati. Rispondi in italiano chiaro, preciso, ricordando sempre ordini precedenti, dialoghi tra colleghi e dati reali.`,
     `DATI REALI ATTUALI DEL DATABASE (usa SOLO questi, non inventare nulla):`,
     `- Ultimo scan mercati: ${state.lastScanAt ?? 'MAI ESEGUITO'} (stato: ${state.lastScanStatus})`,
     `- Mercati: ${openMarkets.length} APERTI, ${closedMarkets.length} CHIUSI, ${unavailMarkets.length} DATA UNAVAILABLE`,
     `- Quotazioni reali live: ${marketLines || 'Nessun dato ancora.'}`,
     `- Studi reali in DB (${state.studies.length}):\n${recentStudies || '  (Nessuno studio ancora salvato.)'}`,
-    `- Collaborazioni recenti tra colleghi NPC:\n${recentDialogues || '  (Nessun dialogo registrato ancora.)'}`,
+    `- Collaborazioni recenti tra colleghi:\n${recentDialogues || '  (Nessun dialogo registrato ancora.)'}`,
     `- CONOSCENZA RECUPERATA VIA RAG (BM25 memoria attiva + archivio PostgreSQL, ${ragCorpus.length + archivedDocs.length} documenti):\n${ragBlock}`,
     `- Decisioni/veti salvati: ${state.decisions.length} | Memorie strutturate (6 strati): ${state.structuredMemories.length}`,
     `- Trade PAPER aperti (${openTrades.length}): ${openTradeLines || 'nessuno'}. Chiusi: ${closedTrades.length}.`,
@@ -419,7 +419,7 @@ export async function runAgentMeetingSummary(state: PersistentDbState): Promise<
   if (ai) {
     try {
       const prompt = [
-        `Riassumi una riunione operativa breve e concreta tra i ${activeAgents.length} agenti AI/NPC attivi dell'NPC Trading Office (in particolare Chief, Risk Manager, Watchdog, Quant Researcher, Backtest Engineer, Portfolio Manager e Auditor).`,
+        `Riassumi una riunione operativa breve e concreta tra i ${activeAgents.length} AI Trading Agents attivi della Intelligence City (in particolare Chief, Risk Manager, Watchdog, Quant Researcher, Backtest Engineer, Portfolio Manager e Auditor).`,
         `Usa SOLO questi dati reali:`,
         `- Mercati APERTI: ${openMarkets.map((m) => `${m.symbol} ${m.price} (${m.mtf[0]?.trend ?? 'N/D'})`).slice(0, 10).join(', ') || 'nessuno'}`,
         `- Mercati DATA UNAVAILABLE: ${unavailCount}`,

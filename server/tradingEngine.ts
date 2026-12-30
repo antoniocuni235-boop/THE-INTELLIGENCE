@@ -396,7 +396,7 @@ async function submitOrderToMt5Bridge(params: {
         tp: params.takeProfit,
         risk_pct: params.riskPct,
         paper_ticket_id: params.paperTicketId,
-        comment: `NPC-OFFICE|${params.paperTicketId}`,
+        comment: `AI-AGENTS|${params.paperTicketId}`,
         strategy: params.strategyName,
       }),
     });
@@ -964,7 +964,7 @@ export async function runStudyCycle(
   }
   const usable = state.agents.filter((a) => !a.fired && !a.poweredOff);
   if (usable.length === 0) {
-    throw new Error('Nessun agente attivo per studiare. Riassumi o riattiva almeno un NPC.');
+    throw new Error('Nessun agente attivo per studiare. Riassumi o riattiva almeno un agente.');
   }
   studyInFlight = true;
   try {
@@ -1355,7 +1355,7 @@ export async function runMeeting(
       category: 'RIUNIONE',
       agentId: 'chief',
       agentName: 'Lorenzo Ferri (Sovereign / Chief)',
-      message: `Riunione operativa ${trigger === 'AUTO' ? 'automatica ' : ''}dei ${state.agents.length} agenti AI/NPC completata e verbale salvato in database.`,
+      message: `Riunione operativa ${trigger === 'AUTO' ? 'automatica ' : ''}dei ${state.agents.length} AI Trading Agents completata e verbale salvato in database.`,
       details: summary,
     });
 
