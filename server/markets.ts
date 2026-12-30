@@ -222,6 +222,13 @@ export async function fetchHistoricalCandlesForBacktest(
     }
   }
 
+  if (def.assetClass === 'Crypto') {
+    const fallback = await fetchCryptoExchangeFallback(symbol);
+    if (fallback && fallback.candles.length >= 20) {
+      return { candles: fallback.candles, source: fallback.candlesSource, spreadPct: def.spreadPctDeclared };
+    }
+  }
+
   throw new Error(`Candele storiche reali non disponibili per ${symbol} (DATA UNAVAILABLE).`);
 }
 
@@ -257,6 +264,7 @@ const CRYPTO_YAHOO_TICKERS: Record<string, string> = {
   BNBUSD: 'BNB-USD',
   XRPUSD: 'XRP-USD',
   ADAUSD: 'ADA-USD',
+  DOGEUSD: 'DOGE-USD',
 };
 
 /**
@@ -276,6 +284,119 @@ async function fetchCryptoCandlesYahooFallback(
     }
   } catch {
     // Fonte fallback non raggiungibile: restano le ultime candele reali note.
+  }
+  return null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fallback crypto reali Coinbase Exchange + Kraken (public REST, no key)      */
+/* -------------------------------------------------------------------------- */
+
+export interface CryptoFallbackQuote {
+  price: number;
+  change24hPct: number | null;
+  high24h: number | null;
+  low24h: number | null;
+  timestamp: string;
+  source: string;
+  candles: Candle[];
+  candlesSource: string;
+}
+
+const COINBASE_PRODUCTS: Record<string, string> = {
+  BTCUSD: 'BTC-USD', ETHUSD: 'ETH-USD', SOLUSD: 'SOL-USD', XRPUSD: 'XRP-USD',
+  DOGEUSD: 'DOGE-USD', ADAUSD: 'ADA-USD',
+};
+const KRAKEN_PAIRS: Record<string, string> = {
+  BTCUSD: 'XBTUSD', ETHUSD: 'ETHUSD', SOLUSD: 'SOLUSD', XRPUSD: 'XRPUSD',
+  DOGEUSD: 'DOGEUSD', ADAUSD: 'ADAUSD', BNBUSD: 'BNBUSD',
+};
+
+function validCandle(c: Candle): boolean {
+  return [c.time,c.open,c.high,c.low,c.close].every(Number.isFinite) && c.close > 0 && c.high >= c.low;
+}
+
+/** Coinbase candles: [timeSec, low, high, open, close, volume], newest first. */
+export function parseCoinbaseCandles(raw: unknown): Candle[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((row) => {
+    const r = Array.isArray(row) ? row : [];
+    return { time: Number(r[0]) * 1000, low: Number(r[1]), high: Number(r[2]), open: Number(r[3]), close: Number(r[4]), volume: Number(r[5] ?? 0) };
+  }).filter(validCandle).sort((a,b) => a.time - b.time);
+}
+
+export function parseCoinbaseStats(raw: unknown): Omit<CryptoFallbackQuote,'candles'|'candlesSource'|'source'> | null {
+  const d = raw as { open?: string; high?: string; low?: string; last?: string; volume?: string } | null;
+  const price = Number(d?.last); const open = Number(d?.open);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  return {
+    price,
+    change24hPct: Number.isFinite(open) && open > 0 ? Number((((price-open)/open)*100).toFixed(2)) : null,
+    high24h: Number.isFinite(Number(d?.high)) ? Number(d?.high) : null,
+    low24h: Number.isFinite(Number(d?.low)) ? Number(d?.low) : null,
+    // Coinbase /stats has no event time: fetch time is declared as such by caller source.
+    timestamp: new Date().toISOString(),
+  };
+}
+
+/** Kraken OHLC rows: [timeSec, open, high, low, close, vwap, volume, count]. */
+export function parseKrakenOhlc(raw: unknown): Candle[] {
+  const result = (raw as { result?: Record<string, unknown> } | null)?.result;
+  if (!result) return [];
+  const rows = Object.entries(result).find(([k,v]) => k !== 'last' && Array.isArray(v))?.[1];
+  if (!Array.isArray(rows)) return [];
+  return rows.map((row) => {
+    const r = Array.isArray(row) ? row : [];
+    return { time: Number(r[0]) * 1000, open: Number(r[1]), high: Number(r[2]), low: Number(r[3]), close: Number(r[4]), volume: Number(r[6] ?? 0) };
+  }).filter(validCandle).sort((a,b) => a.time - b.time);
+}
+
+export function parseKrakenTicker(raw: unknown): Omit<CryptoFallbackQuote,'candles'|'candlesSource'|'source'> | null {
+  const result = (raw as { result?: Record<string, { c?: string[]; o?: string; h?: string[]; l?: string[] }> } | null)?.result;
+  const d = result ? Object.values(result)[0] : undefined;
+  const price = Number(d?.c?.[0]); const open = Number(d?.o);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  // h/l arrays are [today, last 24h]; use 24h when present.
+  const high = Number(d?.h?.[1] ?? d?.h?.[0]); const low = Number(d?.l?.[1] ?? d?.l?.[0]);
+  return {
+    price,
+    change24hPct: Number.isFinite(open) && open > 0 ? Number((((price-open)/open)*100).toFixed(2)) : null,
+    high24h: Number.isFinite(high) ? high : null,
+    low24h: Number.isFinite(low) ? low : null,
+    timestamp: new Date().toISOString(),
+  };
+}
+
+async function fetchCoinbaseFallback(symbol: string): Promise<CryptoFallbackQuote | null> {
+  const product = COINBASE_PRODUCTS[symbol];
+  if (!product) return null;
+  const [statsRaw, candlesRaw] = await Promise.all([
+    fetchJsonWithTimeout<unknown>(`https://api.exchange.coinbase.com/products/${product}/stats`),
+    fetchJsonWithTimeout<unknown>(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=3600`),
+  ]);
+  const quote = parseCoinbaseStats(statsRaw);
+  const candles = snapshotCandles(parseCoinbaseCandles(candlesRaw));
+  if (!quote || !candles?.length) return null;
+  return { ...quote, source: `Coinbase Exchange Public API (${product}, stats+candles 1h, fetch UTC)`, candles, candlesSource: `Coinbase Exchange Public API (${product}, candles 1h)` };
+}
+
+async function fetchKrakenFallback(symbol: string): Promise<CryptoFallbackQuote | null> {
+  const pair = KRAKEN_PAIRS[symbol];
+  if (!pair) return null;
+  const [tickerRaw, ohlcRaw] = await Promise.all([
+    fetchJsonWithTimeout<unknown>(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(pair)}`),
+    fetchJsonWithTimeout<unknown>(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=60`),
+  ]);
+  const quote = parseKrakenTicker(tickerRaw);
+  const candles = snapshotCandles(parseKrakenOhlc(ohlcRaw));
+  if (!quote || !candles?.length) return null;
+  return { ...quote, source: `Kraken Public API (${pair}, ticker+OHLC 1h, fetch UTC)`, candles, candlesSource: `Kraken Public API (${pair}, OHLC 1h)` };
+}
+
+/** Ordered real fallback: Coinbase Exchange, then Kraken. Never fabricates. */
+export async function fetchCryptoExchangeFallback(symbol: string): Promise<CryptoFallbackQuote | null> {
+  for (const fn of [fetchCoinbaseFallback, fetchKrakenFallback]) {
+    try { const q = await fn(symbol); if (q) return q; } catch { /* try next real source */ }
   }
   return null;
 }
@@ -403,6 +524,21 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
           } satisfies MarketSnapshotWithCandles;
         }
 
+        const exchangeFallback = await fetchCryptoExchangeFallback(def.symbol);
+        if (exchangeFallback) {
+          return {
+            symbol: def.symbol, displayName: def.displayName, assetClass: def.assetClass,
+            price: exchangeFallback.price, change24hPct: exchangeFallback.change24hPct,
+            high24h: exchangeFallback.high24h, low24h: exchangeFallback.low24h,
+            spreadPctDeclared: def.spreadPctDeclared, status: 'APERTO',
+            source: exchangeFallback.source, timestamp: exchangeFallback.timestamp,
+            mtf: exchangeFallback.candles.length >= 20 ? [summarizeTimeframe(exchangeFallback.candles, '1h', exchangeFallback.candlesSource)] : [],
+            mt5Eligible: def.mt5Eligible,
+            recentPrices: mergeRecentPrices(prevSnap?.recentPrices, exchangeFallback.candles.map((c) => c.close), exchangeFallback.price),
+            candles: exchangeFallback.candles, candlesTimeframe: '1h', candlesSource: exchangeFallback.candlesSource,
+          } satisfies MarketSnapshotWithCandles;
+        }
+
         const cg = def.coingeckoId ? cgMap[def.coingeckoId] : undefined;
         if (cg?.usd && cg.usd > 0) {
           const knownCandles = prevCandles(prevSnap);
@@ -444,9 +580,9 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
           low24h: null,
           spreadPctDeclared: def.spreadPctDeclared,
           status: 'DATA UNAVAILABLE',
-          source: 'Nessuna fonte crypto disponibile',
+          source: 'Nessuna fonte crypto disponibile (Binance/Coinbase/Kraken/CoinGecko/Yahoo)',
           timestamp: nowIso,
-          errorReason: 'Binance e CoinGecko non hanno risposto.',
+          errorReason: 'Binance, Coinbase Exchange, Kraken e CoinGecko non hanno risposto.',
           mtf: [],
           mt5Eligible: def.mt5Eligible,
           candles: prevCandles(prevSnap) ?? unavailableFallback?.candles,
@@ -613,8 +749,9 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
     }
   };
   let updatedCount = 0;
+  const liveCryptoUpdated = new Set<string>();
 
-  // 1) All 6 Crypto pairs in one single fast Binance 24hr ticker call
+  // 1) Crypto pairs in one single fast Binance 24hr ticker call pairs in one single fast Binance 24hr ticker call
   try {
     const pairs = WATCHLIST.filter((w) => w.binancePair).map((w) => `"${w.binancePair}"`).join(',');
     const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=[${pairs}]`;
@@ -637,11 +774,27 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
           snap.recentPrices = mergeRecentPrices(snap.recentPrices, [], lastPrice);
           applyTickToLastCandle(snap, lastPrice);
           updatedCount += 1;
+          liveCryptoUpdated.add(snap.symbol);
         }
       }
     }
   } catch {
-    // Non-fatal: keep last verified snapshot
+    // Fallback Coinbase/Kraken below; otherwise keep last verified snapshot
+  }
+
+  const missingCrypto = WATCHLIST.filter((w) => w.assetClass === 'Crypto' && !liveCryptoUpdated.has(w.symbol));
+  if (missingCrypto.length > 0) {
+    await Promise.all(missingCrypto.map(async (def) => {
+      const snap = nextBySymbol.get(def.symbol);
+      const q = await fetchCryptoExchangeFallback(def.symbol);
+      if (!snap || !q) return;
+      snap.price = q.price; snap.change24hPct = q.change24hPct; snap.high24h = q.high24h; snap.low24h = q.low24h;
+      snap.status = 'APERTO'; snap.timestamp = q.timestamp; snap.source = q.source;
+      snap.recentPrices = mergeRecentPrices(snap.recentPrices, q.candles.map((c) => c.close), q.price);
+      snap.candles = q.candles; snap.candlesTimeframe = '1h'; snap.candlesSource = q.candlesSource;
+      if (q.candles.length >= 20) snap.mtf = [summarizeTimeframe(q.candles, '1h', q.candlesSource)];
+      updatedCount += 1;
+    }));
   }
 
   // 2) Rolling batch of 5 traditional open/featured Yahoo tickers (1m intraday latest price)
