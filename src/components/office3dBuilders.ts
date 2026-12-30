@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  Candle,
   MarketSnapshot,
   NewsItem,
   PaperTrade,
@@ -348,6 +349,71 @@ export function makeFeatureQuotesTexture(maxAniso: number): THREE.CanvasTexture 
   return setupTex(c, maxAniso);
 }
 
+
+/** MarketSnapshot may gain real OHLC candles from the feed; read them defensively. */
+type MarketWithCandles = MarketSnapshot & {
+  candles?: Candle[];
+  ohlcCandles?: Candle[];
+  ohlc?: Candle[];
+};
+
+function validRealCandles(market: MarketSnapshot | undefined): Candle[] {
+  if (!market) return [];
+  const m = market as MarketWithCandles;
+  const raw = m.candles ?? m.ohlcCandles ?? m.ohlc;
+  if (!Array.isArray(raw)) return [];
+  const clean = raw.filter((c) =>
+    c !== null && typeof c === 'object'
+    && [c.open, c.high, c.low, c.close].every((v) => Number.isFinite(v) && v > 0)
+    && c.high >= Math.max(c.open, c.close)
+    && c.low <= Math.min(c.open, c.close)
+    && (c.volume === undefined || (Number.isFinite(c.volume) && c.volume >= 0)),
+  ).map((c) => ({ ...c, volume: Number.isFinite(c.volume) ? c.volume : 0 }));
+  // Sort only when every candle carries a real timestamp; otherwise keep feed order.
+  if (clean.length > 1 && clean.every((c) => Number.isFinite(c.time) && c.time > 0)) {
+    clean.sort((a, b) => a.time - b.time);
+  }
+  return clean.slice(-48);
+}
+
+function emaSeries(values: number[], period: number): Array<number | null> {
+  const out: Array<number | null> = new Array(values.length).fill(null);
+  if (values.length < period) return out;
+  const k = 2 / (period + 1);
+  let ema = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  out[period - 1] = ema;
+  for (let i = period; i < values.length; i++) {
+    ema = values[i] * k + ema * (1 - k);
+    out[i] = ema;
+  }
+  return out;
+}
+
+function fmtPrice(v: number): string {
+  if (!Number.isFinite(v)) return 'n/d';
+  const digits = Math.abs(v) >= 1000 ? 2 : Math.abs(v) >= 1 ? 4 : 6;
+  return v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: digits });
+}
+
+function fmtCompact(v: number): string {
+  return new Intl.NumberFormat('it-IT', { notation: 'compact', maximumFractionDigits: 2 }).format(v);
+}
+
+function fmtFeedTime(raw: string | number | undefined): string {
+  if (raw === undefined || raw === '') return 'ora n/d';
+  const d = typeof raw === 'number' ? new Date(raw) : new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw).slice(0, 24);
+  return d.toLocaleString('it-IT', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
+}
+
+/**
+ * Live BTC wall. Uses real OHLC candles when the feed provides them
+ * (`market.candles`); otherwise falls back to the real `recentPrices` ticks
+ * drawn as a line — wicks/volume are never invented. EMA9/EMA21 are computed
+ * from the same real series; volume bars appear only with real candle volume.
+ */
 export function drawCandlestickWall(
   canvas: HTMLCanvasElement,
   markets: MarketSnapshot[],
@@ -356,65 +422,218 @@ export function drawCandlestickWall(
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
   const h = canvas.height;
+  const u = w / 640;
   ctx.fillStyle = '#070c14';
   ctx.fillRect(0, 0, w, h);
+  ctx.textBaseline = 'alphabetic';
 
-  // Subtle grid
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.09)';
-  ctx.lineWidth = 1;
-  for (let gx = 0; gx < w; gx += 48) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 0);
-    ctx.lineTo(gx, h);
-    ctx.stroke();
-  }
-  for (let gy = 0; gy < h; gy += 40) {
-    ctx.beginPath();
-    ctx.moveTo(0, gy);
-    ctx.lineTo(w, gy);
-    ctx.stroke();
-  }
+  const btc = markets.find((m) => m.symbol === 'BTCUSD')
+    ?? markets.find((m) => m.symbol.startsWith('BTC'))
+    ?? markets.find((m) => m.price !== null);
+  const candles = validRealCandles(btc);
+  const ticks = (btc?.recentPrices ?? []).filter((v) => Number.isFinite(v) && v > 0).slice(-48);
+  const useCandles = candles.length >= 2;
+  const closes = useCandles ? candles.map((c) => c.close) : ticks;
+  const hasVolume = useCandles && candles.some((c) => c.volume > 0);
+  const lastPrice = btc?.price ?? (closes.length ? closes[closes.length - 1] : null);
+  const prevPrice = closes.length >= 2 ? closes[closes.length - 2] : null;
+  const tickUp = lastPrice !== null && prevPrice !== null ? lastPrice >= prevPrice : null;
 
-  const btc = markets.find((m) => m.symbol === 'BTCUSD') ?? markets.find((m) => m.price !== null);
-  const prices = btc?.recentPrices && btc.recentPrices.length >= 6
-    ? btc.recentPrices.slice(-30)
-    : [];
-
-  ctx.fillStyle = '#7DD3FC';
-  ctx.font = '700 22px "IBM Plex Mono", monospace';
+  // Header: symbol + last tick + real 24h change (n/d when the feed omits it)
   ctx.textAlign = 'left';
-  const liveLabel = btc?.price ? `${btc.symbol} ${btc.price} (${(btc.change24hPct ?? 0) >= 0 ? '+' : ''}${btc.change24hPct ?? 0}%)` : title;
-  ctx.fillText(liveLabel, 18, 32);
+  ctx.fillStyle = '#7DD3FC';
+  ctx.font = `800 ${Math.round(21 * u)}px "IBM Plex Mono", monospace`;
+  ctx.fillText(btc ? btc.symbol : title, 18 * u, 30 * u);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.font = `800 ${Math.round(24 * u)}px "IBM Plex Mono", monospace`;
+  const priceLabel = lastPrice !== null ? fmtPrice(lastPrice) : 'n/d';
+  ctx.fillText(priceLabel, 18 * u + ctx.measureText(btc ? btc.symbol : title).width + 34 * u, 30 * u);
+  ctx.textAlign = 'right';
+  const ch = btc?.change24hPct ?? null;
+  ctx.fillStyle = ch === null ? '#94A3B8' : ch >= 0 ? '#4ADE80' : '#F87171';
+  ctx.font = `800 ${Math.round(19 * u)}px "IBM Plex Mono", monospace`;
+  ctx.fillText(ch === null ? '24h n/d' : `${ch >= 0 ? '▲ +' : '▼ '}${ch.toFixed(2)}% 24h`, w - 16 * u, 30 * u);
 
-  if (prices.length >= 2) {
-    const minP = Math.min(...prices);
-    const maxP = Math.max(...prices);
-    const span = Math.max(0.0001, maxP - minP);
-    const stepX = (w - 40) / prices.length;
-    for (let i = 1; i < prices.length; i++) {
-      const o = prices[i - 1];
-      const cl = prices[i];
-      const up = cl >= o;
-      const hi = Math.max(o, cl) + span * 0.08;
-      const lo = Math.min(o, cl) - span * 0.08;
-      const x = 20 + i * stepX;
-      const mapY = (v: number) => h - 34 - ((v - minP) / span) * (h - 90);
-      ctx.strokeStyle = up ? '#22C55E' : '#EF4444';
-      ctx.lineWidth = 2;
+  // Sub-header: data mode (honest), source and feed time
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `600 ${Math.round(12.5 * u)}px "IBM Plex Mono", monospace`;
+  const modeLabel = useCandles
+    ? `OHLC reali · ${candles.length} candele`
+    : ticks.length >= 2
+      ? `Tick reali · ${ticks.length} punti · OHLC n/d nel feed`
+      : 'In attesa dati reali';
+  const sourceLabel = btc ? `${btc.source || 'fonte n/d'} · ${fmtFeedTime(btc.timestamp)} · ${btc.status}` : 'nessun mercato nel feed';
+  ctx.fillText(`${modeLabel}   ·   ${sourceLabel}`, 18 * u, 52 * u, w - 36 * u);
+
+  const x0 = 18 * u;
+  const x1 = w - 92 * u;
+  const y0 = 66 * u;
+  const footerY = h - 14 * u;
+  const volH = hasVolume ? 40 * u : 0;
+  const y1 = footerY - 22 * u - (hasVolume ? volH + 8 * u : 0);
+
+  if (closes.length >= 2) {
+    const lows = useCandles ? candles.map((c) => c.low) : closes;
+    const highs = useCandles ? candles.map((c) => c.high) : closes;
+    let minP = Math.min(...lows);
+    let maxP = Math.max(...highs);
+    if (lastPrice !== null) { minP = Math.min(minP, lastPrice); maxP = Math.max(maxP, lastPrice); }
+    const padP = Math.max((maxP - minP) * 0.08, maxP * 0.0002);
+    minP -= padP;
+    maxP += padP;
+    const span = Math.max(1e-9, maxP - minP);
+    const mapY = (v: number) => y1 - ((v - minP) / span) * (y1 - y0);
+    const stepX = (x1 - x0) / closes.length;
+    const xAt = (i: number) => x0 + stepX * (i + 0.5);
+
+    // Grid + real price axis
+    ctx.font = `600 ${Math.round(11 * u)}px "IBM Plex Mono", monospace`;
+    for (let gIdx = 0; gIdx <= 4; gIdx++) {
+      const v = minP + (span * gIdx) / 4;
+      const gy = mapY(v);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x0, gy); ctx.lineTo(x1, gy); ctx.stroke();
+      ctx.fillStyle = '#7C8DA6';
+      ctx.textAlign = 'left';
+      ctx.fillText(fmtPrice(v), x1 + 8 * u, gy + 4 * u);
+    }
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.07)';
+    for (let gx = x0; gx <= x1; gx += (x1 - x0) / 8) {
+      ctx.beginPath(); ctx.moveTo(gx, y0); ctx.lineTo(gx, y1); ctx.stroke();
+    }
+
+    if (useCandles) {
+      candles.forEach((c, i) => {
+        const up = c.close >= c.open;
+        const color = up ? '#22C55E' : '#EF4444';
+        const x = xAt(i);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1, 1.6 * u);
+        ctx.beginPath(); ctx.moveTo(x, mapY(c.high)); ctx.lineTo(x, mapY(c.low)); ctx.stroke();
+        ctx.fillStyle = color;
+        const bw = Math.max(3, stepX * 0.62);
+        ctx.fillRect(x - bw / 2, Math.min(mapY(c.open), mapY(c.close)), bw,
+          Math.max(2, Math.abs(mapY(c.close) - mapY(c.open))));
+      });
+    } else {
+      // Real ticks only: line + area, no fabricated candle bodies/wicks.
+      const grad = ctx.createLinearGradient(0, y0, 0, y1);
+      grad.addColorStop(0, 'rgba(56,189,248,0.30)');
+      grad.addColorStop(1, 'rgba(56,189,248,0.02)');
       ctx.beginPath();
-      ctx.moveTo(x, mapY(hi));
-      ctx.lineTo(x, mapY(lo));
+      closes.forEach((v, i) => { if (i === 0) ctx.moveTo(xAt(i), mapY(v)); else ctx.lineTo(xAt(i), mapY(v)); });
+      ctx.lineTo(xAt(closes.length - 1), y1);
+      ctx.lineTo(xAt(0), y1);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.beginPath();
+      closes.forEach((v, i) => { if (i === 0) ctx.moveTo(xAt(i), mapY(v)); else ctx.lineTo(xAt(i), mapY(v)); });
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = Math.max(1.5, 2.2 * u);
       ctx.stroke();
-      const yO = mapY(o);
-      const yC = mapY(cl);
-      ctx.fillStyle = up ? '#22C55E' : '#EF4444';
-      ctx.fillRect(x - stepX * 0.28, Math.min(yO, yC), Math.max(3, stepX * 0.56), Math.max(3, Math.abs(yC - yO)));
+      ctx.fillStyle = '#BAE6FD';
+      closes.forEach((v, i) => {
+        if (i % Math.ceil(closes.length / 16) !== 0 && i !== closes.length - 1) return;
+        ctx.beginPath(); ctx.arc(xAt(i), mapY(v), 2.4 * u, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+
+    // EMA9 / EMA21 from the same real closes (drawn only where defined)
+    const emaDefs: Array<{ period: number; color: string; label: string }> = [
+      { period: 9, color: '#22D3EE', label: 'EMA9' },
+      { period: 21, color: '#F3D27A', label: 'EMA21' },
+    ];
+    const legend: string[] = [];
+    for (const def of emaDefs) {
+      const ema = emaSeries(closes, def.period);
+      const lastEma = ema[ema.length - 1];
+      if (lastEma === null || lastEma === undefined) continue;
+      ctx.beginPath();
+      let started = false;
+      ema.forEach((v, i) => {
+        if (v === null) return;
+        if (!started) { ctx.moveTo(xAt(i), mapY(v)); started = true; } else ctx.lineTo(xAt(i), mapY(v));
+      });
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = Math.max(1.2, 1.8 * u);
+      ctx.stroke();
+      legend.push(`${def.label} ${fmtPrice(lastEma)}`);
+    }
+    if (legend.length) {
+      ctx.font = `700 ${Math.round(11.5 * u)}px "IBM Plex Mono", monospace`;
+      ctx.textAlign = 'right';
+      emaDefs.forEach((def, i) => {
+        if (!legend[i]) return;
+        ctx.fillStyle = def.color;
+        ctx.fillText(legend[i], x1 - i * 150 * u, y0 + 14 * u);
+      });
+      ctx.textAlign = 'left';
+    }
+
+    // Last-tick dashed line + axis tag
+    if (lastPrice !== null) {
+      const ly = mapY(lastPrice);
+      ctx.save();
+      ctx.setLineDash([6 * u, 5 * u]);
+      ctx.strokeStyle = tickUp === false ? 'rgba(248,113,113,0.85)' : 'rgba(74,222,128,0.85)';
+      ctx.lineWidth = Math.max(1, 1.4 * u);
+      ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x1, ly); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = tickUp === false ? '#991B1B' : '#14532D';
+      ctx.fillRect(x1 + 4 * u, ly - 11 * u, 84 * u, 22 * u);
+      ctx.fillStyle = '#F8FAFC';
+      ctx.font = `800 ${Math.round(11.5 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText(fmtPrice(lastPrice), x1 + 10 * u, ly + 4 * u);
+      ctx.beginPath();
+      ctx.arc(xAt(closes.length - 1), mapY(closes[closes.length - 1]), 4 * u, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.strokeStyle = tickUp === false ? '#EF4444' : '#22C55E';
+      ctx.lineWidth = 2 * u;
+      ctx.stroke();
+    }
+
+    // Real volume strip (candles only)
+    if (hasVolume) {
+      const maxVol = Math.max(...candles.map((c) => c.volume));
+      const volTop = y1 + 8 * u;
+      candles.forEach((c, i) => {
+        const bh = maxVol > 0 ? (c.volume / maxVol) * volH : 0;
+        ctx.fillStyle = c.close >= c.open ? 'rgba(34,197,94,0.55)' : 'rgba(239,68,68,0.55)';
+        const bw = Math.max(3, stepX * 0.62);
+        ctx.fillRect(xAt(i) - bw / 2, volTop + volH - bh, bw, bh);
+      });
+      ctx.fillStyle = '#7C8DA6';
+      ctx.font = `600 ${Math.round(11 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText(`VOL ${fmtCompact(candles[candles.length - 1].volume)} · max ${fmtCompact(maxVol)}`, x1 + 8 * u, volTop + 14 * u);
     }
   } else {
     ctx.fillStyle = '#64748B';
-    ctx.font = '600 18px "IBM Plex Mono", monospace';
-    ctx.fillText('In attesa candele live...', 20, h / 2);
+    ctx.font = `600 ${Math.round(17 * u)}px "IBM Plex Mono", monospace`;
+    ctx.fillText(lastPrice !== null
+      ? `Ultimo tick reale: ${fmtPrice(lastPrice)} · serie storica n/d nel feed`
+      : 'In attesa candele/tick live reali...', 20 * u, h / 2);
   }
+
+  // Footer: last tick direction, 24h range, volume honesty, candle time
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = `600 ${Math.round(12 * u)}px "IBM Plex Mono", monospace`;
+  ctx.textAlign = 'left';
+  const parts: string[] = [];
+  if (lastPrice !== null) {
+    parts.push(`Ultimo tick ${fmtPrice(lastPrice)}${tickUp === null ? '' : tickUp ? ' ▲' : ' ▼'}`);
+  }
+  if (btc?.high24h != null && btc?.low24h != null) {
+    parts.push(`H/L 24h ${fmtPrice(btc.high24h)} / ${fmtPrice(btc.low24h)}`);
+  }
+  if (!hasVolume) parts.push('Volume n/d nel feed');
+  if (useCandles && Number.isFinite(candles[candles.length - 1].time)) {
+    parts.push(`Ultima candela ${fmtFeedTime(candles[candles.length - 1].time)}`);
+  }
+  ctx.fillText(parts.join('   ·   '), 18 * u, footerY, w - 36 * u);
 }
 
 export function drawWorldMapWall(
@@ -906,61 +1125,262 @@ export function makeResearchWhiteboardTexture(maxAniso: number): THREE.CanvasTex
   return setupTex(c, maxAniso);
 }
 
+
+export interface CinemaScreenDynamicOptions {
+  /** Animation frame counter (60fps assumed) — drives scene rotation/scroll. */
+  frame?: number;
+  /** Wall-clock time (epoch ms or Date) — alternative to `frame`. */
+  time?: number | Date;
+  /** Real markets for the dashboard scenes/ticker; omitted = honest "n/d". */
+  markets?: MarketSnapshot[];
+}
+
+/**
+ * Dynamic Profit Lounge cinema: rotates real-data dashboard scenes
+ * (lounge status → live markets → BTC series → studies/reward) driven by the
+ * optional frame/time parameter, with a scrolling ticker of real quotes.
+ * Backward compatible: old 4-argument calls keep working (clock-driven).
+ */
 export function drawCinemaScreen(
   canvas: HTMLCanvasElement,
   profitLounge: ProfitLoungeStatus | undefined,
   studiesCount: number,
   dialoguesCount: number,
+  dynamic?: number | CinemaScreenDynamicOptions,
 ) {
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
   const h = canvas.height;
+  const u = w / 768;
+  const opts: CinemaScreenDynamicOptions = typeof dynamic === 'number'
+    ? (dynamic >= 1e12 ? { time: dynamic } : { frame: dynamic })
+    : (dynamic ?? {});
+  const nowMs = opts.time instanceof Date ? opts.time.getTime()
+    : typeof opts.time === 'number' ? opts.time : Date.now();
+  const tSec = typeof opts.frame === 'number' && Number.isFinite(opts.frame)
+    ? opts.frame / 60
+    : nowMs / 1000;
+  const markets = (opts.markets ?? []).filter((m) => m.price !== null);
+  const SCENE_SEC = 6;
+  const sceneIdx = Math.floor(tSec / SCENE_SEC) % 4;
+  const sceneProgress = (tSec % SCENE_SEC) / SCENE_SEC;
+  const sceneNames = ['PROFIT LOUNGE', 'MERCATI LIVE', 'SERIE BTC', 'STUDI & REWARD'];
+
   const grad = ctx.createLinearGradient(0, 0, w, h);
   grad.addColorStop(0, '#0a1326');
-  grad.addColorStop(0.5, '#192a4c');
+  grad.addColorStop(0.5, sceneIdx % 2 === 0 ? '#192a4c' : '#12283f');
   grad.addColorStop(1, '#2d1f14');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Cinematic horizon glow
-  const sun = ctx.createRadialGradient(w * 0.5, h * 0.62, 12, w * 0.5, h * 0.62, w * 0.45);
+  // Moving cinematic horizon glow (position is a pure function of frame/time)
+  const glowX = w * (0.5 + 0.22 * Math.sin(tSec * 0.35));
+  const sun = ctx.createRadialGradient(glowX, h * 0.62, 12, glowX, h * 0.62, w * 0.45);
   sun.addColorStop(0, profitLounge?.unlocked ? 'rgba(243, 210, 122, 0.42)' : 'rgba(56, 189, 248, 0.28)');
   sun.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = sun;
   ctx.fillRect(0, 0, w, h);
+  // Slow scanline sweep
+  const scanY = ((tSec * 26) % (h + 60)) - 30;
+  ctx.fillStyle = 'rgba(125,211,252,0.05)';
+  ctx.fillRect(0, scanY, w, 26 * u);
 
   ctx.strokeStyle = 'rgba(243, 210, 122, 0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.lineWidth = 3 * u;
+  ctx.strokeRect(8 * u, 8 * u, w - 16 * u, h - 16 * u);
 
-  ctx.textAlign = 'center';
+  // Header: title, scene name, pulsing live dot, clock
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#F6D98B';
-  ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('THE PROFIT LOUNGE · CINEMA', w / 2, 58);
-
-  const msg = profitLounge?.unlocked
-    ? `ACCESSO SBLOCCATO · +${profitLounge.netClosedPnlEur.toFixed(2)} € netti verificati`
-    : profitLounge?.reason ?? 'Solo dopo profitto netto positivo e zero violazioni di rischio';
+  ctx.font = `800 ${Math.round(25 * u)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+  ctx.fillText('THE PROFIT LOUNGE · CINEMA', 26 * u, 40 * u);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#7DD3FC';
+  ctx.font = `700 ${Math.round(14 * u)}px "IBM Plex Mono", monospace`;
+  ctx.fillText(sceneNames[sceneIdx], w - 92 * u, 40 * u);
   ctx.fillStyle = '#E2E8F0';
-  ctx.font = '600 20px system-ui, sans-serif';
-  const words = msg.split(' ');
-  const lines: string[] = [];
-  let cur = '';
-  for (const word of words) {
-    const test = cur ? `${cur} ${word}` : word;
-    if (ctx.measureText(test).width > w - 80 && cur) {
-      lines.push(cur);
-      cur = word;
-    } else {
-      cur = test;
+  ctx.fillText(new Date(nowMs).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }), w - 26 * u, 40 * u);
+  const pulse = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(tSec * 4));
+  ctx.fillStyle = `rgba(74,222,128,${pulse.toFixed(3)})`;
+  ctx.beginPath();
+  ctx.arc(w - 104 * u, 35 * u, 5 * u, 0, Math.PI * 2);
+  ctx.fill();
+  // Scene progress segments
+  for (let i = 0; i < 4; i++) {
+    const sx = 26 * u + i * 46 * u;
+    ctx.fillStyle = 'rgba(148,163,184,0.30)';
+    ctx.fillRect(sx, 50 * u, 40 * u, 4 * u);
+    if (i === sceneIdx) {
+      ctx.fillStyle = '#F3D27A';
+      ctx.fillRect(sx, 50 * u, 40 * u * sceneProgress, 4 * u);
+    } else if (i < sceneIdx) {
+      ctx.fillStyle = 'rgba(243,210,122,0.55)';
+      ctx.fillRect(sx, 50 * u, 40 * u, 4 * u);
     }
   }
-  if (cur) lines.push(cur);
-  lines.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, w / 2, 108 + i * 28));
 
-  ctx.fillStyle = '#94A3B8';
-  ctx.font = '600 16px "IBM Plex Mono", monospace';
-  ctx.fillText(`STUDI: ${studiesCount} · COLLABORAZIONI: ${dialoguesCount} · REWARD CLUB`, w / 2, h - 28);
+  const wrap = (text: string, maxW: number): string[] => {
+    const lines: string[] = [];
+    let cur = '';
+    for (const word of text.split(' ')) {
+      const test = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = word; } else cur = test;
+    }
+    if (cur) lines.push(cur);
+    return lines;
+  };
+  const card = (x: number, y: number, cw: number, chh: number, label: string, value: string, color = '#F8FAFC') => {
+    ctx.fillStyle = 'rgba(10,24,43,0.78)';
+    ctx.fillRect(x, y, cw, chh);
+    ctx.strokeStyle = 'rgba(243,210,122,0.35)';
+    ctx.lineWidth = Math.max(1, u);
+    ctx.strokeRect(x, y, cw, chh);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `700 ${Math.round(11 * u)}px "IBM Plex Mono", monospace`;
+    ctx.fillText(label, x + 12 * u, y + 22 * u, cw - 20 * u);
+    ctx.fillStyle = color;
+    ctx.font = `800 ${Math.round(21 * u)}px "IBM Plex Mono", monospace`;
+    ctx.fillText(value, x + 12 * u, y + 52 * u, cw - 20 * u);
+  };
+  const contentY = 66 * u;
+  const cardW = (w - 52 * u - 3 * 14 * u) / 4;
+
+  if (sceneIdx === 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = profitLounge?.unlocked ? '#4ADE80' : '#FBBF24';
+    ctx.font = `800 ${Math.round(24 * u)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+    ctx.fillText(profitLounge?.unlocked
+      ? `ACCESSO SBLOCCATO · +${profitLounge.netClosedPnlEur.toFixed(2)} € netti verificati`
+      : (profitLounge?.stateLabel ?? 'BLOCCATO'), w / 2, contentY + 30 * u, w - 60 * u);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = `600 ${Math.round(16 * u)}px system-ui, sans-serif`;
+    const msg = profitLounge?.unlocked
+      ? 'Reward Club attivo: profitto netto positivo, zero violazioni di rischio.'
+      : profitLounge?.reason ?? 'Solo dopo profitto netto positivo e zero violazioni di rischio';
+    wrap(msg, w - 120 * u).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, w / 2, contentY + (58 + i * 22) * u));
+    const cy = h - 108 * u;
+    card(26 * u, cy, cardW, 64 * u, 'P/L NETTO CHIUSO',
+      profitLounge ? `${profitLounge.netClosedPnlEur >= 0 ? '+' : ''}${profitLounge.netClosedPnlEur.toFixed(2)} €` : 'n/d',
+      (profitLounge?.netClosedPnlEur ?? 0) >= 0 ? '#4ADE80' : '#F87171');
+    card(26 * u + (cardW + 14 * u), cy, cardW, 64 * u, 'P/L GIORNO',
+      profitLounge ? `${profitLounge.dailyPnlEur >= 0 ? '+' : ''}${profitLounge.dailyPnlEur.toFixed(2)} €` : 'n/d',
+      (profitLounge?.dailyPnlEur ?? 0) >= 0 ? '#4ADE80' : '#F87171');
+    card(26 * u + 2 * (cardW + 14 * u), cy, cardW, 64 * u, 'TRADE CHIUSI',
+      profitLounge ? String(profitLounge.closedTradesCount) : 'n/d');
+    card(26 * u + 3 * (cardW + 14 * u), cy, cardW, 64 * u, 'VIOLAZIONI RISCHIO',
+      profitLounge ? String(profitLounge.riskViolationsCount) : 'n/d',
+      (profitLounge?.riskViolationsCount ?? 0) > 0 ? '#F87171' : '#4ADE80');
+  } else if (sceneIdx === 1) {
+    const top = [...markets]
+      .sort((a, b) => Math.abs(b.change24hPct ?? 0) - Math.abs(a.change24hPct ?? 0))
+      .slice(0, 4);
+    if (top.length === 0) {
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `600 ${Math.round(18 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText('Mercati live n/d in questa schermata (nessun dato inventato)', w / 2, h / 2);
+    } else {
+      top.forEach((m, i) => {
+        const x = 26 * u + i * (cardW + 14 * u);
+        const ch = m.change24hPct;
+        card(x, contentY + 26 * u, cardW, 92 * u, m.symbol,
+          fmtPrice(m.price as number),
+          ch === null ? '#F8FAFC' : ch >= 0 ? '#4ADE80' : '#F87171');
+        ctx.textAlign = 'left';
+        ctx.font = `700 ${Math.round(14 * u)}px "IBM Plex Mono", monospace`;
+        ctx.fillStyle = ch === null ? '#94A3B8' : ch >= 0 ? '#4ADE80' : '#F87171';
+        ctx.fillText(ch === null ? '24h n/d' : `${ch >= 0 ? '▲ +' : '▼ '}${ch.toFixed(2)}% 24h`, x + 12 * u, contentY + 104 * u);
+        ctx.fillStyle = '#7C8DA6';
+        ctx.font = `600 ${Math.round(10.5 * u)}px "IBM Plex Mono", monospace`;
+        ctx.fillText(`${m.source || 'fonte n/d'} · ${fmtFeedTime(m.timestamp)}`, x + 12 * u, contentY + 140 * u, cardW - 16 * u);
+      });
+    }
+  } else if (sceneIdx === 2) {
+    const btc = markets.find((m) => m.symbol === 'BTCUSD') ?? markets[0];
+    const candles = validRealCandles(btc);
+    const series = candles.length >= 2
+      ? candles.map((c) => c.close)
+      : (btc?.recentPrices ?? []).filter((v) => Number.isFinite(v) && v > 0);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#7DD3FC';
+    ctx.font = `800 ${Math.round(18 * u)}px "IBM Plex Mono", monospace`;
+    ctx.fillText(btc
+      ? `${btc.symbol} ${fmtPrice(btc.price as number)} · ${candles.length >= 2 ? `${candles.length} candele OHLC reali` : `${series.length} tick reali`}`
+      : 'Serie BTC n/d', 26 * u, contentY + 24 * u);
+    if (series.length >= 2) {
+      const minP = Math.min(...series);
+      const maxP = Math.max(...series);
+      const span = Math.max(1e-9, maxP - minP);
+      const gx0 = 26 * u;
+      const gx1 = w - 26 * u;
+      const gy0 = contentY + 40 * u;
+      const gy1 = h - 78 * u;
+      // Reveal sweep: only the portion "played" so far in this scene is bright.
+      const reveal = Math.max(2, Math.floor(series.length * Math.min(1, sceneProgress * 1.15)));
+      const drawSeries = (count: number, color: string, widthPx: number) => {
+        ctx.beginPath();
+        for (let i = 0; i < count; i++) {
+          const x = gx0 + (i / (series.length - 1)) * (gx1 - gx0);
+          const y = gy1 - ((series[i] - minP) / span) * (gy1 - gy0);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = widthPx;
+        ctx.stroke();
+      };
+      drawSeries(series.length, 'rgba(56,189,248,0.35)', Math.max(1, 1.6 * u));
+      drawSeries(reveal, '#38BDF8', Math.max(1.5, 2.6 * u));
+      const last = series[series.length - 1];
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `600 ${Math.round(12 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText(`min ${fmtPrice(minP)} · max ${fmtPrice(maxP)} · ultimo ${fmtPrice(last)} · ${btc?.source ?? ''} ${btc ? fmtFeedTime(btc.timestamp) : ''}`,
+        26 * u, h - 52 * u, w - 52 * u);
+    } else {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = `600 ${Math.round(16 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText('Serie storica n/d nel feed: nessuna curva inventata.', 26 * u, h / 2);
+    }
+  } else {
+    const cy = contentY + 22 * u;
+    card(26 * u, cy, cardW, 76 * u, 'STUDI REALI', String(studiesCount), '#7DD3FC');
+    card(26 * u + (cardW + 14 * u), cy, cardW, 76 * u, 'COLLABORAZIONI', String(dialoguesCount), '#F3D27A');
+    card(26 * u + 2 * (cardW + 14 * u), cy, cardW, 76 * u, 'MERCATI LIVE', markets.length ? String(markets.length) : 'n/d', '#4ADE80');
+    card(26 * u + 3 * (cardW + 14 * u), cy, cardW, 76 * u, 'LOUNGE',
+      profitLounge?.unlocked ? 'SBLOCCATA' : 'BLOCCATA',
+      profitLounge?.unlocked ? '#4ADE80' : '#FBBF24');
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = `600 ${Math.round(15 * u)}px system-ui, sans-serif`;
+    const rule = profitLounge?.rewardRuleSummary
+      ?? 'Reward solo con profitto netto positivo e zero violazioni di rischio.';
+    wrap(rule, w - 120 * u).slice(0, 2).forEach((ln, i) => ctx.fillText(ln, w / 2, cy + (112 + i * 22) * u));
+  }
+
+  // Scrolling ticker of real quotes (falls back to real counters, never fake prices)
+  const tickerY = h - 34 * u;
+  ctx.fillStyle = 'rgba(5,10,20,0.88)';
+  ctx.fillRect(10 * u, tickerY - 18 * u, w - 20 * u, 26 * u);
+  const tickerText = markets.length
+    ? markets.slice(0, 10).map((m) => {
+        const ch = m.change24hPct;
+        return `${m.symbol} ${fmtPrice(m.price as number)} ${ch === null ? '' : `(${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%)`}`;
+      }).join('   ◆   ') + '   ◆   '
+    : `STUDI ${studiesCount}   ◆   COLLABORAZIONI ${dialoguesCount}   ◆   REWARD CLUB   ◆   `;
+  ctx.font = `700 ${Math.round(13.5 * u)}px "IBM Plex Mono", monospace`;
+  ctx.fillStyle = '#F3D27A';
+  ctx.textAlign = 'left';
+  const textW = Math.max(1, ctx.measureText(tickerText).width);
+  const offset = (tSec * 55 * u) % textW;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(12 * u, tickerY - 18 * u, w - 24 * u, 26 * u);
+  ctx.clip();
+  for (let x = 14 * u - offset; x < w; x += textW) {
+    ctx.fillText(tickerText, x, tickerY);
+  }
+  ctx.restore();
 }
 
 export function makeEarthHoloTexture(maxAniso: number): THREE.CanvasTexture {
@@ -1162,50 +1582,155 @@ export function buildBilliardPoolTable(): THREE.Group {
   return g;
 }
 
+
+/** Annular-sector prism (continuous curved slab) via ExtrudeGeometry with bevel.
+ *  Shape Y is negated so that, after rotateX(-PI/2), world Z = +sin(angle)*r,
+ *  matching the sofa's original arc orientation. */
+function arcSectorGeometry(
+  rInner: number, rOuter: number, a0: number, a1: number, depth: number, bevel: number,
+): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, rOuter, -a1, -a0, false);
+  shape.absarc(0, 0, rInner, -a0, -a1, true);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.01, depth - bevel * 2),
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel * 0.9,
+    bevelSegments: 4,
+    curveSegments: 64,
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+/** Smooth tube following the sofa arc (rolls / piping), no segmented blocks. */
+function arcTubeGeometry(radius: number, y: number, a0: number, a1: number, tube: number): THREE.TubeGeometry {
+  const pts: THREE.Vector3[] = [];
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + (i / steps) * (a1 - a0);
+    pts.push(new THREE.Vector3(Math.cos(a) * radius, y, Math.sin(a) * radius));
+  }
+  return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 72, tube, 12, false);
+}
+
 export function buildCurvedSectionalSofa(): THREE.Group {
   const g = new THREE.Group();
-  const taupeMat = new THREE.MeshStandardMaterial({ color: '#7e7064', roughness: 0.82, metalness: 0.04 });
-  const accentMat = new THREE.MeshStandardMaterial({ color: '#5c5147', roughness: 0.86, metalness: 0.02 });
-  const baseMat = new THREE.MeshStandardMaterial({ color: '#14171d', roughness: 0.35, metalness: 0.6 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#C9A23B', roughness: 0.28, metalness: 0.88 });
+  // Soft fabric: taupe + anthracite, high roughness, gentle sheen (no hard blocks)
+  const taupeMat = new THREE.MeshPhysicalMaterial({
+    color: '#8a7a68', roughness: 0.96, metalness: 0.0, sheen: 0.6, sheenRoughness: 0.8, sheenColor: '#cbb79c',
+  });
+  const taupeDarkMat = new THREE.MeshPhysicalMaterial({
+    color: '#6f6152', roughness: 0.97, metalness: 0.0, sheen: 0.5, sheenRoughness: 0.85, sheenColor: '#b39d80',
+  });
+  const anthraciteMat = new THREE.MeshPhysicalMaterial({
+    color: '#2e3138', roughness: 0.95, metalness: 0.0, sheen: 0.45, sheenRoughness: 0.8, sheenColor: '#6b7280',
+  });
+  const plinthMat = new THREE.MeshStandardMaterial({ color: '#171a20', roughness: 0.42, metalness: 0.55 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#9a7b3f', roughness: 0.52, metalness: 0.78 });
+  const goldPillowMat = new THREE.MeshPhysicalMaterial({
+    color: '#b08d4f', roughness: 0.9, metalness: 0.05, sheen: 0.7, sheenRoughness: 0.7, sheenColor: '#e8cf9a',
+  });
 
-  const segments = 9;
-  const radius = 2.42;
-  for (let i = 0; i < segments; i++) {
-    const angle = -Math.PI * 0.94 + (i / (segments - 1)) * (Math.PI * 1.18);
-    const seg = new THREE.Group();
-    seg.position.set(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
-    seg.rotation.y = -angle - Math.PI / 2;
+  // Same footprint/orientation as before, but one continuous curved body.
+  const a0 = -Math.PI * 0.94;
+  const a1 = a0 + Math.PI * 1.18;
 
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.13, 0.98), baseMat);
-    plinth.position.y = 0.065;
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.27, 0.94), taupeMat);
-    seat.position.y = 0.27;
+  const plinth = new THREE.Mesh(arcSectorGeometry(1.9, 2.9, a0, a1, 0.14, 0.03), plinthMat);
+  plinth.position.y = 0.02;
+  const seatBase = new THREE.Mesh(arcSectorGeometry(1.94, 2.88, a0, a1, 0.26, 0.07), taupeDarkMat);
+  seatBase.position.y = 0.13;
+  seatBase.castShadow = true;
+  seatBase.receiveShadow = true;
+  const backShell = new THREE.Mesh(arcSectorGeometry(2.56, 2.92, a0, a1, 0.58, 0.09), anthraciteMat);
+  backShell.position.y = 0.3;
+  backShell.castShadow = true;
+  g.add(plinth, seatBase, backShell);
+
+  // Continuous soft rolls + piping along the arc
+  const backRoll = new THREE.Mesh(arcTubeGeometry(2.74, 0.9, a0, a1, 0.115), taupeMat);
+  backRoll.castShadow = true;
+  const frontRoll = new THREE.Mesh(arcTubeGeometry(1.99, 0.4, a0, a1, 0.085), taupeMat);
+  const piping = new THREE.Mesh(arcTubeGeometry(2.6, 0.86, a0, a1, 0.018), brassMat);
+  const basePiping = new THREE.Mesh(arcTubeGeometry(1.93, 0.16, a0, a1, 0.014), anthraciteMat);
+  g.add(backRoll, frontRoll, piping, basePiping);
+
+  // Capsule cushions (flattened) following the curve — seat + back, alternating tones
+  const seatCushionGeo = new THREE.CapsuleGeometry(0.3, 0.52, 6, 16);
+  seatCushionGeo.rotateZ(Math.PI / 2); // axis -> local X (tangent)
+  const backCushionGeo = new THREE.CapsuleGeometry(0.3, 0.48, 6, 16);
+  backCushionGeo.rotateZ(Math.PI / 2);
+  const pillowGeo = new THREE.CapsuleGeometry(0.22, 0.16, 6, 14);
+  pillowGeo.rotateZ(Math.PI / 2);
+  const cushionCount = 7;
+  for (let i = 0; i < cushionCount; i++) {
+    const a = a0 + ((i + 0.5) / cushionCount) * (a1 - a0);
+    const holder = new THREE.Group();
+    holder.rotation.y = -a - Math.PI / 2; // local +Z = toward centre, +X = tangent
+
+    const seat = new THREE.Mesh(seatCushionGeo, i % 2 === 0 ? taupeMat : taupeDarkMat);
+    seat.scale.set(1, 0.46, 1.32);
+    seat.position.set(0, 0.44, 0);
     seat.castShadow = true;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.56, 0.24), accentMat);
-    back.position.set(0, 0.6, -0.37);
+    seat.receiveShadow = true;
+
+    const back = new THREE.Mesh(backCushionGeo, i % 2 === 0 ? anthraciteMat : taupeDarkMat);
+    back.scale.set(1, 1.12, 0.44);
+    back.position.set(0, 0.72, -0.24);
+    back.rotation.x = -0.17;
     back.castShadow = true;
-    seg.add(plinth, seat, back);
+    holder.add(seat, back);
+
     if (i % 2 === 1) {
-      const pillow = new THREE.Mesh(
-        new THREE.BoxGeometry(0.36, 0.3, 0.11),
-        i === 3 || i === 5 ? goldMat : accentMat,
-      );
-      pillow.position.set(0, 0.54, -0.2);
-      pillow.rotation.x = -0.24;
-      pillow.rotation.z = i === 3 ? 0.12 : -0.1;
-      seg.add(pillow);
+      const pillow = new THREE.Mesh(pillowGeo, i === 3 ? goldPillowMat : anthraciteMat);
+      pillow.scale.set(1, 1.05, 0.46);
+      pillow.position.set(0.05, 0.62, -0.08);
+      pillow.rotation.set(-0.28, 0.1, i === 3 ? 0.14 : -0.12);
+      pillow.castShadow = true;
+      holder.add(pillow);
     }
-    g.add(seg);
+    holder.position.set(Math.cos(a) * 2.4, 0, Math.sin(a) * 2.4);
+    g.add(holder);
+  }
+
+  // Rounded armrests closing both ends of the curve (capsules, radial)
+  const armGeo = new THREE.CapsuleGeometry(0.17, 0.62, 6, 16);
+  armGeo.rotateX(Math.PI / 2); // axis -> local Z (radial)
+  const armPostGeo = new THREE.CapsuleGeometry(0.15, 0.3, 6, 14);
+  [a0 + 0.03, a1 - 0.03].forEach((a) => {
+    const holder = new THREE.Group();
+    holder.rotation.y = -a - Math.PI / 2;
+    const arm = new THREE.Mesh(armGeo, anthraciteMat);
+    arm.scale.set(1, 0.72, 1);
+    arm.position.set(0, 0.64, 0);
+    arm.castShadow = true;
+    const post = new THREE.Mesh(armPostGeo, taupeDarkMat);
+    post.scale.set(1, 1, 1.5);
+    post.position.set(0, 0.36, 0.34);
+    post.castShadow = true;
+    holder.add(arm, post);
+    holder.position.set(Math.cos(a) * 2.42, 0, Math.sin(a) * 2.42);
+    g.add(holder);
+  });
+
+  // Small matte-brass feet under the plinth
+  const footGeo = new THREE.CylinderGeometry(0.035, 0.045, 0.07, 10);
+  for (let i = 0; i < 6; i++) {
+    const a = a0 + ((i + 0.5) / 6) * (a1 - a0);
+    const foot = new THREE.Mesh(footGeo, brassMat);
+    foot.position.set(Math.cos(a) * 2.4, 0.035, Math.sin(a) * 2.4);
+    g.add(foot);
   }
 
   // Round dark marble coffee table with glowing golden centerpiece
   const tableTop = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.08, 32), new THREE.MeshStandardMaterial({ color: '#151922', roughness: 0.18, metalness: 0.3 }));
   tableTop.position.set(0, 0.44, 0.3);
-  const tableRim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.025, 10, 32), goldMat);
+  const tableRim = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.025, 10, 32), brassMat);
   tableRim.rotation.x = Math.PI / 2;
   tableRim.position.set(0, 0.44, 0.3);
-  const tableBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.4, 24), baseMat);
+  const tableBase = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.72, 0.4, 24), plinthMat);
   tableBase.position.set(0, 0.2, 0.3);
   const candle = new THREE.Mesh(
     new THREE.CylinderGeometry(0.1, 0.12, 0.24, 12),
@@ -1747,44 +2272,79 @@ export function buildGlassDoorway(width = 3.4, height = 3.1): {
   return { group: g, leftPanel, rightPanel, sensorMat };
 }
 
-/** Suspended cinematic linear ceiling lights with fake volumetric cones. */
+/**
+ * Suspended cinematic linear ceiling lights with fake volumetric cones.
+ * Fixtures sit high (y=6.4) and slim, in matte brass; the old north rows that
+ * crossed in front of the hero wall are gone — north light now comes from
+ * short perimeter runs along the side walls plus recessed downlight discs
+ * above the hero sign, so no bar ever occludes it.
+ */
 export function buildCeilingLightRig(): { group: THREE.Group; cones: THREE.Mesh[] } {
   const g = new THREE.Group();
-  const housingMat = new THREE.MeshStandardMaterial({ color: '#10151e', roughness: 0.35, metalness: 0.8 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#8a6d3b', roughness: 0.55, metalness: 0.78 });
+  const bronzeMat = new THREE.MeshStandardMaterial({ color: '#3a3128', roughness: 0.6, metalness: 0.7 });
   const glowWarm = new THREE.MeshBasicMaterial({ color: '#ffe9bf' });
   const glowCool = new THREE.MeshBasicMaterial({ color: '#bfdbfe' });
   const coneMat = new THREE.MeshBasicMaterial({
-    color: '#fde68a', transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false,
+    color: '#fde68a', transparent: true, opacity: 0.032, side: THREE.DoubleSide, depthWrite: false,
   });
   const cones: THREE.Mesh[] = [];
+  const FIXTURE_Y = 6.4;
+  // South/centre runs + side-perimeter runs only: nothing spanning the hero wall.
   const rows: Array<{ x: number; z: number; len: number; ry: number; warm: boolean }> = [
-    { x: -7, z: -6, len: 11, ry: 0, warm: false },
-    { x: 7.5, z: -6, len: 11, ry: 0, warm: false },
-    { x: -7, z: -3.2, len: 11, ry: 0, warm: false },
-    { x: 7.5, z: -3.2, len: 11, ry: 0, warm: false },
-    { x: -9.5, z: 6.8, len: 10, ry: 0, warm: true },
-    { x: 9.6, z: 6.8, len: 10, ry: 0, warm: false },
-    { x: 0, z: 1.6, len: 4.4, ry: 0, warm: true },
+    { x: -15.4, z: -6, len: 7, ry: Math.PI / 2, warm: false },
+    { x: 15.4, z: -6, len: 7, ry: Math.PI / 2, warm: false },
+    { x: -9.5, z: 6.8, len: 9, ry: 0, warm: true },
+    { x: 9.6, z: 6.8, len: 9, ry: 0, warm: false },
+    { x: 0, z: 2.6, len: 3.6, ry: 0, warm: true },
   ];
-  const rodGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.1, 6);
+  const rodGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.5, 6);
+  const capGeo = new THREE.SphereGeometry(0.045, 10, 8);
   rows.forEach((r) => {
     const holder = new THREE.Group();
-    holder.position.set(r.x, 5.6, r.z);
+    holder.position.set(r.x, FIXTURE_Y, r.z);
     holder.rotation.y = r.ry;
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(r.len, 0.07, 0.22), housingMat);
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(r.len - 0.15, 0.025, 0.13), r.warm ? glowWarm : glowCool);
-    glow.position.y = -0.045;
+    // Slim matte-brass housing with a thin recessed diffuser strip
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(r.len, 0.035, 0.1), brassMat);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(r.len - 0.12, 0.012, 0.055), r.warm ? glowWarm : glowCool);
+    glow.position.y = -0.022;
     holder.add(housing, glow);
-    [-r.len / 2 + 0.5, r.len / 2 - 0.5].forEach((rx) => {
-      const rod = new THREE.Mesh(rodGeo, housingMat);
-      rod.position.set(rx, 0.58, 0);
-      holder.add(rod);
+    [-r.len / 2, r.len / 2].forEach((cx) => {
+      const cap = new THREE.Mesh(capGeo, brassMat);
+      cap.scale.set(1, 0.55, 1.15);
+      cap.position.set(cx, 0, 0);
+      holder.add(cap);
     });
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 2.6, 5.2, 20, 1, true), coneMat);
-    cone.position.set(r.x, 2.95, r.z);
+    [-r.len / 2 + 0.45, 0, r.len / 2 - 0.45].forEach((rx) => {
+      const rod = new THREE.Mesh(rodGeo, bronzeMat);
+      rod.position.set(rx, 0.27, 0);
+      holder.add(rod);
+      const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.03, 10), brassMat);
+      canopy.position.set(rx, 0.53, 0);
+      holder.add(canopy);
+    });
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.2, 5.9, 20, 1, true), coneMat);
+    cone.position.set(r.x, FIXTURE_Y - 2.97, r.z);
+    cone.rotation.y = r.ry;
     cone.scale.x = r.len / 4.4;
     cones.push(cone);
     g.add(holder, cone);
   });
+
+  // Recessed north downlights: small matte-brass discs high above the hero
+  // sign (hero top ≈ y 5.05) — light presence with zero bars in front of it.
+  const discGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.035, 18);
+  const discGlowGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.012, 18);
+  for (let i = 0; i < 7; i++) {
+    const x = -9 + i * 3;
+    const disc = new THREE.Mesh(discGeo, brassMat);
+    disc.position.set(x, FIXTURE_Y + 0.15, -11.15);
+    const discGlow = new THREE.Mesh(discGlowGeo, glowCool);
+    discGlow.position.set(x, FIXTURE_Y + 0.128, -11.15);
+    const drop = new THREE.Mesh(rodGeo, bronzeMat);
+    drop.scale.y = 0.7;
+    drop.position.set(x, FIXTURE_Y + 0.35, -11.15);
+    g.add(disc, discGlow, drop);
+  }
   return { group: g, cones };
 }

@@ -43,6 +43,7 @@ import {
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
 import { officeAudio } from './officeAudio';
+import { clampTooltip, findOfficePath, separateAgents } from '../shared/liveRealism';
 
 interface Office3DSceneProps {
   agents: Agent[];
@@ -125,17 +126,17 @@ const DESK_SLOTS: DeskSlot[] = [
   { x: 14.6, z: 10.2, rotY: -Math.PI * 0.15, appKind: 'database' },
 ];
 
-const PROFIT_LOUNGE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean }> = [
-  { x: -10.8, z: 5.2, rotY: 0, seated: true },
-  { x: -9.2, z: 5.2, rotY: 0, seated: true },
-  { x: -12.0, z: 6.4, rotY: Math.PI / 2, seated: true },
-  { x: -8.2, z: 6.4, rotY: -Math.PI / 2, seated: true },
-  { x: -15.4, z: 7.0, rotY: -Math.PI / 2, seated: false },
-  { x: -12.4, z: 9.8, rotY: Math.PI / 2, seated: false },
-  { x: -8.4, z: 9.8, rotY: -Math.PI / 2, seated: false },
-  { x: -4.2, z: 8.8, rotY: Math.PI, seated: true },
-  { x: -3.6, z: 5.2, rotY: Math.PI / 2, seated: false },
-  { x: -6.2, z: 8.2, rotY: 0, seated: false },
+const PROFIT_LOUNGE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean; activity: string }> = [
+  { x: -10.8, z: 5.2, rotY: 0, seated: true, activity: 'cinema' },
+  { x: -9.2, z: 5.2, rotY: 0, seated: true, activity: 'divano' },
+  { x: -12.0, z: 6.4, rotY: Math.PI / 2, seated: true, activity: 'conversazione' },
+  { x: -8.2, z: 6.4, rotY: -Math.PI / 2, seated: true, activity: 'caffe' },
+  { x: -15.4, z: 7.0, rotY: -Math.PI / 2, seated: false, activity: 'cinema' },
+  { x: -12.4, z: 9.8, rotY: Math.PI / 2, seated: false, activity: 'biliardo' },
+  { x: -8.4, z: 9.8, rotY: -Math.PI / 2, seated: false, activity: 'biliardo' },
+  { x: -4.2, z: 8.8, rotY: Math.PI, seated: true, activity: 'caffe' },
+  { x: -3.6, z: 5.2, rotY: Math.PI / 2, seated: false, activity: 'acquario' },
+  { x: -6.2, z: 8.2, rotY: 0, seated: false, activity: 'conversazione' },
 ];
 
 const EXEC_LOUNGE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean }> = [
@@ -201,6 +202,7 @@ interface NpcRig {
   tablet: THREE.Group;
   headset: THREE.Group;
   missionCycle: number;
+  activity: string;
 }
 
 const _v1 = new THREE.Vector3();
@@ -565,6 +567,7 @@ function buildRealisticHumanRig(
     tablet,
     headset,
     missionCycle: deskIdx,
+    activity: 'scrivania',
   };
 }
 
@@ -575,45 +578,8 @@ function buildRealisticHumanRig(
  * desk aisles at z=-2.5 / z=3.4 so they never walk through workstations.
  */
 function buildCleanPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
-  const pts: THREE.Vector3[] = [];
-  const push = (x: number, z: number) => {
-    const last = pts[pts.length - 1];
-    if (!last || Math.hypot(last.x - x, last.z - z) > 0.35) pts.push(new THREE.Vector3(x, 0, z));
-  };
-  if (from.distanceTo(to) < 1.6) {
-    pts.push(to.clone());
-    return pts;
-  }
-  const fromNorth = from.z < 1.6;
-  const toNorth = to.z < 1.6;
-  const fromWest = from.x < -1.3;
-  const toWest = to.x < -1.3;
-  const fromEast = from.x > 1.3;
-  const toEast = to.x > 1.3;
-
-  if (fromNorth !== toNorth) {
-    // Through the central sliding glass doorway
-    push(from.x, fromNorth ? -0.4 : 3.4);
-    push(0, fromNorth ? -0.4 : 3.4);
-    push(0, 1.6);
-    push(0, toNorth ? -0.4 : 3.4);
-    push(to.x, toNorth ? -0.4 : 3.4);
-  } else if (!fromNorth && ((fromWest && toEast) || (fromEast && toWest))) {
-    // Lounge <-> Academy: via central spine corridor, never through spine walls
-    push(fromWest ? -2.2 : 2.2, from.z);
-    push(0, Math.min(10.8, Math.max(3.4, from.z)));
-    push(0, Math.min(10.8, Math.max(3.4, to.z)));
-    push(toWest ? -2.2 : 2.2, to.z);
-  } else if (fromNorth && Math.abs(from.z - to.z) > 2.2) {
-    // North floor: use the central aisle between desk rows
-    push(from.x, -2.5);
-    push(to.x, -2.5);
-  } else if (!fromNorth && Math.abs(from.x - to.x) > 6) {
-    push(from.x, 3.4);
-    push(to.x, 3.4);
-  }
-  pts.push(to.clone());
-  return pts;
+  const pts = findOfficePath({x:from.x,z:from.z},{x:to.x,z:to.z});
+  return (pts.length?pts:[{x:to.x,z:to.z}]).map(q=>new THREE.Vector3(q.x,0,q.z));
 }
 
 interface OverlayLabel {
@@ -794,7 +760,7 @@ export function Office3DScene({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.22;
+    renderer.toneMappingExposure = 1.08;
     // Adaptive detail: cap pixel ratio on mobile/small screens, full on desktop
     const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
     const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.5 : 1.85;
@@ -897,11 +863,11 @@ export function Office3DScene({
       map: darkMarbleTex,
       bumpMap: marbleBumpTex,
       bumpScale: 0.014,
-      roughness: 0.13,
+      roughness: 0.24,
       metalness: 0.32,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.12,
-      envMapIntensity: 1.25,
+      clearcoat: 0.42,
+      clearcoatRoughness: 0.28,
+      envMapIntensity: 0.72,
     });
     const wallDarkMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.52, metalness: 0.24 });
     const trimGoldMat = new THREE.MeshStandardMaterial({
@@ -1004,7 +970,7 @@ export function Office3DScene({
     });
     // Floor reflection streaks under hero walls (fake glossy bounce, cheap)
     const streakMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8', transparent: true, opacity: 0.07, depthWrite: false,
+      color: '#38bdf8', transparent: true, opacity: 0.022, depthWrite: false,
     });
     const streak = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), streakMat);
     streak.rotation.x = -Math.PI / 2;
@@ -1012,7 +978,7 @@ export function Office3DScene({
     scene.add(streak);
     const warmStreak = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 2.6),
-      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.06, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.018, depthWrite: false }),
     );
     warmStreak.rotation.x = -Math.PI / 2;
     warmStreak.position.set(-9.5, 0.012, 4.2);
@@ -1174,18 +1140,30 @@ export function Office3DScene({
       ai: '#2DD4BF', mql5: '#F59E0B', news: '#FB7185', backtest: '#F3D27A',
     };
     const kindCycle: MonitorAppKind[] = ['mt5', 'tradingview', 'quant', 'database', 'ai', 'mql5', 'news', 'backtest'];
+    const kindForAgent = (idx:number): MonitorAppKind => {
+      const ag = agentsRef.current.find(a=>(a.visual.deskIndex??-1)===idx) ?? agentsRef.current[idx];
+      const r = `${ag?.role??''} ${ag?.department??''}`.toLowerCase();
+      if (/risk|auditor|watchdog|governance/.test(r)) return 'database';
+      if (/mql5|execution|ingegneria|sviluppo/.test(r)) return 'mql5';
+      if (/ricerca|biblioteca|memoria|quant|backtest/.test(r)) return 'ai';
+      if (/macro|news|intelligence/.test(r)) return 'news';
+      if (/mercati|analisi/.test(r)) return 'tradingview';
+      return DESK_SLOTS[idx].appKind;
+    };
+    const deskHitMeshes: THREE.Object3D[] = [];
     DESK_SLOTS.forEach((slot, slotIdx) => {
       const deskGroup = new THREE.Group();
       deskGroup.position.set(slot.x, 0, slot.z);
       deskGroup.rotation.y = slot.rotY;
 
       // Three distinct live screens per desk: primary app centre, related apps sides
-      const baseIdx = kindCycle.indexOf(slot.appKind);
+      const primaryKind = kindForAgent(slotIdx);
+      const baseIdx = kindCycle.indexOf(primaryKind);
       const sideL = kindCycle[(baseIdx + 3) % kindCycle.length];
       const sideR = kindCycle[(baseIdx + 5) % kindCycle.length];
       const ws = buildProfessionalWorkstation(
-        [screenCache.get(slot.appKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
-        accentByKind[slot.appKind],
+        [screenCache.get(primaryKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
+        accentByKind[primaryKind],
         slotIdx,
       );
       void ws.ledMats;
@@ -1197,6 +1175,9 @@ export function Office3DScene({
       chair.rotation.y = 0; // backrest on -Z, sitter faces desk (+Z)
       deskGroup.add(chair);
 
+      const deskAgent = agentsRef.current.find(a=>(a.visual.deskIndex??-1)===slotIdx) ?? agentsRef.current[slotIdx];
+      deskGroup.traverse(o=>{o.userData.agentId=deskAgent?.id;});
+      deskHitMeshes.push(deskGroup);
       scene.add(deskGroup);
     });
 
@@ -1426,7 +1407,7 @@ export function Office3DScene({
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hits = raycaster.intersectObjects([...hitMeshes,...deskHitMeshes], true);
       hoveredIdRef.current = hits[0] ? String(hits[0].object.userData.agentId) : null;
       renderer.domElement.style.cursor = hoveredIdRef.current ? 'pointer' : 'grab';
     };
@@ -1436,7 +1417,7 @@ export function Office3DScene({
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(hitMeshes, false);
+      const hits = raycaster.intersectObjects([...hitMeshes,...deskHitMeshes], true);
       if (hits[0]) {
         const aid = String(hits[0].object.userData.agentId);
         const found = agentsRef.current.find((a) => a.id === aid);
@@ -1464,6 +1445,7 @@ export function Office3DScene({
     let prevTime = performance.now();
     let elapsed = 0;
     let lastOverlayUpdate = 0;
+    let lastCinemaUpdate = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1541,6 +1523,10 @@ export function Office3DScene({
       const dlgAgeMs = latestDlg ? Date.now() - Date.parse(latestDlg.timestamp) : 999999;
       const activeSpeechId = dlgAgeMs < 14000 ? latestDlg?.fromAgentId ?? latestDlg?.toAgentId : null;
       const loungeUnlocked = Boolean(loungeRef.current?.unlocked);
+      if (!pausedRef.current) {
+        const sep = separateAgents(rigs.map(r=>({id:r.agentId,x:r.root.position.x,z:r.root.position.z,vx:r.waypoints[0]?r.waypoints[0].x-r.root.position.x:0,vz:r.waypoints[0]?r.waypoints[0].z-r.root.position.z:0})));
+        sep.forEach((q,i)=>{ if(rigs[i].waypoints.length){rigs[i].root.position.x=q.x;rigs[i].root.position.z=q.z;} });
+      }
 
       rigs.forEach((rig, idx) => {
         const ag = curAgents.find((a) => a.id === rig.agentId);
@@ -1559,7 +1545,7 @@ export function Office3DScene({
           rig.lastDirectiveStamp = ag.directive?.issuedAt ?? null;
           rig.lastZone = ag.currentZone;
           if (ag.currentZone === 'profit_lounge' && loungeUnlocked) {
-            const spot = PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length];
+            const spot = PROFIT_LOUNGE_SPOTS.find(q=>q.activity===ag.motivation?.loungeActivity) ?? PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length]; rig.activity=spot.activity;
             rig.targetPos.set(spot.x, 0, spot.z);
             rig.targetRotY = spot.rotY;
             rig.seated = spot.seated;
@@ -1592,7 +1578,12 @@ export function Office3DScene({
             if (rig.waitTimer <= 0) {
               rig.missionCycle += 1;
               const cycle = rig.missionCycle;
-              const pick = cycle % 6 === 5
+              const mot = ag.motivation;
+              const pick = mot?.nextZone==='profit_lounge' && loungeUnlocked ? 'LOUNGE'
+                : mot?.nextZone==='biblioteca' ? 'EXPLORE'
+                : mot?.nextZone==='riunioni' ? 'EXEC'
+                : mot?.nextZone==='mercati' ? 'WORLD_WALL'
+                : cycle % 6 === 5
                 ? 'EXPLORE'
                 : cycle % 5 === 4 && loungeUnlocked
                   ? 'LOUNGE'
@@ -1602,13 +1593,13 @@ export function Office3DScene({
                       ? 'EXEC'
                       : 'DESK';
               if (pick === 'EXPLORE') {
-                const s = EXPLORE_SPOTS[(idx + cycle) % EXPLORE_SPOTS.length];
+                let s = EXPLORE_SPOTS[(idx + cycle) % EXPLORE_SPOTS.length]; if(s.mission==='LOUNGE' && !loungeUnlocked) s=EXPLORE_SPOTS[1];
                 rig.targetPos.set(s.x, 0, s.z);
                 rig.targetRotY = s.rotY;
                 rig.seated = s.seated;
                 rig.mission = s.mission;
               } else if (pick === 'LOUNGE') {
-                const s = PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length];
+                const s = PROFIT_LOUNGE_SPOTS.find(q=>q.activity===ag.motivation?.loungeActivity) ?? PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length]; rig.activity=s.activity;
                 rig.targetPos.set(s.x, 0, s.z);
                 rig.targetRotY = s.rotY;
                 rig.seated = s.seated;
@@ -1718,6 +1709,16 @@ export function Office3DScene({
         }
         if (walking || rig.seated) rig.body.position.x = 0;
 
+        if (!walking && rig.activity==='biliardo') {
+          rig.body.rotation.x = 0.28 + Math.sin(elapsed*1.8+rig.phase)*0.08;
+          rig.rightArm.rotation.x = -0.9 + Math.sin(elapsed*2.4+rig.phase)*0.35;
+          rig.leftArm.rotation.x = -0.65;
+        } else if (!walking && (rig.activity==='caffe'||rig.activity==='conversazione')) {
+          rig.rightForearm.rotation.x = -1.05 + Math.max(0,Math.sin(elapsed*0.9+rig.phase))*0.35;
+          rig.head.rotation.y += Math.sin(elapsed*1.2+rig.phase)*0.12;
+        } else if (!walking && rig.activity==='acquario') {
+          rig.head.rotation.y = Math.sin(elapsed*0.5+rig.phase)*0.22;
+        }
         // Lip-sync jaw when agent is speaking
         if (activeSpeechId === rig.agentId) {
           rig.jaw.scale.y = 1 + Math.abs(Math.sin(elapsed * 16)) * 2.6;
@@ -1759,6 +1760,11 @@ export function Office3DScene({
         doorway.sensorMat.color.set(open > 0.25 ? '#22C55E' : '#64748B');
       }
 
+      if (now-lastCinemaUpdate>500 && liveCanvasesRef.current.cinema) {
+        lastCinemaUpdate=now;
+        drawCinemaScreen(liveCanvasesRef.current.cinema.canvas, loungeRef.current, studiesRef.current.length, dialoguesRef.current.length, {frame:Math.floor(elapsed*60), time:elapsed, markets:marketsRef.current} as never);
+        liveCanvasesRef.current.cinema.tex.needsUpdate=true;
+      }
       renderer.render(scene, camera);
 
       // Update minimal crisp HTML overlay labels every ~140ms (only hover, focus, or active speech — zero clutter!)
@@ -1774,16 +1780,11 @@ export function Office3DScene({
           _proj.set(rig.root.position.x, rig.root.position.y + 2.02, rig.root.position.z);
           _proj.project(camera);
           if (_proj.z > 1) return;
-          next.push({
-            id,
-            name: ag.name,
-            role: ag.role,
-            code: ag.codeNumber ?? '',
-            x: (_proj.x * 0.5 + 0.5) * w,
-            y: (-_proj.y * 0.5 + 0.5) * h,
-            kind,
-            text,
-          });
+          const tipW = Math.min(230, Math.max(150, w - 16));
+          const rawX = (_proj.x * 0.5 + 0.5) * w;
+          const rawY = (-_proj.y * 0.5 + 0.5) * h;
+          const clamped = clampTooltip(rawX - tipW/2, rawY - 86, tipW, 86, w, h, 8);
+          next.push({id,name:ag.name,role:ag.role,code:ag.codeNumber??'',x:clamped.x+tipW/2,y:clamped.y+86,kind,text});
         };
         if (hoveredIdRef.current) {
           const hag = curAgents.find((a) => a.id === hoveredIdRef.current);
@@ -1853,7 +1854,7 @@ export function Office3DScene({
           <div
             key={`${lb.kind}_${lb.id}`}
             style={{ transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)` }}
-            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg max-w-[230px] ${
+            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg w-[min(230px,calc(100vw-16px))] max-w-[calc(100vw-16px)] overflow-hidden ${
               lb.kind === 'speech'
                 ? 'bg-[#0b192c] border-[#38bdf8] text-[#e0f2fe]'
                 : lb.kind === 'focus'
@@ -1861,11 +1862,11 @@ export function Office3DScene({
                   : 'bg-[#0f172a] border-[#d4af37] text-white'
             }`}
           >
-            <div className="font-semibold whitespace-nowrap">
+            <div className="font-semibold truncate">
               {lb.code ? `${lb.code} ` : ''}AI NPC · {lb.name}
             </div>
-            <div className="text-[10px] text-[#94a3b8] whitespace-nowrap">{lb.role}</div>
-            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug">{lb.text}</div>}
+            <div className="text-[10px] text-[#94a3b8] truncate">{lb.role}</div>
+            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words">{lb.text}</div>}
           </div>
         ))}
       </div>

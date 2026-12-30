@@ -17,6 +17,7 @@ import {
   evaluateProfitLoungeAccess,
 } from '../src/shared/intelligenceCity';
 import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db';
+import { computeAgentMotivation } from '../src/shared/liveRealism';
 import {
   fetchHistoricalCandlesForBacktest,
   fetchPublicNews,
@@ -410,6 +411,31 @@ async function submitOrderToMt5Bridge(params: {
   }
 }
 
+
+export function refreshAgentMotivation(state: PersistentDbState): void {
+  const lounge = evaluateProfitLoungeAccess(state.paperTrades, state.config, state.killSwitchActive, Date.now());
+  const perf = calculatePerformanceStats(state.paperTrades, state.config.paperCapitalEur);
+  for (const ag of state.agents) {
+    const veto = state.decisions.filter(d=>d.action==='VETO_BLOCCATO' && d.votes.some(v=>v.agentId===ag.id)).length;
+    const ev = computeAgentEvaluation(ag, state.studies, state.decisions, state.agentDialogues, state.tradeReviews);
+    ag.motivation = computeAgentMotivation({
+      agentId: ag.id,
+      netPnl: ag.measuredTrades ? ag.measuredPnl : lounge.netClosedPnlEur,
+      drawdownPct: perf.maxDrawdownPct,
+      vetoCount: veto,
+      errors: ev.errorsCommitted,
+      studyCount: ag.studyCount,
+      ownerOrder: ag.directive ?? undefined,
+      loungeUnlocked: lounge.unlocked,
+      measuredTrades: ag.measuredTrades,
+      currentZone: ag.currentZone,
+    }, ag.motivation);
+    if (!ag.directive?.lockedUntilOwnerRelease && !ag.fired && !ag.poweredOff) {
+      ag.currentZone = ag.motivation.nextZone;
+    }
+  }
+}
+
 export function serializeOfficeState(state: PersistentDbState): OfficeStateResponse {
   const activeAgents = state.agents.filter((a) => !a.fired && !a.poweredOff).length;
   const firedAgents = state.agents.filter((a) => a.fired).length;
@@ -449,6 +475,7 @@ export function serializeOfficeState(state: PersistentDbState): OfficeStateRespo
     ),
   };
 
+  refreshAgentMotivation(state);
   const enrichedAgents = state.agents.map((ag) => ({
     ...ag,
     evaluation: computeAgentEvaluation(
@@ -896,6 +923,7 @@ export async function runFullMarketScan(
     });
 
     state.lastError = errors.length > 0 && status === 'ERRORE' ? errors[0] : null;
+    refreshAgentMotivation(state);
     saveDb(state);
     return {
       ok: true,

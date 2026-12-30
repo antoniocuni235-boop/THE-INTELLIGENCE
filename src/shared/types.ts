@@ -105,6 +105,46 @@ export interface AgentEvaluation {
   strategiesImproved: number;
 }
 
+export type LoungeActivity =
+  | 'divano'
+  | 'biliardo'
+  | 'acquario'
+  | 'caffe'
+  | 'cinema'
+  | 'conversazione';
+
+export type AgentChosenActivity =
+  | LoungeActivity
+  | 'scrivania'
+  | 'studio'
+  | 'riunione'
+  | 'mercati'
+  | 'attesa';
+
+export interface AgentMotivationState {
+  /** Tutti i valori numerici sono normalizzati nell'intervallo 0-100. */
+  energia: number;
+  concentrazione: number;
+  stress: number;
+  soddisfazione: number;
+  /** Punteggio derivato solo dai segnali reali forniti, senza bonus inventati. */
+  punteggioReale: number;
+  desiderioLounge: number;
+  attivitaScelta: AgentChosenActivity;
+  loungeActivity: LoungeActivity | null;
+  reason: string;
+  nextZone: OfficeZone;
+  drivers: string[];
+  updatedAt: string;
+  // Alias inglesi opzionali, popolati da liveRealism per comodità di integrazione.
+  energy?: number;
+  concentration?: number;
+  satisfaction?: number;
+  realScore?: number;
+  loungeDesire?: number;
+  chosenActivity?: AgentChosenActivity;
+}
+
 export interface Agent {
   id: string;
   codeNumber?: string;
@@ -132,6 +172,7 @@ export interface Agent {
   visual: AgentVisualTraits;
   directive?: AgentDirective | null;
   evaluation?: AgentEvaluation;
+  motivation?: AgentMotivationState;
   updatedAt: string;
 }
 
@@ -259,6 +300,7 @@ export interface MarketSnapshot {
   mtf: TimeframeSummary[];
   mt5Eligible: boolean;
   recentPrices?: number[];
+  candles?: Candle[];
 }
 
 export interface NewsItem {
@@ -414,6 +456,19 @@ export interface AgentDialogue {
   message: string;
   reply: string;
   memorySaved: string;
+}
+
+export interface LiveFeedEvent<T = unknown> {
+  id?: string;
+  /** Nome evento SSE; `event` è accettato come alias. */
+  type?: string;
+  event?: string;
+  timestamp?: string;
+  agentId?: string;
+  message?: string;
+  data?: T;
+  payload?: T;
+  retry?: number;
 }
 
 export interface AuditLog {

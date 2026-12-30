@@ -131,6 +131,175 @@ async function startServer() {
     res.json(serializeOfficeState(state));
   });
 
+  // GET live feed SSE: tick 1s con prezzi reali correnti, agenti (zona/task/
+  // motivazione se presente), decisioni/veti recenti e stato Profit Lounge.
+  // Un solo timer condiviso per tutti i client; cleanup completo alla chiusura.
+  const liveFeedClients = new Set<express.Response>();
+  let liveFeedTimer: NodeJS.Timeout | null = null;
+  let liveFeedTickCount = 0;
+
+  const agentMotivation = (agent: (typeof state.agents)[number]): string | null => {
+    const m = agent.motivation;
+    if (m) {
+      const parts = [
+        m.reason?.trim(),
+        `energia ${Math.round(m.energia)} · concentrazione ${Math.round(m.concentrazione)} · stress ${Math.round(m.stress)} · soddisfazione ${Math.round(m.soddisfazione)}`,
+        `punteggio reale ${Math.round(m.punteggioReale)} · desiderio lounge ${Math.round(m.desiderioLounge)} · attività scelta: ${m.attivitaScelta}`,
+      ].filter(Boolean);
+      return parts.join(' — ');
+    }
+    const extra = agent as unknown as Record<string, unknown>;
+    for (const key of ['motivazione', 'currentMotivation', 'reasoning', 'ragionamento']) {
+      const value = extra[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return null;
+  };
+
+  const buildLiveFeedPayload = () => {
+    const now = new Date();
+    const lounge = evaluateProfitLoungeAccess(
+      state.paperTrades,
+      state.config,
+      state.killSwitchActive,
+      now.getTime(),
+    );
+    const recentDecisions = state.decisions.slice(0, 6).map((d) => ({
+      id: d.id,
+      timestamp: d.timestamp,
+      symbol: d.symbol,
+      direction: d.direction,
+      action: d.action,
+      reason: d.reason,
+      proposedBy: d.proposedBy,
+      paperTradeId: d.paperTradeId ?? null,
+    }));
+    return {
+      type: 'tick' as const,
+      serverTime: now.toISOString(),
+      timestampUtc: now.toISOString().slice(11, 19),
+      prices: state.markets.map((m) => ({
+        symbol: m.symbol,
+        displayName: m.displayName,
+        assetClass: m.assetClass,
+        price: m.price,
+        change24hPct: m.change24hPct,
+        status: m.status,
+        source: m.source,
+        timestamp: m.timestamp,
+        candlesCount:
+          (m as unknown as { candles?: unknown[] }).candles?.length ?? 0,
+      })),
+      agents: state.agents.map((a) => ({
+        id: a.id,
+        codeNumber: a.codeNumber ?? null,
+        name: a.name,
+        role: a.role,
+        department: a.department,
+        status: a.fired ? 'licenziato' : a.poweredOff ? 'spento' : a.status,
+        currentZone: a.currentZone,
+        currentTask: a.currentTask,
+        motivation: agentMotivation(a),
+        motivationState: a.motivation ?? null,
+        lastDecision: a.lastDecision,
+        updatedAt: a.updatedAt,
+      })),
+      recentDecisions,
+      recentVetoes: recentDecisions.filter((d) => d.action === 'VETO_BLOCCATO'),
+      vetoesCount: state.decisions.filter((d) => d.action === 'VETO_BLOCCATO').length,
+      lounge: {
+        ...lounge,
+        agentsInLounge: state.agents
+          .filter((a) => a.currentZone === 'profit_lounge' && !a.fired && !a.poweredOff)
+          .map((a) => ({ id: a.id, name: a.name, role: a.role })),
+      },
+      recentDialogues: state.agentDialogues.slice(0, 3).map((d) => ({
+        id: d.id,
+        timestamp: d.timestamp,
+        fromAgentName: d.fromAgentName,
+        toAgentName: d.toAgentName,
+        topic: d.topic,
+        symbol: d.symbol ?? null,
+        message: d.message,
+        reply: d.reply,
+      })),
+      killSwitchActive: state.killSwitchActive,
+      paused: state.config.autoScanPaused,
+      lastScanAt: state.lastScanAt,
+      lastScanStatus: state.lastScanStatus,
+    };
+  };
+
+  const writeLiveFeedEvent = (res: express.Response, event: string, data: unknown): boolean => {
+    try {
+      return res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {
+      return false;
+    }
+  };
+
+  const broadcastLiveFeed = () => {
+    if (liveFeedClients.size === 0) return;
+    liveFeedTickCount += 1;
+    const payload = buildLiveFeedPayload();
+    for (const client of [...liveFeedClients]) {
+      if (!writeLiveFeedEvent(client, 'tick', payload)) {
+        liveFeedClients.delete(client);
+      }
+    }
+    // Heartbeat esplicito ogni 10s (il tick 1s resta il segnale primario).
+    if (liveFeedTickCount % 10 === 0) {
+      const heartbeat = { type: 'heartbeat', serverTime: new Date().toISOString(), clients: liveFeedClients.size };
+      for (const client of [...liveFeedClients]) {
+        if (!writeLiveFeedEvent(client, 'heartbeat', heartbeat)) {
+          liveFeedClients.delete(client);
+        }
+      }
+    }
+    if (liveFeedClients.size === 0 && liveFeedTimer) {
+      clearInterval(liveFeedTimer);
+      liveFeedTimer = null;
+    }
+  };
+
+  app.get('/api/live-feed', (req, res) => {
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders();
+    res.write('retry: 3000\n\n');
+
+    liveFeedClients.add(res);
+    // Primo tick + heartbeat immediati: il pannello non aspetta 1s per accendersi.
+    writeLiveFeedEvent(res, 'heartbeat', {
+      type: 'heartbeat',
+      serverTime: new Date().toISOString(),
+      clients: liveFeedClients.size,
+    });
+    writeLiveFeedEvent(res, 'tick', buildLiveFeedPayload());
+
+    if (!liveFeedTimer) {
+      liveFeedTimer = setInterval(broadcastLiveFeed, 1000);
+      liveFeedTimer.unref?.();
+    }
+
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      liveFeedClients.delete(res);
+      if (liveFeedClients.size === 0 && liveFeedTimer) {
+        clearInterval(liveFeedTimer);
+        liveFeedTimer = null;
+      }
+    };
+    req.on('close', cleanup);
+    res.on('close', cleanup);
+    res.on('error', cleanup);
+  });
+
   // POST manual scan now
   app.post('/api/scan', async (_req, res) => {
     try {
@@ -1112,6 +1281,19 @@ async function startServer() {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[Server] ${signal}: salvo memoria e chiudo.`);
+    // Chiudi i client SSE live-feed, altrimenti httpServer.close() resta appeso.
+    if (liveFeedTimer) {
+      clearInterval(liveFeedTimer);
+      liveFeedTimer = null;
+    }
+    for (const client of [...liveFeedClients]) {
+      try {
+        client.end();
+      } catch {
+        // Client già disconnesso
+      }
+    }
+    liveFeedClients.clear();
     httpServer.close(() => {
       void closePersistence().finally(() => process.exit(0));
     });
