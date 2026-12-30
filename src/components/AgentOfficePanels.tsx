@@ -123,8 +123,8 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
 
   const panelClass = (side: 'left' | 'right') =>
     // Mobile: pannello tra toggle e dock camera (bottom-16), mai sopra chat/camera.
-    `pointer-events-auto absolute top-[5.75rem] bottom-16 z-20 w-[min(88vw,340px)] flex-col overflow-hidden rounded-xl border border-[#D4AF37]/30 bg-[#050505]/95 text-zinc-100 shadow-md lg:top-12 lg:bottom-3 lg:flex lg:w-[288px] xl:w-[324px] ${
-      side === 'left' ? 'left-3' : 'right-3'
+    `pointer-events-auto absolute top-11 bottom-12 z-20 w-[min(88vw,340px)] flex-col overflow-hidden rounded-xl border border-[#D4AF37]/30 bg-[#050505]/95 text-zinc-100 shadow-md lg:top-12 lg:bottom-3 lg:flex lg:w-[288px] xl:w-[324px] ${
+      side === 'left' ? 'left-2 sm:left-3' : 'right-2 sm:right-3'
     } ${mobilePanel === side ? 'flex' : 'hidden'}`;
 
   const panelHeader = (side: 'left' | 'right', title: string, subtitle: string) => (
@@ -175,24 +175,24 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-label="Pannelli ufficio agenti">
       {/* Toggle mobile: su desktop i pannelli sono sempre visibili */}
-      <div className="absolute top-12 left-3 z-30 flex gap-2 lg:hidden">
+      <div className="absolute top-2 left-2 z-30 flex gap-2 lg:hidden">
         <button
           type="button"
           aria-expanded={mobilePanel === 'left'}
           aria-controls="agent-office-panel-left"
           onClick={() => setMobilePanel((current) => (current === 'left' ? null : 'left'))}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#050505]/95 px-3 py-2 text-xs font-bold text-[#F3D27A] shadow-md"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#050505]/95 px-2.5 py-1 text-[11px] font-bold text-[#F3D27A] shadow-md"
         >
           <PanelLeft className="h-3.5 w-3.5" /> Progetti
         </button>
       </div>
-      <div className="absolute top-12 right-3 z-30 lg:hidden">
+      <div className="absolute top-2 right-2 z-30 lg:hidden">
         <button
           type="button"
           aria-expanded={mobilePanel === 'right'}
           aria-controls="agent-office-panel-right"
           onClick={() => setMobilePanel((current) => (current === 'right' ? null : 'right'))}
-          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#050505]/95 px-3 py-2 text-xs font-bold text-[#F3D27A] shadow-md"
+          className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/50 bg-[#050505]/95 px-2.5 py-1 text-[11px] font-bold text-[#F3D27A] shadow-md"
         >
           <PanelRight className="h-3.5 w-3.5" /> Operazioni
         </button>

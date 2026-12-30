@@ -74,10 +74,14 @@ interface Office3DSceneProps {
 
 type CameraPresetKey = 'overview' | 'trading_floor' | 'workstation' | 'profit_lounge' | 'research_academy' | 'exec_mt5';
 
-const CAMERA_PRESETS: Record<
-  CameraPresetKey,
-  { label: string; pos: [number, number, number]; target: [number, number, number] }
-> = {
+interface CameraPreset {
+  label: string;
+  pos: [number, number, number];
+  target: [number, number, number];
+  fov?: number;
+}
+
+const CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
   overview: { label: 'Panoramica HQ', pos: [5.2, 21.5, 29.5], target: [-0.4, 0.1, 0.2] },
   trading_floor: { label: 'Trading Floor', pos: [0.0, 10.6, 8.8], target: [0.0, 1.4, -6.2] },
   workstation: { label: 'Postazione', pos: [-5.8, 2.35, -2.0], target: [-8.2, 1.15, -4.4] },
@@ -85,6 +89,25 @@ const CAMERA_PRESETS: Record<
   research_academy: { label: 'Research Academy', pos: [9.4, 7.8, 16.8], target: [9.5, 1.2, 6.6] },
   exec_mt5: { label: 'MT5 & Executive', pos: [-11.0, 5.2, -0.4], target: [-12.0, 1.7, -7.8] },
 };
+
+/**
+ * Portrait-phone framing is deliberately different from desktop: centred,
+ * closer and wider, with the south terrace filling the foreground. Using the
+ * desktop overview in portrait was what produced the tiny office, invasive
+ * skyline, cut signs and the large black band underneath.
+ */
+const MOBILE_CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
+  overview: { label: 'Panoramica HQ', pos: [0, 18.6, 28.4], target: [0, 0.15, 2.35], fov: 54 },
+  trading_floor: { label: 'Trading Floor', pos: [0, 11.8, 11.8], target: [0, 1.15, -5.4], fov: 50 },
+  workstation: { label: 'Postazione', pos: [-4.9, 2.7, -1.2], target: [-8.0, 1.15, -4.5], fov: 48 },
+  profit_lounge: { label: 'Profit Lounge', pos: [-8.9, 8.8, 18.2], target: [-9.3, 0.75, 6.3], fov: 50 },
+  research_academy: { label: 'Research Academy', pos: [9.1, 8.6, 18.0], target: [9.5, 1.0, 6.4], fov: 50 },
+  exec_mt5: { label: 'MT5 & Executive', pos: [-8.8, 6.4, 3.8], target: [-12.0, 1.6, -7.6], fov: 50 },
+};
+
+function cameraPresetFor(key: CameraPresetKey, portraitMobile: boolean): CameraPreset {
+  return portraitMobile ? MOBILE_CAMERA_PRESETS[key] : CAMERA_PRESETS[key];
+}
 
 /** One scripted camera move (intro or preset). Always copied per flight:
  *  mutating a CAMERA_PRESETS entry would make the second use jump-cut. */
@@ -1091,8 +1114,16 @@ export function Office3DScene({
     onClearFocusAgent?.();
     // Fresh copy per flight: reusing the preset object would carry stale
     // fromPos/t and jump-cut on the second selection of the same preset.
-    const p = CAMERA_PRESETS[key];
-    desiredPresetRef.current = { pos: [...p.pos], target: [...p.target], toFov: BASE_FOV };
+    const mount = mountRef.current;
+    const portraitMobile = Boolean(
+      mount && mount.clientWidth < 820 && mount.clientHeight > mount.clientWidth,
+    );
+    const p = cameraPresetFor(key, portraitMobile);
+    desiredPresetRef.current = {
+      pos: [...p.pos],
+      target: [...p.target],
+      toFov: p.fov ?? BASE_FOV,
+    };
   };
 
   useEffect(() => {
@@ -1113,12 +1144,18 @@ export function Office3DScene({
     const height = container.clientHeight || 720;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#070a11');
-    scene.fog = new THREE.Fog('#0a0e16', 58, 115);
+    // Deep navy, not a black void: the clean glass backdrop and south terrace
+    // below fill the portrait frame even before the office walls begin.
+    scene.background = new THREE.Color('#0a1220');
+    scene.fog = new THREE.Fog('#0a1220', 72, 135);
 
     // Adaptive quality tiers first: they drive camera intro, pixel ratio,
     // shadows, light count, label cap and whether bloom may ever run.
     const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+    const portraitMobile = width < 820 && height > width;
+    let portraitLayout = portraitMobile;
+    const overviewPreset = cameraPresetFor('overview', portraitMobile);
+    const baseFov = overviewPreset.fov ?? BASE_FOV;
     const lowPower = isMobile || isSoftwareGl
       || (navigator.hardwareConcurrency ?? 8) <= 4
       || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
@@ -1129,17 +1166,26 @@ export function Office3DScene({
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const introFlight: CameraFlight | null = !reduceMotion && !focusedRef.current
       ? {
-          pos: [...CAMERA_PRESETS.overview.pos],
-          target: [...CAMERA_PRESETS.overview.target],
-          duration: isMobile ? 2.6 : 3.4,
-          arc: 2.3,
-          curve: 1.7,
-          toFov: BASE_FOV,
+          pos: [...overviewPreset.pos],
+          target: [...overviewPreset.target],
+          duration: portraitMobile ? 2.1 : isMobile ? 2.6 : 3.4,
+          arc: portraitMobile ? 1.15 : 2.3,
+          curve: portraitMobile ? 0.45 : 1.7,
+          toFov: baseFov,
         }
       : null;
-    const camera = new THREE.PerspectiveCamera(introFlight ? 44 : BASE_FOV, width / height, 0.2, 170);
-    if (introFlight) camera.position.set(17.5, 6.8, 33.5);
-    else camera.position.set(...CAMERA_PRESETS.overview.pos);
+    const camera = new THREE.PerspectiveCamera(
+      introFlight ? Math.min(58, baseFov + 5) : baseFov,
+      width / height,
+      0.2,
+      170,
+    );
+    if (introFlight) {
+      if (portraitMobile) camera.position.set(7.5, 9.5, 31.5);
+      else camera.position.set(17.5, 6.8, 33.5);
+    } else {
+      camera.position.set(...overviewPreset.pos);
+    }
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -1149,10 +1195,10 @@ export function Office3DScene({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Fixed exposure: no auto-exposure/flicker, same look direct or bloomed
     // (OutputPass reads these same renderer settings).
-    renderer.toneMappingExposure = 1.1;
-    // Mobile hard cap 1.25 (FPS guard in tick steps down/up within the cap);
-    // software GL stays at 1. Desktop bloom is separately FPS-gated.
-    const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.25 : lowPower ? 1.35 : 1.75;
+    renderer.toneMappingExposure = portraitMobile ? 1.16 : 1.1;
+    // Portrait phones get a sharper 1.5 cap; the FPS guard below steps down
+    // in small increments before lag becomes visible. Software GL stays at 1.
+    const pixelCap = isSoftwareGl ? 1 : portraitMobile ? 1.5 : isMobile ? 1.35 : lowPower ? 1.35 : 1.75;
     let pixelRatio = Math.min(window.devicePixelRatio, pixelCap);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
@@ -1165,24 +1211,24 @@ export function Office3DScene({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
     // Screen/wall canvas textures: readable at grazing angles without paying
     // full anisotropy on mobile.
-    const screenAniso = Math.min(lowPower ? 4 : 8, maxAniso);
+    const screenAniso = Math.min(portraitMobile ? 8 : lowPower ? 4 : 8, maxAniso);
 
     // Studio PBR environment reflection for dark marble, gold LED trim, and glass
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.58;
+    scene.environmentIntensity = portraitMobile ? 0.72 : 0.58;
     scene.environmentRotation.y = 0.55;
     pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    if (introFlight) controls.target.set(0, 1.7, -3);
-    else controls.target.set(...CAMERA_PRESETS.overview.target);
+    if (introFlight) controls.target.set(0, 1.35, portraitMobile ? -0.5 : -3);
+    else controls.target.set(...overviewPreset.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.minPolarAngle = Math.PI * 0.08;
     controls.minDistance = 3.2;
-    controls.maxDistance = 54;
+    controls.maxDistance = portraitMobile ? 42 : 54;
     controls.enablePan = true;
     controls.screenSpacePanning = false;
     controls.panSpeed = 0.85;
@@ -1194,8 +1240,8 @@ export function Office3DScene({
     const onControlStart = () => {
       // Any user grab/wheel cancels the intro or preset dolly immediately.
       desiredPresetRef.current = null;
-      if (camera.fov !== BASE_FOV) {
-        camera.fov = BASE_FOV;
+      if (camera.fov !== baseFov) {
+        camera.fov = baseFov;
         camera.updateProjectionMatrix();
       }
       if (focusedRef.current) onClearFocusAgent?.();
@@ -1250,10 +1296,10 @@ export function Office3DScene({
     // no random variation. Light count is tiered for mobile performance:
     // mobile = hemi + key + 1 point + 2 spots; low-power desktop adds rim,
     // lounge point and academy spot; full desktop gets the whole rig.
-    const hemi = new THREE.HemisphereLight('#a8c4e8', '#33271a', isMobile ? 0.8 : 0.62);
+    const hemi = new THREE.HemisphereLight('#bcd6f5', '#2b2116', portraitMobile ? 0.98 : isMobile ? 0.8 : 0.62);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#ffe9c4', 2.05);
+    const keyLight = new THREE.DirectionalLight('#ffe9c4', portraitMobile ? 2.25 : 2.05);
     keyLight.position.set(12, 24, 18);
     if (renderer.shadowMap.enabled) {
       keyLight.castShadow = true;
@@ -1280,13 +1326,13 @@ export function Office3DScene({
     const tradingGlow = new THREE.PointLight('#dbeafe', 2.4, 26, 1.4);
     tradingGlow.position.set(0.0, 5.5, -5.5);
     scene.add(tradingGlow);
-    if (!isMobile) {
-      const loungeWarm = new THREE.PointLight('#ffdca2', 3.4, 22, 1.35);
+    if (!isMobile || portraitMobile) {
+      const loungeWarm = new THREE.PointLight('#ffdca2', portraitMobile ? 2.7 : 3.4, 22, 1.35);
       loungeWarm.position.set(-10.0, 4.8, 6.8);
       scene.add(loungeWarm);
     }
-    if (!lowPower) {
-      const academyBlue = new THREE.PointLight('#38bdf8', 3.8, 22, 1.35);
+    if (!lowPower || portraitMobile) {
+      const academyBlue = new THREE.PointLight('#38bdf8', portraitMobile ? 2.9 : 3.8, 22, 1.35);
       academyBlue.position.set(9.6, 3.8, 7.0);
       scene.add(academyBlue);
     }
@@ -1315,8 +1361,10 @@ export function Office3DScene({
     ceilingRig.cones.forEach((c) => { c.visible = !lowPower; });
     scene.add(ceilingRig.group);
 
-    // Night skyline backdrop outside penthouse
-    scene.add(buildNightCitySkyline());
+    // Desktop keeps the night skyline. Portrait phones use the clean glass
+    // backdrop built with the architecture below: towers were covering the
+    // top third of the screenshot and making the office look dirty/small.
+    if (!portraitMobile) scene.add(buildNightCitySkyline());
 
     // ---------- CORE PENTHOUSE ARCHITECTURE ----------
     const darkMarbleTex = makeDarkMarbleTexture(maxAniso, 6, 4);
@@ -1324,27 +1372,33 @@ export function Office3DScene({
     const floorRoughTex = makeFloorRoughnessTexture(maxAniso);
     const floorMat = new THREE.MeshPhysicalMaterial({
       map: darkMarbleTex,
+      // Slight tint keeps the stone black instead of washed-out grey.
+      color: portraitMobile ? '#d7dde8' : '#ffffff',
       bumpMap: marbleBumpTex,
-      bumpScale: 0.01,
+      bumpScale: portraitMobile ? 0.003 : 0.01,
       // Procedural roughness variation: polished slabs, rougher seams/veins.
       roughnessMap: floorRoughTex,
-      roughness: 1,
+      roughness: portraitMobile ? 0.82 : 1,
       metalness: 0.08,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.22,
+      clearcoat: portraitMobile ? 0.72 : 0.85,
+      clearcoatRoughness: portraitMobile ? 0.16 : 0.22,
       clearcoatRoughnessMap: floorRoughTex,
-      envMapIntensity: 1.05,
+      envMapIntensity: portraitMobile ? 0.92 : 1.05,
       specularIntensity: 1.1,
     });
     const wallPanelTex = makeWallPanelTexture(maxAniso, 10, 1);
     const wallDarkMat = new THREE.MeshPhysicalMaterial({
-      map: wallPanelTex, color: '#c8ccd4', roughness: 0.46, metalness: 0.22,
-      bumpMap: wallPanelTex, bumpScale: 0.012,
-      clearcoat: 0.3, clearcoatRoughness: 0.5, envMapIntensity: 0.55,
+      map: wallPanelTex, color: portraitMobile ? '#aeb9ca' : '#c8ccd4',
+      roughness: portraitMobile ? 0.38 : 0.46, metalness: 0.22,
+      bumpMap: wallPanelTex, bumpScale: portraitMobile ? 0.005 : 0.012,
+      clearcoat: 0.38, clearcoatRoughness: 0.42, envMapIntensity: 0.62,
     });
     const wallPlainMat = new THREE.MeshPhysicalMaterial({
-      color: '#11161f', roughness: 0.5, metalness: 0.26, envMapIntensity: 0.5,
-      sheen: 0.25, sheenColor: '#334155', sheenRoughness: 0.7,
+      // Deep blue-black lacquer/glass, never the flat dirty grey seen on the
+      // central spine walls in the phone screenshot.
+      color: '#0a101b', roughness: 0.34, metalness: 0.3, envMapIntensity: 0.72,
+      clearcoat: 0.62, clearcoatRoughness: 0.24,
+      sheen: 0.12, sheenColor: '#1e3a5f', sheenRoughness: 0.65,
     });
     const trimGoldMat = new THREE.MeshStandardMaterial({
       color: '#C9A23B',
@@ -1406,6 +1460,48 @@ export function Office3DScene({
       strip.position.set(x, 0.015, z);
       scene.add(strip);
     });
+
+    if (portraitMobile) {
+      // Clean portrait backdrop: tall blue-black glass with fine gold
+      // mullions behind the hero wall. This replaces the skyline towers and
+      // fills the upper frame with architecture, not empty black.
+      const backdropMat = new THREE.MeshPhysicalMaterial({
+        color: '#0d1728', roughness: 0.22, metalness: 0.34,
+        clearcoat: 0.78, clearcoatRoughness: 0.18, envMapIntensity: 0.86,
+      });
+      const backdrop = new THREE.Mesh(new THREE.BoxGeometry(46, 15.5, 0.35), backdropMat);
+      backdrop.position.set(0, 7.0, -15.2);
+      scene.add(backdrop);
+      const mullionGeo = new THREE.BoxGeometry(0.055, 15.5, 0.06);
+      for (let mx = -21; mx <= 21.01; mx += 3.5) {
+        const mullion = new THREE.Mesh(mullionGeo, trimGoldMat);
+        mullion.position.set(mx, 7.0, -14.98);
+        scene.add(mullion);
+      }
+      [2.2, 7.0, 11.8].forEach((my) => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(46, 0.055, 0.06), trimGoldMat);
+        rail.position.set(0, my, -14.98);
+        scene.add(rail);
+      });
+
+      // South marble terrace: foreground architecture all the way to the
+      // chat bar, so the lower portrait frame is floor/LED/planters rather
+      // than a black band. It is visual only and outside NPC navigation.
+      const terrace = new THREE.Mesh(new THREE.BoxGeometry(44, 0.34, 11.5), floorMat);
+      terrace.position.set(0, -0.37, 17.7);
+      terrace.receiveShadow = true;
+      scene.add(terrace);
+      [-7.5, 0, 7.5].forEach((tx) => {
+        const terraceLed = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.025, 10.8), goldLedMat);
+        terraceLed.position.set(tx, -0.18, 17.7);
+        scene.add(terraceLed);
+      });
+      [14.6, 18.2, 21.8].forEach((tz) => {
+        const terraceLine = new THREE.Mesh(new THREE.BoxGeometry(38, 0.025, 0.08), goldLedMat);
+        terraceLine.position.set(0, -0.18, tz);
+        scene.add(terraceLine);
+      });
+    }
 
     // Outer architectural penthouse walls (low cutaway height for crisp isometric view)
     const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.4), wallDarkMat);
@@ -1524,7 +1620,7 @@ export function Office3DScene({
     spineR.position.x = 1.3;
     const spineGlass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 9.8), glassMat);
     spineGlass.position.set(-1.3, 1.8, 6.8);
-    const spineCapL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.2), wallPlainMat);
+    const spineCapL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.2), trimGoldMat);
     spineCapL.position.set(-1.3, 3.64, 6.8);
     const spineLedL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 10.1), goldLedMat);
     spineLedL.position.set(-1.3, 3.69, 6.8);
@@ -1783,13 +1879,15 @@ export function Office3DScene({
     loungeSignTex.colorSpace = THREE.SRGBColorSpace;
     loungeSignTex.anisotropy = screenAniso;
     liveCanvasesRef.current.loungeSign = { canvas: loungeSignCanvas, tex: loungeSignTex };
+    const loungeSignW = portraitMobile ? 7.2 : 8.6;
+    const loungeSignX = portraitMobile ? -8.15 : -9.5;
     const loungeSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(8.6, 2.05),
+      new THREE.PlaneGeometry(loungeSignW, 2.05),
       new THREE.MeshBasicMaterial({ map: loungeSignTex }),
     );
-    loungeSign.position.set(-9.5, 2.8, 2.28);
+    loungeSign.position.set(loungeSignX, 2.8, 2.28);
     scene.add(loungeSign);
-    addScreenFrame(8.6, 2.05, -9.5, 2.8, 2.28, 0);
+    addScreenFrame(loungeSignW, 2.05, loungeSignX, 2.8, 2.28, 0);
 
     // Back bar wall behind lounge header
     const loungeBack = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.8, 0.25), wallPlainMat);
@@ -1873,13 +1971,15 @@ export function Office3DScene({
       h: 240,
       titleSize: 64,
     });
+    const acadSignW = portraitMobile ? 8.7 : 10.8;
+    const acadSignX = portraitMobile ? 8.35 : 9.6;
     const acadSign = new THREE.Mesh(
-      new THREE.PlaneGeometry(10.8, 1.45),
+      new THREE.PlaneGeometry(acadSignW, 1.45),
       new THREE.MeshBasicMaterial({ map: acadSignTex }),
     );
-    acadSign.position.set(9.6, 3.48, 2.28);
+    acadSign.position.set(acadSignX, 3.48, 2.28);
     scene.add(acadSign);
-    addScreenFrame(10.8, 1.45, 9.6, 3.48, 2.28, 0);
+    addScreenFrame(acadSignW, 1.45, acadSignX, 3.48, 2.28, 0);
 
     const matrixCanvas = document.createElement('canvas');
     matrixCanvas.width = 1024;
@@ -2015,6 +2115,23 @@ export function Office3DScene({
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(w, h);
+      const nextPortraitLayout = w < 820 && h > w;
+      if (nextPortraitLayout !== portraitLayout) {
+        portraitLayout = nextPortraitLayout;
+        // Rotation/resize across the portrait boundary gets the correct
+        // framing instead of retaining a desktop camera in a phone frame.
+        if (!focusedRef.current) {
+          const p = cameraPresetFor('overview', portraitLayout);
+          desiredPresetRef.current = {
+            pos: [...p.pos],
+            target: [...p.target],
+            toFov: p.fov ?? BASE_FOV,
+            duration: 1.6,
+            arc: portraitLayout ? 0.8 : 1.4,
+            curve: portraitLayout ? 0.3 : 0.8,
+          };
+        }
+      }
       if (w < 820 && composer) {
         // Shrunk to a mobile layout: bloom off for good, direct render.
         bloomFailed = true;
@@ -2077,11 +2194,11 @@ export function Office3DScene({
         if (now - lastQualityCheck > (isMobile ? 1500 : 2500)) {
           lastQualityCheck = now;
           const maxRatio = Math.min(window.devicePixelRatio, pixelCap);
-          const minRatio = isMobile ? 0.75 : 0.85;
+          const minRatio = portraitMobile ? 1.0 : isMobile ? 0.85 : 0.85;
           let nextRatio = pixelRatio;
-          if (fpsEma < 45 && pixelRatio > minRatio) {
-            nextRatio = Math.max(minRatio, pixelRatio - (isMobile ? 0.15 : 0.25));
-          } else if (fpsEma > 57 && pixelRatio < maxRatio) {
+          if (fpsEma < 42 && pixelRatio > minRatio) {
+            nextRatio = Math.max(minRatio, pixelRatio - (isMobile ? 0.1 : 0.25));
+          } else if (fpsEma > 55 && pixelRatio < maxRatio) {
             nextRatio = Math.min(maxRatio, pixelRatio + 0.1);
           }
           if (nextRatio !== pixelRatio) {
@@ -2133,8 +2250,8 @@ export function Office3DScene({
       const focusId = focusedRef.current;
       if (focusId) {
         desiredPresetRef.current = null; // focus wins; no stale flight later
-        if (camera.fov !== BASE_FOV) {
-          camera.fov = BASE_FOV;
+        if (camera.fov !== baseFov) {
+          camera.fov = baseFov;
           camera.updateProjectionMatrix();
         }
         const rig = rigs.find((r) => r.agentId === focusId);
@@ -2171,8 +2288,8 @@ export function Office3DScene({
         camera.position.y += bell * (p.arc ?? 0);
         if (p.sideVec) camera.position.addScaledVector(p.sideVec, bell);
         controls.target.lerpVectors(p.fromTarget, _v2, e);
-        const toFov = p.toFov ?? BASE_FOV;
-        const nextFov = THREE.MathUtils.lerp(p.fromFov ?? BASE_FOV, toFov, e);
+        const toFov = p.toFov ?? baseFov;
+        const nextFov = THREE.MathUtils.lerp(p.fromFov ?? baseFov, toFov, e);
         if (Math.abs(nextFov - camera.fov) > 0.01) {
           camera.fov = nextFov;
           camera.updateProjectionMatrix();
@@ -2466,8 +2583,8 @@ export function Office3DScene({
         const w = renderer.domElement.clientWidth;
         const h = renderer.domElement.clientHeight;
         const mobileLayout = isMobile || isSoftwareGl || w < 820;
-        const labelCap = mobileLayout ? 4 : 12;
-        const maxLabelDist = mobileLayout ? 36 : 46;
+        const labelCap = mobileLayout ? 3 : 12;
+        const maxLabelDist = mobileLayout ? 42 : 46;
         const agentById = new Map(curAgents.map((a) => [a.id, a]));
         interface Candidate {
           rig: NpcRig; ag: Agent; kind: OverlayLabel['kind'];
@@ -2509,7 +2626,7 @@ export function Office3DScene({
             : undefined;
           const tipW = expanded || kind === 'speech'
             ? Math.min(mobileLayout ? 212 : 228, Math.max(140, w - 16))
-            : mobileLayout ? 140 : 166;
+            : mobileLayout ? 122 : 166;
           const pnl = measuredPaperPnl(ag);
           const details = expanded
             ? [
@@ -2529,8 +2646,8 @@ export function Office3DScene({
           // Reserve top NPC badge + bottom camera dock.
           const clamped = clampTooltip(
             cand.rawX - tipW / 2,
-            Math.max(52, cand.rawY - tipH - 8),
-            tipW, tipH, w, Math.max(tipH + 72, h - 64), 8,
+            Math.max(mobileLayout ? 44 : 52, cand.rawY - tipH - 8),
+            tipW, tipH, w, Math.max(tipH + 56, h - (mobileLayout ? 48 : 64)), 8,
           );
           const rect = { x: clamped.x, y: clamped.y, w: tipW, h: tipH };
           const overlaps = rects.some((r) =>
@@ -2612,7 +2729,7 @@ export function Office3DScene({
         aria-label="Centramind Intelligence City 3D — 30 AI Trading Agents in ufficio finanziario di lusso"
       />
 
-      <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-3 py-1 text-[11px] font-bold tracking-wide text-[#bae6fd]">
+      <div className="pointer-events-none absolute top-2 left-2 z-10 hidden rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#bae6fd] sm:block">
         30 AI TRADING AGENTS
       </div>
 
@@ -2672,18 +2789,18 @@ export function Office3DScene({
       </div>
 
       {/* Collapsible bottom camera & audio dock (zero side clutter) */}
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5">
+      <div className="absolute right-2 bottom-2 z-10 flex flex-col items-end gap-1.5 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:items-center">
         <button
           type="button"
           onClick={() => setDockOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0b1322] border border-[#334155] text-[11px] font-semibold text-[#e2e8f0] hover:border-[#d4af37] transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0b1322]/95 border border-[#334155] text-[10px] font-semibold text-[#e2e8f0] hover:border-[#d4af37] transition-colors"
         >
           {dockOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
           {dockOpen ? 'Nascondi viste' : 'Zone 3D'}
         </button>
 
         {dockOpen && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0b1322] border border-[#2a3b55] shadow-2xl max-w-[92vw]">
+          <div className="flex w-[min(92vw,360px)] flex-wrap items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0b1322] border border-[#2a3b55] shadow-2xl sm:w-auto sm:max-w-[92vw]">
             {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
               <button
                 key={key}

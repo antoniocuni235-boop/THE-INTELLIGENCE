@@ -253,13 +253,13 @@ export function BottomChatBar({
       {/* Sleek single-row bottom command bar */}
       <form
         onSubmit={handleSubmit}
-        className="max-w-[1440px] mx-auto px-3 sm:px-4 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2"
+        className="max-w-[1440px] mx-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-1.5 px-2 py-1.5 sm:flex sm:flex-nowrap sm:items-center sm:gap-2 sm:px-4 sm:py-2"
       >
         <button
           type="button"
           onClick={onToggleExpanded}
           aria-label={expanded ? 'Nascondi cronologia chat' : 'Mostra cronologia chat'}
-          className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md bg-[#14233C] border border-[#26406B] text-xs font-semibold text-[#E2E8F0] hover:bg-[#1C3154] whitespace-nowrap shrink-0"
+          className="inline-flex h-8 items-center gap-1.5 px-2 rounded-md bg-[#14233C] border border-[#26406B] text-xs font-semibold text-[#E2E8F0] hover:bg-[#1C3154] whitespace-nowrap shrink-0 sm:h-auto sm:px-2.5 sm:py-2"
         >
           <MessageSquare className="w-3.5 h-3.5 text-[#D4AF37]" />
           <span>{messages.length}</span>
@@ -271,7 +271,7 @@ export function BottomChatBar({
           id="bottom-chat-target"
           value={target}
           onChange={(e) => setTarget(e.target.value)}
-          className="px-2.5 py-2 text-xs sm:text-sm bg-[#14233C] border border-[#26406B] rounded-md text-[#F8FAFC] max-w-[160px] sm:max-w-[230px] shrink-0"
+          className="col-span-2 h-8 min-w-0 px-2 text-xs bg-[#14233C] border border-[#26406B] rounded-md text-[#F8FAFC] sm:h-auto sm:max-w-[230px] sm:shrink-0 sm:px-2.5 sm:py-2 sm:text-sm"
         >
           <option value="ALL">Tutti i {agents.length} Agenti</option>
           {agents.map((a) => (
@@ -287,14 +287,14 @@ export function BottomChatBar({
           type="text"
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="Scrivi comando (es. Analizzate BTC, Confrontate le strategie, Top 5 opportunità)..."
-          className="flex-1 min-w-[160px] px-3 py-2 text-sm bg-[#101C32] border border-[#26406B] rounded-md text-white placeholder-[#64748B] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+          placeholder="Scrivi comando agli agenti…"
+          className="col-span-2 h-9 min-w-0 flex-1 px-2.5 text-sm bg-[#101C32] border border-[#26406B] rounded-md text-white placeholder-[#7C8DA6] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] sm:h-auto sm:min-w-[160px] sm:px-3 sm:py-2"
         />
 
         <button
           type="submit"
           disabled={busy || !text.trim()}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold rounded-md bg-[#D4AF37] text-[#0B1424] hover:bg-[#E3C152] disabled:opacity-50 whitespace-nowrap shrink-0"
+          className="inline-flex h-9 items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-md bg-[#D4AF37] text-[#0B1424] hover:bg-[#E3C152] disabled:opacity-50 whitespace-nowrap shrink-0 sm:h-auto sm:px-4 sm:py-2 sm:text-sm"
         >
           <Send className="w-3.5 h-3.5" />
           {busy ? 'Invio...' : 'Invia'}

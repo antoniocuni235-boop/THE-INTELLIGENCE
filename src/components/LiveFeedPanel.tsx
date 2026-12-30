@@ -161,7 +161,7 @@ export function LiveFeedPanel() {
         onClick={() => setOpen(true)}
         aria-expanded={false}
         aria-label="Apri pannello live feed"
-        className="fixed left-3 bottom-[104px] md:bottom-[84px] z-40 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border border-[#26406B] bg-[#0B1424]/90 text-[#F8FAFC] shadow-lg hover:bg-[#14233C] whitespace-nowrap"
+        className="fixed left-2 bottom-[92px] sm:left-3 md:bottom-[84px] z-40 inline-flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold rounded-md border border-[#26406B] bg-[#0B1424]/90 text-[#F8FAFC] shadow-lg hover:bg-[#14233C] whitespace-nowrap"
       >
         <span className="relative flex h-2 w-2">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#4ADE80] opacity-60" />
@@ -179,7 +179,7 @@ export function LiveFeedPanel() {
   return (
     <section
       aria-label="Pannello live feed"
-      className="fixed left-3 bottom-[104px] md:bottom-[84px] z-40 w-[min(92vw,384px)] max-h-[calc(100dvh-190px)] flex flex-col rounded-lg border border-[#26406B] bg-[#0B1424]/95 text-[#F8FAFC] shadow-2xl overflow-hidden"
+      className="fixed left-2 bottom-[92px] sm:left-3 md:bottom-[84px] z-40 w-[min(92vw,384px)] max-h-[calc(100dvh-190px)] flex flex-col rounded-lg border border-[#26406B] bg-[#0B1424]/95 text-[#F8FAFC] shadow-2xl overflow-hidden"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#1E3356] shrink-0">
         <div className="flex items-center gap-2 min-w-0">

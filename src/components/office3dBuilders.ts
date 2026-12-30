@@ -37,10 +37,10 @@ export function makeDarkMarbleTexture(maxAniso: number, repeatX = 4, repeatY = 3
   const ctx = c.getContext('2d')!;
   // Deep black stone base (reference: near-black polished slabs, warm reflections)
   const grad = ctx.createLinearGradient(0, 0, 1024, 1024);
-  grad.addColorStop(0, '#14171d');
-  grad.addColorStop(0.42, '#1d2129');
-  grad.addColorStop(0.72, '#171b22');
-  grad.addColorStop(1, '#101318');
+  grad.addColorStop(0, '#0d1118');
+  grad.addColorStop(0.42, '#141a23');
+  grad.addColorStop(0.72, '#10151e');
+  grad.addColorStop(1, '#090d13');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 1024, 1024);
 
@@ -53,13 +53,13 @@ export function makeDarkMarbleTexture(maxAniso: number, repeatX = 4, repeatY = 3
     }
   }
   // Soft mineral clouds
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 24; i++) {
     const x = (i * 271) % 1024;
     const y = (i * 389) % 1024;
     const r = 90 + ((i * 53) % 190);
     const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
     const warm = i % 4 === 0;
-    rg.addColorStop(0, warm ? 'rgba(196,164,110,0.055)' : 'rgba(148,175,210,0.05)');
+    rg.addColorStop(0, warm ? 'rgba(196,164,110,0.032)' : 'rgba(148,175,210,0.028)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg;
     ctx.beginPath();
@@ -82,15 +82,15 @@ export function makeDarkMarbleTexture(maxAniso: number, repeatX = 4, repeatY = 3
     }
     ctx.stroke();
   };
-  for (let v = 0; v < 26; v++) {
-    vein(v + 1, v % 3 === 0 ? 0.17 : 0.08, v % 4 === 0 ? 2.1 : 1.1, v % 5 === 0);
-    if (v % 2 === 0) vein(v + 40, 0.05, 0.6, false);
+  for (let v = 0; v < 17; v++) {
+    vein(v + 1, v % 3 === 0 ? 0.13 : 0.055, v % 4 === 0 ? 1.7 : 0.9, v % 5 === 0);
+    if (v % 3 === 0) vein(v + 40, 0.035, 0.55, false);
   }
   // Sparse mineral flecks
-  for (let i = 0; i < 900; i++) {
+  for (let i = 0; i < 360; i++) {
     const x = (i * 613) % 1024;
     const y = (i * 797) % 1024;
-    ctx.fillStyle = i % 9 === 0 ? 'rgba(224,196,140,0.20)' : 'rgba(220,232,248,0.10)';
+    ctx.fillStyle = i % 9 === 0 ? 'rgba(224,196,140,0.13)' : 'rgba(220,232,248,0.06)';
     ctx.fillRect(x, y, 1.6, 1.6);
   }
 
@@ -186,17 +186,17 @@ export function makeWallPanelTexture(maxAniso: number, repeatX = 8, repeatY = 1)
   c.height = 512;
   const ctx = c.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#161b24');
-  grad.addColorStop(0.55, '#10141c');
-  grad.addColorStop(1, '#0b0f16');
+  grad.addColorStop(0, '#111927');
+  grad.addColorStop(0.55, '#0c1320');
+  grad.addColorStop(1, '#080e18');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
   for (let x = 0; x < 512; x += 32) {
     const rib = ctx.createLinearGradient(x, 0, x + 32, 0);
-    rib.addColorStop(0, 'rgba(0,0,0,0.55)');
-    rib.addColorStop(0.38, 'rgba(255,240,214,0.055)');
-    rib.addColorStop(0.62, 'rgba(255,255,255,0.018)');
-    rib.addColorStop(1, 'rgba(0,0,0,0.6)');
+    rib.addColorStop(0, 'rgba(0,0,0,0.42)');
+    rib.addColorStop(0.38, 'rgba(255,240,214,0.075)');
+    rib.addColorStop(0.62, 'rgba(186,220,255,0.035)');
+    rib.addColorStop(1, 'rgba(0,0,0,0.46)');
     ctx.fillStyle = rib;
     ctx.fillRect(x, 0, 32, 512);
   }
