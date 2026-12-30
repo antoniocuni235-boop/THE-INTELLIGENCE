@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { BookOpen, Camera, Power, Send, UserCheck, UserX, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Activity, BookOpen, Camera, Power, Send, UserCheck, UserX, X } from 'lucide-react';
 import type {
   Agent,
   AgentDialogue,
   AuditLog,
+  DecisionRecord,
   LibraryBook,
   MemoryCategory,
   StructuredMemoryEntry,
@@ -17,6 +18,7 @@ interface NpcDossierModalProps {
   studies: StudyRecord[];
   library: LibraryBook[];
   agentDialogues: AgentDialogue[];
+  decisions?: DecisionRecord[];
   structuredMemories: StructuredMemoryEntry[];
   onClose: () => void;
   onFocusCamera?: (agentId: string) => void;
@@ -42,6 +44,7 @@ export function NpcDossierModal({
   studies,
   library,
   agentDialogues,
+  decisions = [],
   structuredMemories,
   onClose,
   onFocusCamera,
@@ -52,6 +55,14 @@ export function NpcDossierModal({
 }: NpcDossierModalProps) {
   const [cmdText, setCmdText] = useState('');
   const [memFilter, setMemFilter] = useState<'Tutte' | MemoryCategory>('Tutte');
+
+  // Orologio live del pannello: timestamp UTC HH:MM:SS aggiornato ogni 1s.
+  const [nowUtc, setNowUtc] = useState(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowUtc(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const nowUtcHms = nowUtc.toISOString().slice(11, 19);
 
   const agentLogs = logs.filter((l) => l.agentId === agent.id).slice(0, 20);
   const agentStudies = studies.filter((s) => s.agentId === agent.id);
@@ -64,6 +75,52 @@ export function NpcDossierModal({
     .filter((m) => memFilter === 'Tutte' || m.category === memFilter)
     .slice(0, 24);
 
+  // --- Pannello live: schermo/ruolo, task, ragionamento, dialogo, decisione, memoria ---
+  const zoneLabels: Record<string, string> = {
+    scrivanie: 'Scrivanie',
+    biblioteca: 'Biblioteca',
+    riunioni: 'Riunioni',
+    mercati: 'Mercati',
+    profit_lounge: 'Profit Lounge',
+  };
+
+  const workstation = describeAgentWorkstationTool(agent);
+  const latestDialogue = relatedDialogues[0] ?? null;
+  const latestDecisionRecord =
+    decisions.find(
+      (d) => d.proposedBy === agent.id || d.votes.some((v) => v.agentId === agent.id),
+    ) ?? null;
+  const latestMemory =
+    structuredMemories.find((m) => m.agentId === agent.id) ??
+    structuredMemories.find((m) => m.category === 'SHARED') ??
+    null;
+  const agentExtra = agent as unknown as Record<string, unknown>;
+  const motivationState = agent.motivation ?? null;
+  const motivation = motivationState
+    ? [
+        motivationState.reason?.trim(),
+        `energia ${Math.round(motivationState.energia)} · concentrazione ${Math.round(motivationState.concentrazione)} · stress ${Math.round(motivationState.stress)} · soddisfazione ${Math.round(motivationState.soddisfazione)}`,
+        `punteggio reale ${Math.round(motivationState.punteggioReale)} · desiderio lounge ${Math.round(motivationState.desiderioLounge)} · attività scelta: ${motivationState.attivitaScelta} · prossima zona: ${zoneLabels[motivationState.nextZone] ?? motivationState.nextZone}`,
+        motivationState.drivers.length > 0 ? `driver: ${motivationState.drivers.join(' · ')}` : '',
+      ]
+        .filter(Boolean)
+        .join(' — ')
+    : (['motivazione', 'currentMotivation']
+        .map((key) => agentExtra[key])
+        .find((v): v is string => typeof v === 'string' && v.trim().length > 0) ?? null);
+  const reasoning =
+    (['reasoning', 'ragionamento', 'currentReasoning']
+      .map((key) => agentExtra[key])
+      .find((v): v is string => typeof v === 'string' && v.trim().length > 0) ??
+      agent.lastDecision ??
+      latestDecisionRecord?.reason ??
+      (latestDialogue
+        ? latestDialogue.fromAgentId === agent.id
+          ? latestDialogue.message
+          : latestDialogue.reply
+        : null) ??
+      agent.lastStudy ??
+      null);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = cmdText.trim();
@@ -163,6 +220,95 @@ export function NpcDossierModal({
             )}
           </div>
 
+          {/* Pannello live agente: orologio UTC 1s, schermo/ruolo, task e ragionamento */}
+          <section
+            aria-label={`Pannello live di ${agent.name}`}
+            className="p-3 bg-[#0B1424] border border-[#26406B] rounded-md text-xs text-[#E2E8F0] space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold tracking-wide text-white">
+                <Activity className="w-4 h-4 text-[#4ADE80]" />
+                LIVE · {agent.name}
+              </div>
+              <div className="font-mono text-[11px] text-[#CBD5E1]">
+                <span className="text-white font-semibold">{nowUtcHms} UTC</span>
+                {' · '}dati agente {agent.updatedAt.slice(11, 19)} UTC
+              </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1.5">
+              <div>
+                <span className="text-[#94A3B8]">Schermo / postazione: </span>
+                <span className="font-mono font-semibold text-[#7DD3FC]">{workstation.software}</span>
+                <div className="text-[#CBD5E1]">{workstation.taskLabel}</div>
+              </div>
+              <div>
+                <span className="text-[#94A3B8]">Ruolo / zona: </span>
+                <span className="text-white font-semibold">
+                  {agent.role} · {agent.department}
+                </span>
+                <div className="text-[#CBD5E1]">
+                  {zoneLabels[agent.currentZone] ?? agent.currentZone} · stato {agent.status}
+                  {agent.directive ? ` · direttiva: ${agent.directive.instruction}` : ''}
+                </div>
+              </div>
+            </div>
+            <div>
+              <span className="text-[#94A3B8]">Task attuale: </span>
+              <span className="text-white">{agent.currentTask}</span>
+            </div>
+            <div>
+              <span className="text-[#94A3B8]">Ragionamento / ultima decisione: </span>
+              <span className="text-[#E2E8F0]">
+                {reasoning ?? 'Nessun ragionamento o decisione registrata finora.'}
+              </span>
+              {latestDecisionRecord && (
+                <div className="font-mono text-[11px] text-[#7DD3FC] mt-0.5">
+                  {latestDecisionRecord.action} · {latestDecisionRecord.symbol}{' '}
+                  {latestDecisionRecord.direction} · {latestDecisionRecord.timestamp.slice(11, 19)} UTC
+                  {latestDecisionRecord.paperTradeId ? ` · ${latestDecisionRecord.paperTradeId}` : ''}
+                </div>
+              )}
+            </div>
+            <div>
+              <span className="text-[#94A3B8]">Motivazione: </span>
+              <span className="text-[#FDE68A]">
+                {motivation ??
+                  (agent.personality
+                    ? `Non registrata a parte — focus primario: ${agent.personality.focusBias}`
+                    : 'Non registrata finora.')}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#94A3B8]">Ultimo dialogo: </span>
+              {latestDialogue ? (
+                <span className="text-[#E2E8F0]">
+                  {latestDialogue.fromAgentName} → {latestDialogue.toAgentName}
+                  {latestDialogue.symbol ? ` (${latestDialogue.symbol})` : ''} ·{' '}
+                  {latestDialogue.timestamp.slice(11, 19)} UTC — “{latestDialogue.message}” / “
+                  {latestDialogue.reply}”
+                </span>
+              ) : (
+                <span className="text-[#CBD5E1]">Nessun dialogo registrato finora.</span>
+              )}
+            </div>
+            <div>
+              <span className="text-[#94A3B8]">Ultima memoria: </span>
+              {latestMemory ? (
+                <span className="text-[#E2E8F0]">
+                  [{latestMemory.category} · {latestMemory.timestamp.slice(11, 19)} UTC]{' '}
+                  {latestMemory.text}
+                </span>
+              ) : agent.memoryNotes.length > 0 ? (
+                <span className="text-[#E2E8F0]">{agent.memoryNotes[agent.memoryNotes.length - 1]}</span>
+              ) : (
+                <span className="text-[#CBD5E1]">Nessuna memoria salvata finora.</span>
+              )}
+            </div>
+            <div className="text-[#94A3B8]">
+              Ordine diretto: usa il campo in fondo alla scheda, arriva solo a {agent.name}.
+            </div>
+          </section>
+
           {/* Personality Card */}
           {agent.personality && (
             <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md text-xs space-y-1">
@@ -209,18 +355,7 @@ export function NpcDossierModal({
             </div>
           </div>
 
-          {/* Task, Active Software Workstation, Last Study, Last Decision */}
-          {(() => {
-            const ws = describeAgentWorkstationTool(agent);
-            return (
-              <div className="p-3 bg-[#EFF6FF] border border-[#BFDBFE] rounded-md text-xs space-y-0.5">
-                <div className="font-mono font-semibold text-[#1E3A8A]">
-                  POSTAZIONE SOFTWARE REALE: {ws.software}
-                </div>
-                <div className="text-[#1E40AF]">{ws.taskLabel}</div>
-              </div>
-            );
-          })()}
+          {/* Task, Last Study, Last Decision */}
           <div className="space-y-2 text-sm">
             <div><span className="font-semibold text-[#0F172A]">Compito attuale: </span><span className="text-[#475569]">{agent.currentTask}</span></div>
             <div><span className="font-semibold text-[#0F172A]">Ultimo studio: </span><span className="text-[#475569]">{agent.lastStudy ?? 'Nessuno studio salvato finora.'}</span></div>
