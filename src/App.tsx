@@ -5,7 +5,7 @@ import {
   Play,
 } from 'lucide-react';
 import { BottomChatBar } from './components/BottomChatBar';
-import { Office3DScene } from './components/Office3DScene';
+const Office3DScene = React.lazy(() => import('./components/Office3DScene').then((m) => ({ default: m.Office3DScene })));
 import { NpcDossierModal } from './components/NpcDossierModal';
 import { MarketsView } from './components/MarketsView';
 import { LibraryView } from './components/LibraryView';
@@ -15,6 +15,7 @@ import { OwnerChatDrawer } from './components/OwnerChatDrawer';
 import { TransparencyTable } from './components/TransparencyTable';
 import type { BacktestStrategyKey } from './shared/indicators';
 import type { Agent, BacktestMetrics, OfficeConfig, OfficeStateResponse } from './shared/types';
+import { apiFetch } from './api';
 
 type TabKey = 'ufficio' | 'mercati' | 'biblioteca' | 'operazioni' | 'mt5';
 
@@ -47,7 +48,7 @@ export default function App() {
 
   const fetchState = useCallback(async () => {
     try {
-      const res = await fetch('/api/state');
+      const res = await apiFetch('/api/state');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as OfficeStateResponse;
       setState(data);
@@ -69,7 +70,7 @@ export default function App() {
   const handleScanNow = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/scan', { method: 'POST' });
+      const res = await apiFetch('/api/scan', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
       showNotice(res.ok ? 'ok' : 'err', data.message || 'Scan completato.');
@@ -83,7 +84,7 @@ export default function App() {
   const handleStartStudy = async (agentId?: string, bookId?: string) => {
     setBusy(true);
     try {
-      const res = await fetch('/api/study', {
+      const res = await apiFetch('/api/study', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ agentId, bookId }),
@@ -109,7 +110,7 @@ export default function App() {
   ): Promise<BacktestMetrics | null> => {
     setBusy(true);
     try {
-      const res = await fetch('/api/backtest', {
+      const res = await apiFetch('/api/backtest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ symbol, timeframe, strategyKey }),
@@ -135,7 +136,7 @@ export default function App() {
     setBusy(true);
     try {
       const nextPaused = !state.config.autoScanPaused;
-      const res = await fetch('/api/config', {
+      const res = await apiFetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ autoScanPaused: nextPaused }),
@@ -151,7 +152,7 @@ export default function App() {
   const handleSaveConfig = async (patch: Partial<OfficeConfig>) => {
     setBusy(true);
     try {
-      const res = await fetch('/api/config', {
+      const res = await apiFetch('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch),
@@ -170,7 +171,7 @@ export default function App() {
   ) => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/action`, {
+      const res = await apiFetch(`/api/agents/${encodeURIComponent(agentId)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
@@ -186,7 +187,7 @@ export default function App() {
   const handleSendChat = async (targetAgentId: string | 'ALL', message: string) => {
     setBusy(true);
     try {
-      const res = await fetch('/api/chat', {
+      const res = await apiFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetAgentId, message }),
@@ -204,7 +205,7 @@ export default function App() {
   const handleClosePaperTrade = async (ticketId: string) => {
     setBusy(true);
     try {
-      const res = await fetch(`/api/paper-trades/${encodeURIComponent(ticketId)}/close`, { method: 'POST' });
+      const res = await apiFetch(`/api/paper-trades/${encodeURIComponent(ticketId)}/close`, { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
       showNotice(res.ok ? 'ok' : 'err', res.ok ? `${ticketId} chiuso.` : data.message || 'Errore chiusura.');
@@ -216,7 +217,7 @@ export default function App() {
   const handleTestMt5 = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/mt5/test', { method: 'POST' });
+      const res = await apiFetch('/api/mt5/test', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
       showNotice(data.mt5?.connected ? 'ok' : 'err', data.mt5?.message || 'Test MT5 eseguito.');
@@ -228,7 +229,7 @@ export default function App() {
   const handleRequestRisk = async (riskPct: number) => {
     setBusy(true);
     try {
-      const res = await fetch('/api/risk/request', {
+      const res = await apiFetch('/api/risk/request', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ riskPct }),
@@ -244,7 +245,7 @@ export default function App() {
   const handleConfirmRisk = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/risk/confirm', { method: 'POST' });
+      const res = await apiFetch('/api/risk/confirm', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
       showNotice(res.ok ? 'ok' : 'err', data.message || 'Rischio confermato.');
@@ -256,7 +257,7 @@ export default function App() {
   const handleCancelRisk = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/risk/cancel', { method: 'POST' });
+      const res = await apiFetch('/api/risk/cancel', { method: 'POST' });
       const data = await res.json();
       if (data.state) setState(data.state);
       showNotice('ok', 'Richiesta modifica rischio annullata.');
@@ -270,7 +271,7 @@ export default function App() {
     setBusy(true);
     try {
       const next = !state.killSwitchActive;
-      const res = await fetch('/api/kill-switch', {
+      const res = await apiFetch('/api/kill-switch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ active: next }),
@@ -289,7 +290,7 @@ export default function App() {
   ): Promise<BacktestMetrics[]> => {
     setBusy(true);
     try {
-      const res = await fetch('/api/strategy-lab/compare', {
+      const res = await apiFetch('/api/strategy-lab/compare', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ symbol, timeframe }),
@@ -457,7 +458,7 @@ export default function App() {
                 Caricamento quartier generale 3D e 30 agenti AI/NPC...
               </div>
             ) : (
-              <Office3DScene
+              <React.Suspense fallback={<div className="p-6 text-sm">Caricamento ufficio 3D…</div>}><Office3DScene
                 fullHeight
                 agents={state.agents}
                 markets={state.markets}
@@ -476,7 +477,7 @@ export default function App() {
                 focusedAgentId={focusedAgentId}
                 onClearFocusAgent={() => setFocusedAgentId(null)}
                 onSelectAgent={(ag) => setSelectedAgentId(ag.id)}
-              />
+              /></React.Suspense>
             )}
           </main>
 
