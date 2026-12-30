@@ -5,6 +5,7 @@ import {
   Play,
 } from 'lucide-react';
 import { BottomChatBar } from './components/BottomChatBar';
+import { AgentOfficePanels } from './components/AgentOfficePanels';
 const Office3DScene = React.lazy(() => import('./components/Office3DScene').then((m) => ({ default: m.Office3DScene })));
 import { NpcDossierModal } from './components/NpcDossierModal';
 import { LiveFeedPanel } from './components/LiveFeedPanel';
@@ -316,6 +317,12 @@ export default function App() {
     }
   };
 
+  // Click agente dai pannelli ufficio: focus camera 3D + destinatario chat sotto.
+  const handlePanelAgentClick = useCallback((agentId: string) => {
+    setFocusedAgentId(agentId);
+    setBottomChatTarget(agentId);
+  }, []);
+
   const selectedAgent: Agent | null =
     state && selectedAgentId ? state.agents.find((a) => a.id === selectedAgentId) ?? null : null;
 
@@ -451,7 +458,7 @@ export default function App() {
             {notice && (
               <div
                 role="status"
-                className={`absolute top-3 right-3 z-20 max-w-md px-3.5 py-2 rounded-md border text-xs sm:text-sm font-medium shadow-lg ${
+                className={`absolute top-3 right-3 z-40 max-w-md px-3.5 py-2 rounded-md border text-xs sm:text-sm font-medium shadow-lg ${
                   notice.kind === 'ok'
                     ? 'bg-[#0D2A1F] border-[#15803D] text-[#BBF7D0]'
                     : 'bg-[#3B1219] border-[#B91C1C] text-[#FECACA]'
@@ -486,6 +493,18 @@ export default function App() {
                 onClearFocusAgent={() => setFocusedAgentId(null)}
                 onSelectAgent={(ag) => setSelectedAgentId(ag.id)}
               /></React.Suspense>
+            )}
+
+            {/* Overlay pannelli ufficio: sinistro progetti/prove/task, destro
+                comunicazioni/operazioni/PnL. Desktop visibili, mobile a toggle.
+                La chat sotto (BottomChatBar) resta invariata. */}
+            {state && (
+              <AgentOfficePanels
+                state={state}
+                focusedAgentId={focusedAgentId}
+                chatTargetId={bottomChatTarget}
+                onAgentClick={handlePanelAgentClick}
+              />
             )}
           </main>
 
