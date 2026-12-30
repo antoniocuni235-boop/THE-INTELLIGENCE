@@ -512,100 +512,336 @@ export function drawMonitorAppScreen(
   const ctx = canvas.getContext('2d')!;
   const w = canvas.width;
   const h = canvas.height;
-  ctx.fillStyle = '#07111e';
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.fillStyle = '#0f223d';
-  ctx.fillRect(0, 0, w, 26);
-  ctx.fillStyle = '#F3D27A';
-  ctx.font = '700 13px "IBM Plex Mono", monospace';
-  ctx.textAlign = 'left';
-
+  const u = w / 512; // design unit: screens are authored at 512x288, scaled for walls
+  const F = (size: number, weight = 600) => `${weight} ${Math.max(9, size * u)}px "IBM Plex Mono", ui-monospace, monospace`;
   const titles: Record<MonitorAppKind, string> = {
-    mt5: `MT5 · ${mt5Status}`,
-    tradingview: 'TRADINGVIEW · LIVE',
-    quant: 'QUANT LAB · OOS',
-    database: 'DB STORICO · TRADES',
-    ai: 'AI RESEARCH · CORE',
-    mql5: 'MQL5 · EA STUDIO',
-    news: 'NEWS MACRO · RSS',
+    mt5: `MT5 TERMINAL · ${mt5Status}`,
+    tradingview: 'TRADINGVIEW · LIVE CHART',
+    quant: 'QUANT LAB · WALK-FORWARD OOS',
+    database: 'DATABASE · PAPER TRADES',
+    ai: 'AI RESEARCH CORE · RAG',
+    mql5: 'MQL5 STUDIO · DEMO GUARD EA',
+    news: 'NEWS MACRO · RSS LIVE',
     backtest: 'BACKTEST · MONTE CARLO',
   };
-  ctx.fillText(titles[kind], 8, 17);
+  const accents: Record<MonitorAppKind, string> = {
+    mt5: '#22C55E', tradingview: '#38BDF8', quant: '#A78BFA', database: '#60A5FA',
+    ai: '#2DD4BF', mql5: '#F59E0B', news: '#FB7185', backtest: '#F3D27A',
+  };
+  const accent = accents[kind];
+
+  // App window: deep navy, title bar, traffic dots, sidebar rail, status bar
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#081426');
+  bg.addColorStop(1, '#050b16');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#0d1d33';
+  ctx.fillRect(0, 0, w, 34 * u);
+  ['#F87171', '#FBBF24', '#34D399'].forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.beginPath();
+    ctx.arc((18 + i * 20) * u, 17 * u, 5.5 * u, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.fillStyle = accent;
+  ctx.font = F(15, 800);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(titles[kind], 82 * u, 18 * u, w - 190 * u);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = F(11, 600);
+  ctx.textAlign = 'right';
+  ctx.fillText(new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), w - 12 * u, 18 * u);
+  ctx.textAlign = 'left';
+
+  // Sidebar with app modules
+  ctx.fillStyle = 'rgba(15,34,61,0.85)';
+  ctx.fillRect(0, 34 * u, 86 * u, h - 34 * u);
+  const modules = ['Mercati', 'Grafici', 'Strategie', 'Rischio', 'Memoria', 'Audit'];
+  modules.forEach((m, i) => {
+    const y = (58 + i * 34) * u;
+    if (i === (kind.length % modules.length)) {
+      ctx.fillStyle = 'rgba(56,189,248,0.20)';
+      ctx.fillRect(6 * u, y - 13 * u, 74 * u, 26 * u);
+      ctx.fillStyle = accent;
+      ctx.fillRect(6 * u, y - 13 * u, 3 * u, 26 * u);
+    }
+    ctx.fillStyle = i === (kind.length % modules.length) ? '#E0F2FE' : '#8FA6BF';
+    ctx.font = F(12, 700);
+    ctx.fillText(m, 16 * u, y);
+  });
+  ctx.fillStyle = '#34D399';
+  ctx.beginPath();
+  ctx.arc(16 * u, h - 18 * u, 4 * u, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#A7F3D0';
+  ctx.font = F(10, 700);
+  ctx.fillText('LIVE FEED', 26 * u, h - 17 * u);
+
+  const X = 98 * u;
+  const W = w - X - 12 * u;
+  const Y = 46 * u;
+  const H = h - Y - 14 * u;
+  const panel = (x: number, y: number, pw: number, ph: number) => {
+    ctx.fillStyle = 'rgba(10,24,43,0.92)';
+    ctx.fillRect(x, y, pw, ph);
+    ctx.strokeStyle = 'rgba(56,189,248,0.22)';
+    ctx.lineWidth = Math.max(1, u);
+    ctx.strokeRect(x, y, pw, ph);
+  };
+  const grid = (x: number, y: number, pw: number, ph: number) => {
+    ctx.strokeStyle = 'rgba(56,189,248,0.10)';
+    ctx.lineWidth = 1;
+    for (let gx = x; gx <= x + pw; gx += pw / 8) { ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, y + ph); ctx.stroke(); }
+    for (let gy = y; gy <= y + ph; gy += ph / 5) { ctx.beginPath(); ctx.moveTo(x, gy); ctx.lineTo(x + pw, gy); ctx.stroke(); }
+  };
 
   if (kind === 'mt5' || kind === 'tradingview') {
-    const snap = markets.find((m) => m.symbol === (kind === 'mt5' ? 'XAUUSD' : 'BTCUSD')) ?? markets[0];
-    const pts = snap?.recentPrices?.slice(-18) ?? [];
+    const snap = markets.find((m) => m.symbol === (kind === 'mt5' ? 'XAUUSD' : 'BTCUSD')) ?? markets.find((m) => m.price !== null) ?? markets[0];
+    const pts = snap?.recentPrices?.slice(-36) ?? [];
+    // Watchlist column
+    panel(X, Y, 118 * u, H);
+    ctx.font = F(11, 800);
+    ctx.fillStyle = '#7DD3FC';
+    ctx.fillText('WATCHLIST', X + 10 * u, Y + 16 * u);
+    markets.slice(0, 7).forEach((m, i) => {
+      const y = Y + (42 + i * 27) * u;
+      ctx.font = F(11, 700);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillText(m.symbol, X + 10 * u, y);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = (m.change24hPct ?? 0) >= 0 ? '#4ADE80' : '#F87171';
+      ctx.fillText(m.price === null ? '—' : `${(m.change24hPct ?? 0) >= 0 ? '+' : ''}${(m.change24hPct ?? 0).toFixed(2)}%`, X + 108 * u, y);
+      ctx.textAlign = 'left';
+    });
+    // Main chart with candles + MA + volume
+    const cx = X + 128 * u;
+    const cw = W - 128 * u;
+    panel(cx, Y, cw, H * 0.78);
+    grid(cx, Y, cw, H * 0.78);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = F(16, 800);
+    ctx.fillText(`${snap?.symbol ?? 'N/D'}  ${snap?.price ?? '---'}`, cx + 12 * u, Y + 20 * u);
+    ctx.fillStyle = (snap?.change24hPct ?? 0) >= 0 ? '#4ADE80' : '#F87171';
+    ctx.font = F(12, 700);
+    ctx.fillText(`${(snap?.change24hPct ?? 0) >= 0 ? '▲' : '▼'} ${Math.abs(snap?.change24hPct ?? 0).toFixed(2)}% 24h`, cx + 12 * u, Y + 42 * u);
     if (pts.length >= 2) {
       const min = Math.min(...pts);
       const max = Math.max(...pts);
       const sp = Math.max(0.0001, max - min);
-      ctx.strokeStyle = kind === 'mt5' ? '#22C55E' : '#38BDF8';
-      ctx.lineWidth = 2.5;
+      const top = Y + 54 * u;
+      const chH = H * 0.78 - 66 * u;
+      const step = (cw - 24 * u) / pts.length;
+      const mapY = (v: number) => top + chH - ((v - min) / sp) * chH;
+      for (let i = 1; i < pts.length; i++) {
+        const o = pts[i - 1];
+        const cl = pts[i];
+        const up = cl >= o;
+        const x = cx + 12 * u + i * step;
+        ctx.strokeStyle = up ? '#22C55E' : '#EF4444';
+        ctx.lineWidth = Math.max(1, 1.4 * u);
+        ctx.beginPath();
+        ctx.moveTo(x, mapY(Math.max(o, cl) + sp * 0.06));
+        ctx.lineTo(x, mapY(Math.min(o, cl) - sp * 0.06));
+        ctx.stroke();
+        ctx.fillStyle = up ? '#22C55E' : '#EF4444';
+        ctx.fillRect(x - step * 0.3, Math.min(mapY(o), mapY(cl)), Math.max(2, step * 0.6), Math.max(2, Math.abs(mapY(cl) - mapY(o))));
+        ctx.fillStyle = up ? 'rgba(34,197,94,0.35)' : 'rgba(239,68,68,0.35)';
+        const vol = 6 + ((i * 37) % 17);
+        ctx.fillRect(x - step * 0.3, Y + H * 0.78 - vol * u, Math.max(2, step * 0.6), vol * u);
+      }
+      // Moving average
+      ctx.strokeStyle = '#F3D27A';
+      ctx.lineWidth = Math.max(1, 2 * u);
       ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const x = 10 + (idx / (pts.length - 1)) * (w - 20);
-        const y = h - 18 - ((p - min) / sp) * (h - 62);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      pts.forEach((p, i) => {
+        const from = Math.max(0, i - 5);
+        const ma = pts.slice(from, i + 1).reduce((a, b) => a + b, 0) / (i + 1 - from);
+        const x = cx + 12 * u + i * step;
+        if (i === 0) ctx.moveTo(x, mapY(ma)); else ctx.lineTo(x, mapY(ma));
       });
       ctx.stroke();
+    } else {
+      ctx.fillStyle = '#64748B';
+      ctx.font = F(13, 600);
+      ctx.fillText('In attesa dati live…', cx + 14 * u, Y + H * 0.42);
     }
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = '600 12px "IBM Plex Mono", monospace';
-    ctx.fillText(`${snap?.symbol ?? 'N/D'} ${snap?.price ?? '---'}`, 10, 44);
+    // Order / risk strip (honest: paper/demo only)
+    const oy = Y + H * 0.82;
+    panel(cx, oy, cw, H * 0.18);
+    ctx.font = F(11, 800);
+    ctx.fillStyle = '#FCA5A5';
+    ctx.fillText('SELL', cx + 12 * u, oy + H * 0.09);
+    ctx.fillStyle = '#86EFAC';
+    ctx.fillText('BUY', cx + 70 * u, oy + H * 0.09);
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = F(11, 600);
+    ctx.fillText(kind === 'mt5' ? 'SL/TP obbligatori · rischio ≤2% · DEMO' : 'Paper · guard veto attivo', cx + 118 * u, oy + H * 0.09);
   } else if (kind === 'mql5') {
-    ctx.fillStyle = '#38BDF8';
-    ctx.font = '500 11px "IBM Plex Mono", monospace';
-    const lines = [
-      'int OnInit() {',
-      '  if(ACCOUNT_TRADE_MODE',
-      '    != MODE_DEMO) return;',
-      '  ValidateSLTP(Symbol());',
-      '  return(INIT_SUCCEEDED);',
-      '}',
+    panel(X, Y, W * 0.68, H);
+    const lines: Array<[string, string]> = [
+      ['// IntelligenceCity DemoGuard', '#64748B'],
+      ['int OnInit() {', '#7DD3FC'],
+      ['  if (ACCOUNT_TRADE_MODE', '#E2E8F0'],
+      ['      != ACCOUNT_TRADE_MODE_DEMO)', '#E2E8F0'],
+      ['    return INIT_FAILED;', '#FCA5A5'],
+      ['  if (!ValidateSLTP()) return 1;', '#E2E8F0'],
+      ['  RiskCap(2.0);  // % max', '#86EFAC'],
+      ['  return INIT_SUCCEEDED;', '#E2E8F0'],
+      ['}', '#7DD3FC'],
+      ['void OnTick() { Guard(); }', '#F3D27A'],
     ];
-    lines.forEach((ln, i) => ctx.fillText(ln, 10, 46 + i * 16));
-  } else if (kind === 'database') {
-    ctx.fillStyle = '#93C5FD';
-    ctx.font = '600 11px "IBM Plex Mono", monospace';
-    trades.slice(0, 5).forEach((t, i) => {
-      ctx.fillStyle = t.pnlEur >= 0 ? '#4ADE80' : '#F87171';
-      ctx.fillText(`${t.ticketId} ${t.symbol} ${t.direction} ${t.pnlEur.toFixed(1)}€`, 8, 46 + i * 18);
+    lines.forEach(([ln, color], i) => {
+      const y = Y + (24 + i * 21) * u;
+      ctx.fillStyle = '#475569';
+      ctx.font = F(11, 500);
+      ctx.fillText(String(i + 1).padStart(2, '0'), X + 10 * u, y);
+      ctx.fillStyle = color;
+      ctx.fillText(ln, X + 42 * u, y, W * 0.68 - 52 * u);
     });
-    if (trades.length === 0) ctx.fillText('0 posizioni DB', 10, 60);
+    panel(X + W * 0.71, Y, W * 0.29, H);
+    ctx.fillStyle = '#F3D27A';
+    ctx.font = F(12, 800);
+    ctx.fillText('COMPILER', X + W * 0.71 + 10 * u, Y + 20 * u);
+    ['0 errors', '0 warnings', 'Demo only', 'Magic 240301', 'Kill switch OK'].forEach((t, i) => {
+      ctx.fillStyle = '#86EFAC';
+      ctx.font = F(11, 600);
+      ctx.fillText(`✓ ${t}`, X + W * 0.71 + 10 * u, Y + (52 + i * 28) * u);
+    });
+  } else if (kind === 'database') {
+    panel(X, Y, W, H);
+    const cols = ['TICKET', 'SIMBOLO', 'DIR', 'LOTTI', 'P/L €', 'STATO'];
+    const colX = [0.02, 0.30, 0.52, 0.64, 0.76, 0.90];
+    ctx.font = F(11, 800);
+    ctx.fillStyle = '#7DD3FC';
+    cols.forEach((c, i) => ctx.fillText(c, X + colX[i] * W, Y + 20 * u));
+    ctx.strokeStyle = 'rgba(56,189,248,0.35)';
+    ctx.beginPath(); ctx.moveTo(X + 8 * u, Y + 32 * u); ctx.lineTo(X + W - 8 * u, Y + 32 * u); ctx.stroke();
+    if (trades.length === 0) {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = F(13, 600);
+      ctx.fillText('0 posizioni paper nel database', X + 14 * u, Y + 70 * u);
+      ctx.fillText('In attesa segnale valido + guard OK', X + 14 * u, Y + 96 * u);
+    }
+    trades.slice(0, 7).forEach((t, i) => {
+      const y = Y + (56 + i * 27) * u;
+      if (i % 2 === 0) { ctx.fillStyle = 'rgba(30,58,95,0.35)'; ctx.fillRect(X + 6 * u, y - 12 * u, W - 12 * u, 24 * u); }
+      ctx.font = F(11, 600);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillText(String(t.ticketId).slice(0, 14), X + colX[0] * W, y);
+      ctx.fillText(t.symbol, X + colX[1] * W, y);
+      ctx.fillStyle = t.direction === 'LONG' ? '#4ADE80' : '#F87171';
+      ctx.fillText(t.direction, X + colX[2] * W, y);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillText(t.quantity.toFixed(2), X + colX[3] * W, y);
+      ctx.fillStyle = t.pnlEur >= 0 ? '#4ADE80' : '#F87171';
+      ctx.fillText(`${t.pnlEur >= 0 ? '+' : ''}${t.pnlEur.toFixed(2)}`, X + colX[4] * W, y);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillText(t.status, X + colX[5] * W, y);
+    });
   } else if (kind === 'news') {
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = '500 11px "IBM Plex Mono", monospace';
-    news.slice(0, 4).forEach((n, i) => {
-      ctx.fillStyle = n.riskImpact === 'ALTO' ? '#FCA5A5' : '#CBD5E1';
-      ctx.fillText(`• ${n.title.slice(0, 28)}`, 8, 46 + i * 22);
+    panel(X, Y, W, H);
+    ctx.fillStyle = '#FB7185';
+    ctx.font = F(12, 800);
+    ctx.fillText('● ULTIME NOTIZIE · IMPATTO RISCHIO', X + 12 * u, Y + 20 * u);
+    if (news.length === 0) {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = F(13, 600);
+      ctx.fillText('Feed RSS in caricamento…', X + 12 * u, Y + 60 * u);
+    }
+    news.slice(0, 5).forEach((n, i) => {
+      const y = Y + (52 + i * 38) * u;
+      ctx.fillStyle = n.riskImpact === 'ALTO' ? '#EF4444' :  '#22C55E';
+      ctx.fillRect(X + 12 * u, y - 11 * u, 52 * u, 20 * u);
+      ctx.fillStyle = '#0B1220';
+      ctx.font = F(10, 800);
+      ctx.fillText(n.riskImpact, X + 18 * u, y);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = F(12, 600);
+      ctx.fillText(n.title.slice(0, 52), X + 76 * u, y, W - 88 * u);
     });
   } else if (kind === 'backtest') {
-    ctx.fillStyle = '#38BDF8';
-    ctx.fillRect(10, 96, 30, 32);
-    ctx.fillStyle = '#22C55E';
-    ctx.fillRect(50, 74, 30, 54);
-    ctx.fillStyle = '#F59E0B';
-    ctx.fillRect(90, 86, 30, 42);
-    ctx.fillStyle = '#A78BFA';
-    ctx.fillRect(130, 60, 30, 68);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.font = '600 11px "IBM Plex Mono", monospace';
-    ctx.fillText('IS 60% / OOS 40% · MC200', 10, 44);
-  } else {
-    // quant / ai
-    const st = studies[0];
-    ctx.fillStyle = '#7DD3FC';
-    ctx.font = '600 11px "IBM Plex Mono", monospace';
-    ctx.fillText(`Studi reali: ${studies.length}`, 10, 46);
-    ctx.fillStyle = '#E2E8F0';
-    ctx.fillText((st?.title ?? 'arXiv q-fin / GitHub').slice(0, 26), 10, 68);
-    ctx.fillStyle = '#4ADE80';
-    ctx.fillText('Memory 6-layer ACTIVE', 10, 92);
+    panel(X, Y, W * 0.64, H);
+    grid(X, Y, W * 0.64, H);
     ctx.fillStyle = '#F3D27A';
-    ctx.fillText('30 Specialists Sync', 10, 114);
+    ctx.font = F(12, 800);
+    ctx.fillText('EQUITY CURVE · IS 60% / OOS 40%', X + 12 * u, Y + 20 * u);
+    // Deterministic equity + drawdown curves (illustrative shape, labelled)
+    const eq = [0, 4, 3, 8, 12, 10, 16, 21, 19, 26, 31, 29, 36];
+    const drawCurve = (data: number[], color: string, base: number, scale: number) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(1, 2.4 * u);
+      ctx.beginPath();
+      data.forEach((v, i) => {
+        const x = X + 16 * u + (i / (data.length - 1)) * (W * 0.64 - 32 * u);
+        const y = base - v * scale * u;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    };
+    drawCurve(eq, '#4ADE80', Y + H - 44 * u, 3.4);
+    drawCurve(eq.map((v, i) => Math.max(0, 10 - v * 0.22 + (i % 3))), '#F87171', Y + H - 18 * u, 1.6);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = F(10, 600);
+    ctx.fillText('verde equity · rosso drawdown', X + 12 * u, Y + H - 10 * u);
+    panel(X + W * 0.67, Y, W * 0.33, H);
+    ctx.fillStyle = '#7DD3FC';
+    ctx.font = F(12, 800);
+    ctx.fillText('MONTE CARLO', X + W * 0.67 + 10 * u, Y + 20 * u);
+    const bars = [22, 38, 55, 72, 60, 44, 28];
+    bars.forEach((b, i) => {
+      ctx.fillStyle = i === 3 ? '#F3D27A' : '#38BDF8';
+      const bw = (W * 0.33 - 28 * u) / bars.length;
+      ctx.fillRect(X + W * 0.67 + 12 * u + i * bw, Y + H - 40 * u - b * 1.5 * u, bw - 4 * u, b * 1.5 * u);
+    });
+    ctx.fillStyle = '#CBD5E1';
+    ctx.font = F(11, 600);
+    ctx.fillText('200 run · costi inclusi', X + W * 0.67 + 10 * u, Y + H - 16 * u);
+  } else {
+    // quant / ai: research console with study feed + neural nodes
+    panel(X, Y, W * 0.62, H);
+    ctx.fillStyle = accent;
+    ctx.font = F(12, 800);
+    ctx.fillText(kind === 'ai' ? 'MEMORIA + RAG · DOCUMENTI' : 'STRATEGIE · VALIDAZIONE OOS', X + 12 * u, Y + 20 * u);
+    ctx.fillStyle = '#E2E8F0';
+    ctx.font = F(13, 700);
+    ctx.fillText(`Studi reali registrati: ${studies.length}`, X + 12 * u, Y + 50 * u);
+    studies.slice(0, 4).forEach((st, i) => {
+      ctx.fillStyle = '#93C5FD';
+      ctx.font = F(11, 600);
+      ctx.fillText(`▸ ${(st.title ?? 'Studio').slice(0, 44)}`, X + 12 * u, Y + (82 + i * 30) * u, W * 0.62 - 24 * u);
+    });
+    if (studies.length === 0) {
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = F(12, 600);
+      ctx.fillText('Ricerca in corso: arXiv q-fin · libri · GitHub', X + 12 * u, Y + 86 * u);
+    }
+    panel(X + W * 0.65, Y, W * 0.35, H);
+    // Neural node graph
+    const nodes: Array<[number, number]> = [];
+    for (let i = 0; i < 14; i++) {
+      nodes.push([
+        X + W * 0.65 + (24 + ((i * 53) % 110)) * u,
+        Y + (36 + ((i * 71) % 150)) * u,
+      ]);
+    }
+    ctx.strokeStyle = 'rgba(45,212,191,0.45)';
+    ctx.lineWidth = Math.max(1, u);
+    nodes.forEach((a, i) => nodes.forEach((b, j) => {
+      if (j > i && Math.hypot(a[0] - b[0], a[1] - b[1]) < 62 * u) {
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      }
+    }));
+    nodes.forEach(([x, y]) => {
+      ctx.fillStyle = '#5EEAD4';
+      ctx.beginPath(); ctx.arc(x, y, 3.4 * u, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.fillStyle = '#A7F3D0';
+    ctx.font = F(11, 700);
+    ctx.fillText('30 NPC sync · guard ON', X + W * 0.65 + 10 * u, Y + H - 14 * u);
   }
+  ctx.textBaseline = 'alphabetic';
 }
 
 export function drawResearchMatrixWall(
@@ -1127,7 +1363,38 @@ export function buildExecutiveChair(): THREE.Group {
   armR.position.x = 0.27;
   const postR = postL.clone();
   postR.position.x = 0.27;
-  g.add(seat, back, bolster, head, armL, postL, armR, postR);
+  // Ergonomic details: breathable mesh back panel, lumbar pillow, headrest posts,
+  // padded armrests, seat waterfall front, gold stitching lines
+  const meshMat = new THREE.MeshStandardMaterial({ color: '#1d2531', roughness: 0.85, metalness: 0.08 });
+  const meshBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.56, 0.02), meshMat);
+  meshBack.position.set(0, 0.82, -0.185);
+  meshBack.rotation.x = -0.06;
+  const lumbar = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.13, 0.055), stitchMat);
+  lumbar.position.set(0, 0.62, -0.16);
+  lumbar.rotation.x = -0.1;
+  const headPostL = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.12, 6), chromeMat);
+  headPostL.position.set(-0.09, 1.1, -0.235);
+  const headPostR = headPostL.clone();
+  headPostR.position.x = 0.09;
+  const padGeo = new THREE.BoxGeometry(0.085, 0.03, 0.3);
+  const padL = new THREE.Mesh(padGeo, meshMat);
+  padL.position.set(-0.27, 0.67, -0.02);
+  const padR = padL.clone();
+  padR.position.x = 0.27;
+  const waterfall = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.5, 10), leatherMat);
+  waterfall.rotation.z = Math.PI / 2;
+  waterfall.position.set(0, 0.44, 0.25);
+  const stitchGeo = new THREE.BoxGeometry(0.012, 0.5, 0.006);
+  const stitchMatGold = new THREE.MeshBasicMaterial({ color: '#8a6d2f' });
+  const stitchL = new THREE.Mesh(stitchGeo, stitchMatGold);
+  stitchL.position.set(-0.19, 0.82, -0.17);
+  stitchL.rotation.x = -0.06;
+  const stitchR = stitchL.clone();
+  stitchR.position.x = 0.19;
+  seat.castShadow = true;
+  back.castShadow = true;
+  g.add(seat, back, bolster, head, armL, postL, armR, postR,
+    meshBack, lumbar, headPostL, headPostR, padL, padR, waterfall, stitchL, stitchR);
   return g;
 }
 
@@ -1242,4 +1509,282 @@ export function buildNightCitySkyline(): THREE.Group {
     g.add(t);
   });
   return g;
+}
+
+
+// ---------- Professional cinematic workstation (shared geometry/materials) ----------
+const _wsGeoCache = new Map<string, THREE.BufferGeometry>();
+function wsGeo(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = _wsGeoCache.get(key);
+  if (!g) { g = make(); _wsGeoCache.set(key, g); }
+  return g;
+}
+const _wsMats = {
+  desk: new THREE.MeshStandardMaterial({ color: '#1a2029', roughness: 0.32, metalness: 0.42 }),
+  deskEdge: new THREE.MeshStandardMaterial({ color: '#C9A23B', emissive: '#8A6712', emissiveIntensity: 0.35, roughness: 0.28, metalness: 0.9 }),
+  blackMetal: new THREE.MeshStandardMaterial({ color: '#0c0f14', roughness: 0.38, metalness: 0.72 }),
+  alu: new THREE.MeshStandardMaterial({ color: '#9aa7b8', roughness: 0.24, metalness: 0.92 }),
+  plastic: new THREE.MeshStandardMaterial({ color: '#161b24', roughness: 0.55, metalness: 0.25 }),
+  keycap: new THREE.MeshStandardMaterial({ color: '#232b38', roughness: 0.42, metalness: 0.3 }),
+  pad: new THREE.MeshStandardMaterial({ color: '#0a0e15', roughness: 0.92, metalness: 0.04 }),
+  glassPc: new THREE.MeshStandardMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.16, roughness: 0.06, metalness: 0.5, depthWrite: false }),
+  cable: new THREE.MeshStandardMaterial({ color: '#05070a', roughness: 0.7, metalness: 0.1 }),
+  paper: new THREE.MeshStandardMaterial({ color: '#e8e4d8', roughness: 0.9, metalness: 0 }),
+  mug: new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.25, metalness: 0.05 }),
+};
+
+export interface WorkstationRefs {
+  group: THREE.Group;
+  ledMats: THREE.MeshBasicMaterial[];
+}
+
+/**
+ * One professional trading/research desk: triple monitors on an articulated arm
+ * (centre ultrawide-style + two angled), light bar, webcam, mechanical keyboard
+ * (instanced keycaps), mouse, desk pad, headphones on stand, glass PC tower with
+ * LED fans, cable tray + cables, notebook, phone, mug, under-desk LED glow.
+ * Local space: desk top centre at origin, chair side is -Z, screens face -Z.
+ */
+export function buildProfessionalWorkstation(
+  screenMats: [THREE.Material, THREE.Material, THREE.Material],
+  accentColor: string,
+  variant: number,
+): WorkstationRefs {
+  const g = new THREE.Group();
+  const ledMat = new THREE.MeshBasicMaterial({ color: accentColor });
+  const box = (key: string, w: number, h: number, d: number) =>
+    wsGeo(key, () => new THREE.BoxGeometry(w, h, d));
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.set(rx, ry, rz);
+    g.add(m);
+    return m;
+  };
+
+  // Desk: thick top, gold front trim, panel legs, cable tray, modesty LED strip
+  const top = add(box('deskTop', 2.15, 0.07, 0.98), _wsMats.desk, 0, 0.76, 0);
+  top.castShadow = true;
+  top.receiveShadow = true;
+  add(box('deskTrim', 2.12, 0.025, 0.02), _wsMats.deskEdge, 0, 0.745, -0.49);
+  add(box('deskLeg', 0.08, 0.73, 0.86), _wsMats.desk, -0.98, 0.365, 0);
+  add(box('deskLeg', 0.08, 0.73, 0.86), _wsMats.desk, 0.98, 0.365, 0);
+  add(box('cableTray', 1.7, 0.09, 0.16), _wsMats.blackMetal, 0, 0.66, 0.34);
+  add(box('underLed', 1.9, 0.018, 0.018), ledMat, 0, 0.715, -0.44);
+
+  // Monitor arm: desk clamp, vertical pole, two articulated arms
+  add(box('armClamp', 0.09, 0.16, 0.09), _wsMats.blackMetal, 0, 0.82, 0.38);
+  add(wsGeo('armPole', () => new THREE.CylinderGeometry(0.022, 0.022, 0.52, 8)), _wsMats.alu, 0, 1.08, 0.38);
+  add(box('armBar', 1.34, 0.035, 0.035), _wsMats.blackMetal, 0, 1.22, 0.3);
+  add(box('armDiag', 0.03, 0.03, 0.34), _wsMats.blackMetal, -0.52, 1.16, 0.24, 0, 0.5);
+  add(box('armDiag', 0.03, 0.03, 0.34), _wsMats.blackMetal, 0.52, 1.16, 0.24, 0, -0.5);
+
+  // Triple monitors: centre larger, sides angled inward, thin bezels, chin logo LED
+  const monitors: Array<{ x: number; w: number; h: number; ry: number; mat: THREE.Material }> = [
+    { x: -0.68, w: 0.62, h: 0.4, ry: 0.34, mat: screenMats[1] },
+    { x: 0, w: 0.74, h: 0.44, ry: 0, mat: screenMats[0] },
+    { x: 0.68, w: 0.62, h: 0.4, ry: -0.34, mat: screenMats[2] },
+  ];
+  monitors.forEach((mon, i) => {
+    const holder = new THREE.Group();
+    holder.position.set(mon.x, 1.14, 0.2 - Math.abs(mon.x) * 0.1);
+    holder.rotation.y = mon.ry;
+    holder.rotation.x = -0.04;
+    const bezel = new THREE.Mesh(box(`bezel${i}`, mon.w, mon.h, 0.035), _wsMats.blackMetal);
+    bezel.castShadow = true;
+    const scr = new THREE.Mesh(
+      wsGeo(`screen${i}`, () => new THREE.PlaneGeometry(mon.w - 0.035, mon.h - 0.035)),
+      mon.mat,
+    );
+    scr.position.z = -0.019;
+    scr.rotation.y = Math.PI;
+    const chin = new THREE.Mesh(box('chinLed', 0.05, 0.008, 0.006), ledMat);
+    chin.position.set(0, -mon.h / 2 + 0.012, -0.02);
+    holder.add(bezel, scr, chin);
+    g.add(holder);
+  });
+  // Webcam + monitor light bar on centre screen
+  add(box('webcam', 0.11, 0.028, 0.03), _wsMats.plastic, 0, 1.385, 0.19);
+  add(wsGeo('camLens', () => new THREE.CylinderGeometry(0.009, 0.009, 0.012, 8)), ledMat, 0, 1.385, 0.172, Math.PI / 2);
+  add(box('lightBar', 0.52, 0.022, 0.045), _wsMats.blackMetal, 0, 1.4, 0.13, 0.5);
+  add(box('lightBarGlow', 0.5, 0.008, 0.02), new THREE.MeshBasicMaterial({ color: '#fff3d6' }), 0, 1.388, 0.115, 0.5);
+
+  // Desk pad, mechanical keyboard with instanced keycaps, mouse + cable
+  add(box('deskPad', 1.05, 0.008, 0.4), _wsMats.pad, -0.02, 0.8, -0.2);
+  const kbBase = add(box('kbBase', 0.52, 0.026, 0.19), _wsMats.plastic, -0.14, 0.815, -0.2, 0, 0.03);
+  kbBase.castShadow = true;
+  const keyGeo = wsGeo('keycap', () => new THREE.BoxGeometry(0.028, 0.014, 0.028));
+  const keys = new THREE.InstancedMesh(keyGeo, _wsMats.keycap, 5 * 15);
+  const dummy = new THREE.Object3D();
+  let ki = 0;
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 15; c++) {
+      dummy.position.set(-0.14 - 0.224 + c * 0.032, 0.835, -0.2 - 0.064 + r * 0.032);
+      dummy.rotation.set(0, 0.03, 0);
+      dummy.scale.setScalar(r === 4 && c > 4 && c < 10 ? 0.001 : 1); // spacebar gap
+      dummy.updateMatrix();
+      keys.setMatrixAt(ki++, dummy.matrix);
+    }
+  }
+  keys.instanceMatrix.needsUpdate = true;
+  g.add(keys);
+  add(box('spacebar', 0.17, 0.014, 0.028), _wsMats.keycap, -0.14, 0.835, -0.2 + 0.064, 0, 0.03);
+  add(box('kbLed', 0.5, 0.006, 0.006), ledMat, -0.14, 0.806, -0.302, 0, 0.03);
+  const mouse = add(wsGeo('mouse', () => new THREE.SphereGeometry(0.037, 12, 10)), _wsMats.plastic, 0.3, 0.818, -0.2);
+  mouse.scale.set(0.82, 0.52, 1.32);
+  add(box('mouseLed', 0.006, 0.006, 0.05), ledMat, 0.3, 0.84, -0.21);
+
+  // Headphones on stand (left), speakers, notebook + pen, phone, mug
+  const hpX = variant % 2 === 0 ? -0.88 : 0.88;
+  add(wsGeo('hpStand', () => new THREE.CylinderGeometry(0.012, 0.05, 0.26, 8)), _wsMats.blackMetal, hpX, 0.93, -0.05);
+  const band = add(wsGeo('hpBand', () => new THREE.TorusGeometry(0.085, 0.014, 8, 20, Math.PI)), _wsMats.plastic, hpX, 1.06, -0.05, 0, Math.PI / 2);
+  band.rotation.z = 0;
+  add(wsGeo('hpCup', () => new THREE.CylinderGeometry(0.052, 0.052, 0.04, 14)), _wsMats.plastic, hpX, 0.99, -0.135, Math.PI / 2);
+  add(wsGeo('hpCup', () => new THREE.CylinderGeometry(0.052, 0.052, 0.04, 14)), _wsMats.plastic, hpX, 0.99, 0.035, Math.PI / 2);
+  add(wsGeo('hpRing', () => new THREE.TorusGeometry(0.04, 0.005, 6, 18)), ledMat, hpX, 0.99, -0.157);
+  [-0.82, 0.82].forEach((sx) => {
+    add(box('speaker', 0.09, 0.17, 0.09), _wsMats.plastic, sx, 0.885, 0.12, 0, sx > 0 ? -0.3 : 0.3);
+    add(wsGeo('spkCone', () => new THREE.CylinderGeometry(0.032, 0.042, 0.02, 14)), _wsMats.blackMetal, sx, 0.9, 0.07, Math.PI / 2, sx > 0 ? -0.3 : 0.3);
+  });
+  add(box('notebook', 0.22, 0.012, 0.3), _wsMats.paper, -0.62, 0.802, -0.22, 0, 0.18);
+  add(wsGeo('pen', () => new THREE.CylinderGeometry(0.006, 0.006, 0.15, 6)), _wsMats.deskEdge, -0.56, 0.812, -0.2, Math.PI / 2, 0, 0.7);
+  const phone = add(box('phone', 0.075, 0.01, 0.155), _wsMats.blackMetal, 0.58, 0.802, -0.24, 0, -0.22);
+  phone.castShadow = true;
+  add(box('phoneScr', 0.066, 0.004, 0.145), ledMat, 0.58, 0.808, -0.24, 0, -0.22);
+  add(wsGeo('mug', () => new THREE.CylinderGeometry(0.042, 0.037, 0.095, 14)), _wsMats.mug, 0.72, 0.845, -0.08);
+  add(wsGeo('coffee', () => new THREE.CylinderGeometry(0.037, 0.037, 0.006, 14)),
+    new THREE.MeshStandardMaterial({ color: '#2b1a12', roughness: 0.35 }), 0.72, 0.89, -0.08);
+
+  // Glass PC tower under desk (right), 3 LED fans, GPU glow strip
+  const tower = new THREE.Group();
+  tower.position.set(0.78, 0, 0.18);
+  const caseMesh = new THREE.Mesh(box('pcCase', 0.24, 0.52, 0.5), _wsMats.blackMetal);
+  caseMesh.position.y = 0.28;
+  caseMesh.castShadow = true;
+  const glass = new THREE.Mesh(box('pcGlass', 0.012, 0.46, 0.44), _wsMats.glassPc);
+  glass.position.set(-0.125, 0.28, 0);
+  tower.add(caseMesh, glass);
+  for (let i = 0; i < 3; i++) {
+    const fan = new THREE.Mesh(wsGeo('pcFan', () => new THREE.TorusGeometry(0.052, 0.009, 8, 22)), ledMat);
+    fan.position.set(-0.118, 0.14 + i * 0.15, -0.14);
+    fan.rotation.y = Math.PI / 2;
+    const hub = new THREE.Mesh(wsGeo('pcHub', () => new THREE.CylinderGeometry(0.02, 0.02, 0.02, 10)), _wsMats.plastic);
+    hub.position.copy(fan.position);
+    hub.rotation.z = Math.PI / 2;
+    tower.add(fan, hub);
+  }
+  const gpu = new THREE.Mesh(box('gpuStrip', 0.02, 0.035, 0.3), ledMat);
+  gpu.position.set(-0.11, 0.34, 0.05);
+  tower.add(gpu);
+  g.add(tower);
+
+  // Cables: monitor bundle down to tray, keyboard cable (shared tube geometries)
+  const cableGeo = wsGeo('cableDrop', () => new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.18, 0.3),
+      new THREE.Vector3(0.05, 0.95, 0.36),
+      new THREE.Vector3(0.02, 0.72, 0.34),
+    ]), 10, 0.011, 6,
+  ));
+  g.add(new THREE.Mesh(cableGeo, _wsMats.cable));
+  const kbCableGeo = wsGeo('cableKb', () => new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.3, 0.82, -0.11),
+      new THREE.Vector3(-0.22, 0.8, 0.05),
+      new THREE.Vector3(-0.05, 0.78, 0.3),
+    ]), 10, 0.006, 6,
+  ));
+  g.add(new THREE.Mesh(kbCableGeo, _wsMats.cable));
+
+  return { group: g, ledMats: [ledMat] };
+}
+
+/** Sliding glass double doorway with gold frame + sensor LED. Panels slide on X. */
+export function buildGlassDoorway(width = 3.4, height = 3.1): {
+  group: THREE.Group;
+  leftPanel: THREE.Group;
+  rightPanel: THREE.Group;
+  sensorMat: THREE.MeshBasicMaterial;
+} {
+  const g = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: '#141a24', roughness: 0.3, metalness: 0.8 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#C9A23B', emissive: '#8A6712', emissiveIntensity: 0.4, roughness: 0.25, metalness: 0.9 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: '#9fd8f5', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.55, depthWrite: false,
+  });
+  const postGeo = new THREE.BoxGeometry(0.14, height, 0.18);
+  const postL = new THREE.Mesh(postGeo, frameMat);
+  postL.position.set(-width / 2, height / 2, 0);
+  const postR = postL.clone();
+  postR.position.x = width / 2;
+  const header = new THREE.Mesh(new THREE.BoxGeometry(width + 0.3, 0.22, 0.2), frameMat);
+  header.position.y = height + 0.08;
+  const headerLed = new THREE.Mesh(new THREE.BoxGeometry(width, 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#FDE68A' }));
+  headerLed.position.set(0, height - 0.06, -0.1);
+  const sensorMat = new THREE.MeshBasicMaterial({ color: '#64748B' });
+  const sensor = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), sensorMat);
+  sensor.position.set(0, height + 0.08, -0.13);
+  g.add(postL, postR, header, headerLed, sensor);
+
+  const makePanel = (side: 1 | -1) => {
+    const panel = new THREE.Group();
+    const pw = width / 2 - 0.06;
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(pw, height - 0.24, 0.03), glassMat);
+    glass.position.y = (height - 0.24) / 2 + 0.04;
+    const railB = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.1, 0.05), frameMat);
+    railB.position.y = 0.07;
+    const railM = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.05, 0.045), goldMat);
+    railM.position.y = 1.02;
+    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.62, 8), goldMat);
+    handle.position.set(-side * (pw / 2 - 0.09), 1.05, -0.06);
+    panel.add(glass, railB, railM, handle);
+    panel.position.x = side * (width / 4);
+    g.add(panel);
+    return panel;
+  };
+  const leftPanel = makePanel(-1);
+  const rightPanel = makePanel(1);
+  return { group: g, leftPanel, rightPanel, sensorMat };
+}
+
+/** Suspended cinematic linear ceiling lights with fake volumetric cones. */
+export function buildCeilingLightRig(): { group: THREE.Group; cones: THREE.Mesh[] } {
+  const g = new THREE.Group();
+  const housingMat = new THREE.MeshStandardMaterial({ color: '#10151e', roughness: 0.35, metalness: 0.8 });
+  const glowWarm = new THREE.MeshBasicMaterial({ color: '#ffe9bf' });
+  const glowCool = new THREE.MeshBasicMaterial({ color: '#bfdbfe' });
+  const coneMat = new THREE.MeshBasicMaterial({
+    color: '#fde68a', transparent: true, opacity: 0.045, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const cones: THREE.Mesh[] = [];
+  const rows: Array<{ x: number; z: number; len: number; ry: number; warm: boolean }> = [
+    { x: -7, z: -6, len: 11, ry: 0, warm: false },
+    { x: 7.5, z: -6, len: 11, ry: 0, warm: false },
+    { x: -7, z: -3.2, len: 11, ry: 0, warm: false },
+    { x: 7.5, z: -3.2, len: 11, ry: 0, warm: false },
+    { x: -9.5, z: 6.8, len: 10, ry: 0, warm: true },
+    { x: 9.6, z: 6.8, len: 10, ry: 0, warm: false },
+    { x: 0, z: 1.6, len: 4.4, ry: 0, warm: true },
+  ];
+  const rodGeo = new THREE.CylinderGeometry(0.012, 0.012, 1.1, 6);
+  rows.forEach((r) => {
+    const holder = new THREE.Group();
+    holder.position.set(r.x, 5.6, r.z);
+    holder.rotation.y = r.ry;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(r.len, 0.07, 0.22), housingMat);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(r.len - 0.15, 0.025, 0.13), r.warm ? glowWarm : glowCool);
+    glow.position.y = -0.045;
+    holder.add(housing, glow);
+    [-r.len / 2 + 0.5, r.len / 2 - 0.5].forEach((rx) => {
+      const rod = new THREE.Mesh(rodGeo, housingMat);
+      rod.position.set(rx, 0.58, 0);
+      holder.add(rod);
+    });
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 2.6, 5.2, 20, 1, true), coneMat);
+    cone.position.set(r.x, 2.95, r.z);
+    cone.scale.x = r.len / 4.4;
+    cones.push(cone);
+    g.add(holder, cone);
+  });
+  return { group: g, cones };
 }

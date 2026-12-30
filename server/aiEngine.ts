@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
-import type { PersistentDbState } from './db';
+import { searchArchivedMemory, type PersistentDbState } from './db';
 import { fetchRealPublicStudyContext } from './markets';
 import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types';
 import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary';
@@ -346,10 +346,11 @@ export async function runOwnerChatReply(
     dialogues: state.agentDialogues,
     library: REAL_LIBRARY_CATALOG,
   });
-  const ragMatches = retrieveRelevantKnowledge(ragCorpus, ownerMessage, {
+  const archivedDocs = await searchArchivedMemory(ownerMessage, speaker.id).catch(() => []);
+  const ragMatches = retrieveRelevantKnowledge([...ragCorpus, ...archivedDocs], ownerMessage, {
     agentId: speaker.id,
     specialties: speaker.specialties,
-    topK: 6,
+    topK: 8,
   });
   const ragBlock = ragMatches.length
     ? ragMatches.map((r) => `- [${r.sourceType}/${r.category}] ${r.title}: ${r.content.slice(0, 180)}`).join('\n')
@@ -370,7 +371,7 @@ export async function runOwnerChatReply(
     `- Quotazioni reali live: ${marketLines || 'Nessun dato ancora.'}`,
     `- Studi reali in DB (${state.studies.length}):\n${recentStudies || '  (Nessuno studio ancora salvato.)'}`,
     `- Collaborazioni recenti tra colleghi NPC:\n${recentDialogues || '  (Nessun dialogo registrato ancora.)'}`,
-    `- CONOSCENZA RECUPERATA VIA RAG (BM25 su ${ragCorpus.length} documenti reali):\n${ragBlock}`,
+    `- CONOSCENZA RECUPERATA VIA RAG (BM25 memoria attiva + archivio PostgreSQL, ${ragCorpus.length + archivedDocs.length} documenti):\n${ragBlock}`,
     `- Decisioni/veti salvati: ${state.decisions.length} | Memorie strutturate (6 strati): ${state.structuredMemories.length}`,
     `- Trade PAPER aperti (${openTrades.length}): ${openTradeLines || 'nessuno'}. Chiusi: ${closedTrades.length}.`,
     `- Capitale PAPER: ${state.config.paperCapitalEur} EUR, rischio simulazione PAPER: ${state.config.paperSimulationRiskPct ?? 1}%, rischio max MT5 Demo: ${state.config.maxRiskPerTradePct}%, daily stop: -${state.config.maxDailyStopPct}%`,

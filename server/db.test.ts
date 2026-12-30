@@ -53,7 +53,7 @@ test('normalize rifiuta stato corrotto e forza realMoneyLocked', () => {
 
 test('trimState applica cap alti ma finiti', () => {
   const state = createEmptyState();
-  state.messages = Array.from({ length: 1005 }, (_, i) => ({
+  state.messages = Array.from({ length: 3005 }, (_, i) => ({
     id: `m${i}`,
     timestamp: new Date().toISOString(),
     senderType: 'SISTEMA',
@@ -64,7 +64,7 @@ test('trimState applica cap alti ma finiti', () => {
     groundedInDb: true,
   })) as never;
   trimState(state);
-  assert.equal(state.messages.length, 1000);
+  assert.equal(state.messages.length, 3000);
   assert.equal(state.messages[0].id, 'm5');
 });
 

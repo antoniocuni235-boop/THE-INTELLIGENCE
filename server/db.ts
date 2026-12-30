@@ -23,6 +23,15 @@ import type {
   TradeReviewRecord,
 } from '../src/shared/types';
 import type { BacktestStrategyKey } from '../src/shared/indicators';
+import {
+  archiveEvents, archiveSummaries, buildExtractiveSummary, getMemoryArchiveStats,
+  searchMemoryArchive, structuredMemoryToArchiveEvent,
+  type ArchivedEventInput, type MemoryArchiveStats,
+} from './memoryArchive';
+import type { RagDocument } from '../src/shared/ragEngine';
+
+export const ACTIVE_MEMORY_CAP = 12000;
+export const ACTIVE_AGENT_NOTES_CAP = 1000;
 
 export interface PersistentDbState {
   schemaVersion: number;
@@ -55,6 +64,8 @@ export interface PersistentDbState {
   researchModeActive: boolean;
   pendingRiskConfirmation: PendingRiskConfirmation | null;
   mt5HeartbeatAt: string | null;
+  memoryArchiveCursorAt: string | null;
+  memorySummaries: string[];
 }
 
 const DEFAULT_DB_DIR = path.resolve(process.cwd(), 'data');
@@ -74,6 +85,19 @@ export const DB_FILE_PATH = resolveDbPath();
 
 export type PersistenceMode = 'postgres' | 'file';
 
+export interface MemoryPersistenceStatus {
+  activeMemories: number;
+  activeMemoryCap: number;
+  archivedEvents: number;
+  summaries: number;
+  storageBytes: number;
+  archiveHealthy: boolean;
+  backupArchiveHealthy: boolean;
+  lastArchivedAt: string | null;
+  lastSummaryAt: string | null;
+  deletionPolicy: string;
+}
+
 export interface PersistenceStatus {
   mode: PersistenceMode;
   databaseConfigured: boolean;
@@ -85,6 +109,7 @@ export interface PersistenceStatus {
   backupHealthy: boolean;
   backupLastSavedAt: string | null;
   backupLastLoadedAt: string | null;
+  memory: MemoryPersistenceStatus;
 }
 
 const persistenceStatus: PersistenceStatus = {
@@ -98,10 +123,17 @@ const persistenceStatus: PersistenceStatus = {
   backupHealthy: false,
   backupLastSavedAt: null,
   backupLastLoadedAt: null,
+  memory: {
+    activeMemories: 0, activeMemoryCap: ACTIVE_MEMORY_CAP, archivedEvents: 0,
+    summaries: 0, storageBytes: 0, archiveHealthy: false, backupArchiveHealthy: false,
+    lastArchivedAt: null, lastSummaryAt: null,
+    deletionPolicy: 'Archivio PostgreSQL senza cancellazione automatica finché storage disponibile; cap solo memoria attiva RAM/JSONB.',
+  },
 };
 
 export function getPersistenceStatus(): PersistenceStatus {
-  return { ...persistenceStatus, pendingSave: persistenceStatus.pendingSave || saveTimer !== null || saveInFlight !== null };
+  persistenceStatus.memory.activeMemories = cachedState?.structuredMemories.length ?? persistenceStatus.memory.activeMemories;
+  return { ...persistenceStatus, memory: { ...persistenceStatus.memory }, pendingSave: persistenceStatus.pendingSave || saveTimer !== null || saveInFlight !== null };
 }
 
 export function createEmptyState(): PersistentDbState {
@@ -147,6 +179,8 @@ export function createEmptyState(): PersistentDbState {
     researchModeActive: false,
     pendingRiskConfirmation: null,
     mt5HeartbeatAt: null,
+    memoryArchiveCursorAt: null,
+    memorySummaries: [],
   };
 }
 
@@ -202,11 +236,11 @@ function seedInitialKnowledge(agents: Agent[], structuredMemories: StructuredMem
       const ag = agents.find((a) => a.id === item.agentId);
       if (ag && !ag.memoryNotes.some((n) => n.includes(item.text.slice(0, 36)))) {
         ag.memoryNotes.unshift(`[BASE DI CONOSCENZA] ${item.text}`);
-        if (ag.memoryNotes.length > 60) ag.memoryNotes = ag.memoryNotes.slice(0, 300);
+        if (ag.memoryNotes.length > ACTIVE_AGENT_NOTES_CAP) ag.memoryNotes = ag.memoryNotes.slice(0, ACTIVE_AGENT_NOTES_CAP);
       }
     }
   }
-  return [...structuredMemories, ...added].slice(0, 5000);
+  return [...structuredMemories, ...added].slice(0, ACTIVE_MEMORY_CAP);
 }
 
 export function normalizeState(parsed: Partial<PersistentDbState> | null | undefined): PersistentDbState | null {
@@ -238,7 +272,7 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
   return {
     ...empty,
     ...parsed,
-    schemaVersion: 4,
+    schemaVersion: 5,
     agents: mergedAgents,
     markets: Array.isArray(parsed.markets) ? parsed.markets : [],
     news: Array.isArray(parsed.news) ? parsed.news : [],
@@ -256,6 +290,8 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
     researchModeActive: Boolean(parsed.researchModeActive),
     pendingRiskConfirmation: parsed.pendingRiskConfirmation ?? null,
     mt5HeartbeatAt: parsed.mt5HeartbeatAt ?? null,
+    memoryArchiveCursorAt: parsed.memoryArchiveCursorAt ?? null,
+    memorySummaries: Array.isArray(parsed.memorySummaries) ? parsed.memorySummaries.slice(0, 200) : [],
     config: {
       ...DEFAULT_CONFIG,
       ...(parsed.config ?? {}),
@@ -335,16 +371,16 @@ export async function mirrorStateToStores(
 
 export function trimState(state: PersistentDbState): PersistentDbState {
   // High finite safety caps: permanent memory without unbounded JSONB growth.
-  if (state.auditLogs.length > 2000) state.auditLogs = state.auditLogs.slice(0, 2000);
-  if (state.messages.length > 1000) state.messages = state.messages.slice(-1000);
-  if (state.agentDialogues.length > 1000) state.agentDialogues = state.agentDialogues.slice(0, 1000);
-  if (state.decisions.length > 1000) state.decisions = state.decisions.slice(0, 1000);
-  if (state.studies.length > 1000) state.studies = state.studies.slice(0, 1000);
-  if (state.ownerActions.length > 1000) state.ownerActions = state.ownerActions.slice(0, 1000);
-  if (state.tradeReviews.length > 1000) state.tradeReviews = state.tradeReviews.slice(0, 1000);
-  if (state.structuredMemories.length > 5000) state.structuredMemories = state.structuredMemories.slice(0, 5000);
+  if (state.auditLogs.length > 5000) state.auditLogs = state.auditLogs.slice(0, 5000);
+  if (state.messages.length > 3000) state.messages = state.messages.slice(-3000);
+  if (state.agentDialogues.length > 3000) state.agentDialogues = state.agentDialogues.slice(0, 3000);
+  if (state.decisions.length > 3000) state.decisions = state.decisions.slice(0, 3000);
+  if (state.studies.length > 3000) state.studies = state.studies.slice(0, 3000);
+  if (state.ownerActions.length > 3000) state.ownerActions = state.ownerActions.slice(0, 3000);
+  if (state.tradeReviews.length > 3000) state.tradeReviews = state.tradeReviews.slice(0, 3000);
+  if (state.structuredMemories.length > ACTIVE_MEMORY_CAP) state.structuredMemories = state.structuredMemories.slice(0, ACTIVE_MEMORY_CAP);
   for (const agent of state.agents) {
-    if (agent.memoryNotes.length > 300) agent.memoryNotes = agent.memoryNotes.slice(0, 300);
+    if (agent.memoryNotes.length > ACTIVE_AGENT_NOTES_CAP) agent.memoryNotes = agent.memoryNotes.slice(0, ACTIVE_AGENT_NOTES_CAP);
   }
   state.config.realMoneyLocked = true;
   return state;
@@ -480,6 +516,144 @@ async function savePostgresStateToPool(
   }
 }
 
+
+const pendingArchiveEvents: ArchivedEventInput[] = [];
+let archiveMaintenanceInFlight: Promise<void> | null = null;
+
+export function collectArchivableEvents(state: PersistentDbState, sinceIso: string | null): ArchivedEventInput[] {
+  const since = sinceIso ? Date.parse(sinceIso) : Number.NEGATIVE_INFINITY;
+  const keep = (timestamp: string) => !Number.isFinite(since) || Date.parse(timestamp) >= since;
+  const events: ArchivedEventInput[] = [];
+  for (const m of state.structuredMemories) if (keep(m.timestamp)) events.push(structuredMemoryToArchiveEvent(m));
+  for (const l of state.auditLogs) if (keep(l.timestamp)) events.push({
+    id: l.id, timestamp: l.timestamp, agentId: l.agentId ?? 'SHARED', eventType: 'AUDIT',
+    category: l.category, source: l.agentName, text: l.message, payload: l,
+  });
+  for (const m of state.messages) if (keep(m.timestamp)) events.push({
+    id: m.id, timestamp: m.timestamp, agentId: m.targetAgentId, eventType: m.senderType === 'PROPRIETARIO' ? 'OWNER_MESSAGE' : 'CHAT_MESSAGE',
+    category: 'SHARED', source: m.senderName, text: m.text, payload: m, reliability: 'ALTA',
+  });
+  for (const d of state.agentDialogues) if (keep(d.timestamp)) events.push({
+    id: d.id, timestamp: d.timestamp, agentId: d.fromAgentId, eventType: 'DIALOGUE',
+    category: 'SHARED', source: `${d.fromAgentName} → ${d.toAgentName}`,
+    text: `${d.topic}: ${d.message} | ${d.reply} | ${d.memorySaved}`, payload: d,
+  });
+  for (const d of state.decisions) if (keep(d.timestamp)) events.push({
+    id: d.id, timestamp: d.timestamp, agentId: d.proposedBy, eventType: 'DECISION',
+    category: d.action === 'VETO_BLOCCATO' ? 'ERROR' : 'STRATEGY', source: d.proposedBy,
+    text: `${d.symbol} ${d.direction} ${d.action}: ${d.reason}`, payload: d, reliability: 'ALTA',
+  });
+  for (const st of state.studies) if (keep(st.timestamp)) events.push({
+    id: st.id, timestamp: st.timestamp, agentId: st.agentId, eventType: 'STUDY',
+    category: 'SEMANTIC', source: st.authorOrSource ?? st.agentName,
+    text: `${st.title}: ${st.conceptLearned} ${st.hypothesis} Esito ${st.outcome}`, payload: st,
+  });
+  for (const r of state.tradeReviews) if (keep(r.timestamp)) events.push({
+    id: r.id, timestamp: r.timestamp, agentId: 'SHARED', eventType: 'TRADE_REVIEW',
+    category: r.outcome === 'LOSS' ? 'ERROR' : 'STRATEGY', source: r.strategyName,
+    text: `${r.symbol} ${r.outcome} PnL ${r.pnlEur}: ${r.diagnosis} ${r.lesson}`, payload: r,
+  });
+  return events;
+}
+
+function buildMemorySummaries(events: ArchivedEventInput[]) {
+  const summaries = [];
+  const global = buildExtractiveSummary(events, 'GLOBAL');
+  if (global) summaries.push(global);
+  const byAgent = new Map<string, ArchivedEventInput[]>();
+  for (const e of events) {
+    const list = byAgent.get(e.agentId) ?? [];
+    list.push(e); byAgent.set(e.agentId, list);
+  }
+  for (const [agentId, list] of byAgent) {
+    if (list.length < 5) continue;
+    const summary = buildExtractiveSummary(list, agentId);
+    if (summary) summaries.push(summary);
+  }
+  return summaries;
+}
+
+async function runMemoryArchiveMaintenance(forceBackfill = false): Promise<void> {
+  if ((!pool && !backupPool) || !cachedState) return;
+  if (archiveMaintenanceInFlight) return archiveMaintenanceInFlight;
+  archiveMaintenanceInFlight = (async () => {
+    const state = cachedState!;
+    const collected = collectArchivableEvents(state, forceBackfill ? null : state.memoryArchiveCursorAt);
+    const events = [...pendingArchiveEvents.splice(0), ...collected];
+    const targets: { pool: Pool; label: 'primary' | 'backup' }[] = [];
+    if (pool) targets.push({ pool, label: 'primary' });
+    if (backupPool) targets.push({ pool: backupPool, label: 'backup' });
+
+    const summaries = events.length >= 5 ? buildMemorySummaries(events) : [];
+    const results = await Promise.allSettled(targets.map(async (target) => {
+      await archiveEvents(target.pool, events);
+      if (summaries.length) await archiveSummaries(target.pool, summaries);
+      return getMemoryArchiveStats(target.pool);
+    }));
+
+    let primaryStats: MemoryArchiveStats | null = null;
+    let backupStats: MemoryArchiveStats | null = null;
+    results.forEach((result, i) => {
+      const ok = result.status === 'fulfilled';
+      if (targets[i].label === 'primary') {
+        persistenceStatus.memory.archiveHealthy = ok;
+        if (ok) primaryStats = result.value;
+      } else {
+        persistenceStatus.memory.backupArchiveHealthy = ok;
+        if (ok) backupStats = result.value;
+      }
+    });
+    const stats = (backupStats ?? primaryStats) as MemoryArchiveStats | null;
+    if (stats) {
+      persistenceStatus.memory.archivedEvents = stats.archivedEvents;
+      persistenceStatus.memory.summaries = stats.summaries;
+      persistenceStatus.memory.storageBytes = stats.storageBytes;
+      persistenceStatus.memory.lastArchivedAt = stats.lastArchivedAt;
+      persistenceStatus.memory.lastSummaryAt = stats.lastSummaryAt;
+    }
+    persistenceStatus.memory.activeMemories = state.structuredMemories.length;
+
+    const failures = results.filter((r) => r.status === 'rejected').length;
+    if (failures === results.length) {
+      pendingArchiveEvents.unshift(...events.slice(0, 5000));
+      throw new Error('Archivio memoria PostgreSQL non raggiungibile');
+    }
+    if (failures > 0) {
+      // Keep cursor: next save retries missing mirror; dedupe prevents duplicates.
+      console.error('[DB] Archivio memoria mirror incompleto; ritento al prossimo save senza duplicati.');
+      return;
+    }
+    if (events.length) {
+      const maxTs = Math.max(...events.map((e) => Date.parse(e.timestamp)).filter(Number.isFinite));
+      if (Number.isFinite(maxTs)) state.memoryArchiveCursorAt = new Date(maxTs).toISOString();
+    }
+    for (const summary of summaries) {
+      const signature = `${summary.scope}:${summary.periodEnd}:${summary.sourceCount}`;
+      if (!state.memorySummaries.some((x) => x.startsWith(`[${signature}]`))) {
+        state.memorySummaries.unshift(`[${signature}] ${summary.text}`);
+      }
+    }
+    state.memorySummaries = state.memorySummaries.slice(0, 200);
+  })().finally(() => { archiveMaintenanceInFlight = null; });
+  return archiveMaintenanceInFlight;
+}
+
+export async function searchArchivedMemory(query: string, agentId?: string): Promise<RagDocument[]> {
+  const targets = [backupPool, pool].filter((x): x is Pool => Boolean(x));
+  const merged = new Map<string, RagDocument>();
+  for (const target of targets) {
+    try {
+      for (const doc of await searchMemoryArchive(target, query, { agentId, limit: 8 })) {
+        if (!merged.has(doc.id)) merged.set(doc.id, doc);
+      }
+      if (merged.size) break; // Neon backup is permanent archive; primary is fallback.
+    } catch {
+      console.error('[DB] Ricerca archivio memoria fallita su una copia; provo altra copia/memoria attiva.');
+    }
+  }
+  return [...merged.values()].slice(0, 10);
+}
+
 function configuredWriters(): StateWriter[] {
   const writers: StateWriter[] = [];
   if (pool) writers.push((state) => savePostgresStateToPool(pool!, state, 'primario'));
@@ -520,6 +694,7 @@ export async function flushPersistence(): Promise<void> {
     return;
   }
   saveDirty = false;
+  await runMemoryArchiveMaintenance().catch(() => console.error('[DB] Manutenzione archivio memoria incompleta; stato attivo resta salvato/mirrorato.'));
   const snapshot = deserializeState(serializeState(cachedState)) ?? cachedState;
   saveInFlight = (async () => {
     const results = await mirrorStateToStores(snapshot, configuredWriters());
@@ -601,6 +776,7 @@ export async function initPersistence(): Promise<PersistentDbState> {
   if (chosen.source === 'postgres') persistenceStatus.lastSavedAt = chosen.updatedAt;
   if (chosen.source === 'backup') persistenceStatus.backupLastSavedAt = chosen.updatedAt;
 
+  await runMemoryArchiveMaintenance(true).catch(() => console.error('[DB] Backfill archivio memoria incompleto; memoria attiva caricata, ritento ai prossimi save.'));
   // Reconcile/mirror at startup: backup rescues empty/stale primary; primary fills empty/stale backup.
   const needsMirror =
     chosen.source !== 'postgres' ||
@@ -705,8 +881,8 @@ export function appendAgentMemory(
   const nowIso = new Date().toISOString();
   const stamp = nowIso.slice(0, 16).replace('T', ' ');
   agent.memoryNotes.unshift(`[${stamp} UTC] ${cleanNote}`);
-  if (agent.memoryNotes.length > 60) {
-    agent.memoryNotes = agent.memoryNotes.slice(0, 300);
+  if (agent.memoryNotes.length > ACTIVE_AGENT_NOTES_CAP) {
+    agent.memoryNotes = agent.memoryNotes.slice(0, ACTIVE_AGENT_NOTES_CAP);
   }
   agent.updatedAt = nowIso;
 
@@ -720,7 +896,9 @@ export function appendAgentMemory(
     timestamp: nowIso,
   });
   state.structuredMemories.unshift(entry);
-  if (state.structuredMemories.length > 5000) {
-    state.structuredMemories = state.structuredMemories.slice(0, 5000);
+  pendingArchiveEvents.push(structuredMemoryToArchiveEvent(entry));
+  if (state.structuredMemories.length > ACTIVE_MEMORY_CAP) {
+    // Oldest leaves active JSONB only after archive maintenance; archive table has no auto-delete.
+    state.structuredMemories = state.structuredMemories.slice(0, ACTIVE_MEMORY_CAP);
   }
 }
