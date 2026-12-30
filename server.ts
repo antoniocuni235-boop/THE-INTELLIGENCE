@@ -30,6 +30,7 @@ import {
   runStudyCycle,
   serializeOfficeState,
   testMt5BridgeConnection,
+  closeAllMt5BridgePositions,
 } from './server/tradingEngine';
 import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
 import type { BacktestStrategyKey } from './src/shared/indicators';
@@ -246,9 +247,7 @@ async function startServer() {
         executionReport = resClose.report;
       } else if (directive.triggerBackendJob === 'CHECK_MT5') {
         const mt5 = await testMt5BridgeConnection();
-        if (mt5.connected) {
-          state.mt5HeartbeatAt = new Date().toISOString();
-        }
+        state.mt5HeartbeatAt = mt5.connected ? new Date().toISOString() : null;
         appendAuditLog(state, {
           category: 'MT5',
           agentId: 'mt5_engineer',
@@ -318,12 +317,14 @@ async function startServer() {
       } else if (directive.triggerBackendJob === 'KILL_SWITCH') {
         state.killSwitchActive = true;
         state.tradingHoldActive = true;
-        executionReport = 'KILL SWITCH ATTIVATO: tutti i nuovi ordini PAPER/MT5 Demo sono bloccati immediatamente.';
+        const closeAll = await closeAllMt5BridgePositions();
+        if (!closeAll.attempted || !closeAll.ok) state.mt5HeartbeatAt = closeAll.attempted ? state.mt5HeartbeatAt : null;
+        executionReport = `KILL SWITCH ATTIVATO: tutti i nuovi ordini PAPER/MT5 Demo sono bloccati immediatamente. ${closeAll.message}`;
         appendAuditLog(state, {
           category: 'SISTEMA',
           agentId: 'risk_manager',
           agentName: '15 Chiara Bellini (Risk Manager)',
-          message: 'KILL SWITCH ATTIVATO dal proprietario via chat. Nuovi ordini bloccati.',
+          message: `KILL SWITCH ATTIVATO dal proprietario via chat. Nuovi ordini bloccati. ${closeAll.message}`,
         });
       } else if (directive.triggerBackendJob === 'RESUME_TRADING') {
         state.killSwitchActive = false;
@@ -712,9 +713,7 @@ async function startServer() {
   // POST test MT5 Demo bridge
   app.post('/api/mt5/test', async (_req, res) => {
     const mt5 = await testMt5BridgeConnection();
-    if (mt5.connected) {
-      state.mt5HeartbeatAt = new Date().toISOString();
-    }
+    state.mt5HeartbeatAt = mt5.connected ? new Date().toISOString() : null;
     appendAuditLog(state, {
       category: 'MT5',
       agentId: 'mt5_engineer',
@@ -785,13 +784,18 @@ async function startServer() {
   });
 
   // POST toggle emergency Kill Switch
-  app.post('/api/kill-switch', (req, res) => {
+  app.post('/api/kill-switch', async (req, res) => {
     const next = typeof req.body?.active === 'boolean' ? req.body.active : !state.killSwitchActive;
     state.killSwitchActive = next;
     state.tradingHoldActive = next;
     if (!next) state.researchModeActive = false;
+    let closeAll = null as Awaited<ReturnType<typeof closeAllMt5BridgePositions>> | null;
+    if (next) {
+      closeAll = await closeAllMt5BridgePositions();
+      if (!closeAll.attempted) state.mt5HeartbeatAt = null;
+    }
     const msg = next
-      ? 'KILL SWITCH ATTIVATO: nuovi ordini bloccati immediatamente.'
+      ? `KILL SWITCH ATTIVATO: nuovi ordini bloccati immediatamente. ${closeAll?.message ?? ''}`.trim()
       : 'Kill Switch disattivato: controlli di mercato ripresi nei limiti di rischio.';
     appendAuditLog(state, {
       category: 'SISTEMA',
@@ -800,7 +804,7 @@ async function startServer() {
       message: msg,
     });
     saveDb(state);
-    res.json({ ok: true, active: next, message: msg, state: serializeOfficeState(state) });
+    res.json({ ok: true, active: next, message: msg, mt5CloseAll: closeAll, state: serializeOfficeState(state) });
   });
 
   // POST MT5 exact lot size calculator

@@ -134,3 +134,16 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 - **Grafica 3D**: basata su WebGL/Three.js nel browser; non raggiunge il fotorealismo nativo di Unreal Engine 5 / MetaHuman.
 - **Ricerca YouTube / libri**: integrazione basata su metadati e fonti pubbliche aperte (arXiv, Wikipedia, GitHub API); nessuna trascrizione completa video o download di opere protette da copyright.
 - **Database attuale**: JSON atomico con backup rotanti in `data/backups/`, adatto a singola istanza; migrazione a PostgreSQL/Redis consigliata per deploy multi-replica ad alto carico.
+
+
+## Fase A — correzioni e persistenza (2026-12-30)
+
+- Kill Switch API/chat chiama `POST ${MT5_BRIDGE_URL}/close-all` (timeout 10s, audit log, solo posizioni magic `240301` lato bridge, solo DEMO).
+- Heartbeat MT5 aggiornato/azzerato ad ogni scan periodico: `/api/health` e verification-report riflettono bridge reale.
+- `OWNER_API_TOKEN`: campo frontend in MT5 & Regole, token solo in memoria JS di sessione (mai localStorage), helper `src/api.ts` aggiunge `Authorization` alle POST `/api/*`.
+- Lotti Python allineati al web: `lossPerLot = ticks*tickValue + MT5_COMMISSION_PER_LOT` (default 7).
+- Snippet pagina MT5 importati `?raw` dai file completi `mt5/` (fonte unica).
+- Persistenza: montare volume persistente su `/app/data` e `DB_PATH=/app/data/office-db.json`, oppure migrare a PostgreSQL/Cloud SQL/Supabase. Senza volume su hosting stateless dati si azzerano ad ogni riavvio/deploy.
+- CI riproducibile: `package-lock.json` + `npm ci`; Office3D lazy-loaded.
+- EA DemoGuard blocco attivo opzionale (`InpActiveClose=true`): chiude solo DEMO + magic `240301` su daily-loss o SL/TP mancanti; mai posizioni manuali/altri magic.
+- Soldi reali sempre bloccati: `realMoneyLocked=true`, bridge/EA solo `ACCOUNT_TRADE_MODE_DEMO`.
