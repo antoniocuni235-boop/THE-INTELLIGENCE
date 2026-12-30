@@ -346,7 +346,7 @@ export default function App() {
       >
         <div
           className={`max-w-[1600px] mx-auto px-3 sm:px-5 flex items-center justify-between gap-3 sm:gap-6 ${
-            isOfficeFullScreen ? 'h-11' : 'h-14'
+            isOfficeFullScreen ? 'h-9 sm:h-11' : 'h-14'
           }`}
         >
           <a
@@ -355,7 +355,7 @@ export default function App() {
               e.preventDefault();
               setActiveTab('ufficio');
             }}
-            className={`text-sm sm:text-base font-bold tracking-tight whitespace-nowrap shrink-0 ${
+            className={`text-[13px] sm:text-base font-bold tracking-tight whitespace-nowrap shrink-0 ${
               isOfficeFullScreen ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
             }`}
           >
@@ -402,7 +402,7 @@ export default function App() {
                 type="button"
                 disabled={busy || !state}
                 onClick={handleTogglePause}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded border border-[#26406B] bg-[#14233C] text-[#F8FAFC] hover:bg-[#1E3356] disabled:opacity-50 whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs font-semibold rounded border border-[#26406B] bg-[#14233C] text-[#F8FAFC] hover:bg-[#1E3356] disabled:opacity-50 whitespace-nowrap"
               >
                 {state?.config.autoScanPaused ? (
                   <Play className="w-3.5 h-3.5 text-[#4ADE80]" />
@@ -435,7 +435,7 @@ export default function App() {
               key={t.key}
               type="button"
               onClick={() => setActiveTab(t.key)}
-              className={`px-1.5 py-2 text-[11px] font-semibold border-b-2 whitespace-nowrap shrink-0 ${
+              className={`px-1 py-1.5 text-[10.5px] font-semibold border-b-2 whitespace-nowrap shrink-0 ${
                 activeTab === t.key
                   ? isOfficeFullScreen
                     ? 'border-[#D4AF37] text-white'
