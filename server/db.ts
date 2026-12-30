@@ -81,6 +81,10 @@ export interface PersistenceStatus {
   lastSavedAt: string | null;
   lastLoadedAt: string | null;
   pendingSave: boolean;
+  backupConfigured: boolean;
+  backupHealthy: boolean;
+  backupLastSavedAt: string | null;
+  backupLastLoadedAt: string | null;
 }
 
 const persistenceStatus: PersistenceStatus = {
@@ -90,6 +94,10 @@ const persistenceStatus: PersistenceStatus = {
   lastSavedAt: null,
   lastLoadedAt: null,
   pendingSave: false,
+  backupConfigured: Boolean(process.env.BACKUP_DATABASE_URL?.trim()),
+  backupHealthy: false,
+  backupLastSavedAt: null,
+  backupLastLoadedAt: null,
 };
 
 export function getPersistenceStatus(): PersistenceStatus {
@@ -283,6 +291,48 @@ export function chooseInitialState(
   return { state, source: 'seed' };
 }
 
+export interface StateCandidate {
+  state: PersistentDbState;
+  updatedAt: string | Date | null;
+  source: 'postgres' | 'backup' | 'file-migration';
+}
+
+function candidateTime(candidate: StateCandidate): number {
+  const value = candidate.updatedAt instanceof Date ? candidate.updatedAt.getTime() : Date.parse(candidate.updatedAt ?? '');
+  return Number.isFinite(value) ? value : 0;
+}
+
+/** Newest valid DB state wins; primary wins ties, backup rescues empty/stale primary. */
+export function chooseMostRecentState(
+  primary: StateCandidate | null,
+  backup: StateCandidate | null,
+  file: StateCandidate | null = null,
+): { state: PersistentDbState; source: StateCandidate['source'] | 'seed'; updatedAt: string | null } {
+  const candidates = [primary, backup, file].filter((c): c is StateCandidate => Boolean(c));
+  if (!candidates.length) {
+    const chosen = chooseInitialState(null, null);
+    return { state: chosen.state, source: 'seed', updatedAt: null };
+  }
+  const priority = { postgres: 3, backup: 2, 'file-migration': 1 } as const;
+  candidates.sort((a, b) => candidateTime(b) - candidateTime(a) || priority[b.source] - priority[a.source]);
+  const winner = candidates[0];
+  return {
+    state: winner.state,
+    source: winner.source,
+    updatedAt: winner.updatedAt instanceof Date ? winner.updatedAt.toISOString() : winner.updatedAt,
+  };
+}
+
+export type StateWriter = (state: PersistentDbState) => Promise<void>;
+
+/** Mirror one snapshot to every configured store; one failure does not block the other. */
+export async function mirrorStateToStores(
+  state: PersistentDbState,
+  writers: StateWriter[],
+): Promise<PromiseSettledResult<void>[]> {
+  return Promise.allSettled(writers.map((write) => write(state)));
+}
+
 export function trimState(state: PersistentDbState): PersistentDbState {
   // High finite safety caps: permanent memory without unbounded JSONB growth.
   if (state.auditLogs.length > 2000) state.auditLogs = state.auditLogs.slice(0, 2000);
@@ -336,6 +386,7 @@ export function loadDb(): PersistentDbState {
 }
 
 let pool: Pool | null = null;
+let backupPool: Pool | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let saveInFlight: Promise<void> | null = null;
 let saveDirty = false;
@@ -345,11 +396,62 @@ function databaseStateId(): string {
   return /^[a-zA-Z0-9_-]{1,64}$/.test(raw) ? raw : 'main';
 }
 
-async function savePostgresState(state: PersistentDbState): Promise<void> {
-  if (!pool) return;
-  const client: PoolClient = await pool.connect();
+function createPool(connectionString: string, sslEnv: string | undefined, label: 'primario' | 'backup'): Pool {
+  const sslSetting = sslEnv?.trim().toLowerCase();
+  const created = new Pool({
+    connectionString,
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    ...(sslSetting === 'true' || sslSetting === 'require'
+      ? { ssl: { rejectUnauthorized: false } }
+      : sslSetting === 'false'
+        ? { ssl: false }
+        : {}),
+  });
+  created.on('error', () => {
+    if (label === 'backup') persistenceStatus.backupHealthy = false;
+    else persistenceStatus.healthy = false;
+    console.error(`[DB] Errore pool PostgreSQL ${label}; altra copia/fallback resta attivo.`);
+  });
+  return created;
+}
+
+async function ensureStateTable(target: Pool): Promise<void> {
+  await target.query(`
+    CREATE TABLE IF NOT EXISTS centramind_state (
+      id text PRIMARY KEY,
+      state jsonb NOT NULL,
+      schema_version integer NOT NULL,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )
+  `);
+}
+
+async function readPostgresCandidate(
+  target: Pool,
+  source: 'postgres' | 'backup',
+): Promise<StateCandidate | null> {
+  await ensureStateTable(target);
+  const result = await target.query<{ state: Partial<PersistentDbState>; updated_at: Date | string }>(
+    'SELECT state, updated_at FROM centramind_state WHERE id = $1',
+    [databaseStateId()],
+  );
+  if (!result.rows[0]) return null;
+  const state = normalizeState(result.rows[0].state);
+  return state ? { state, updatedAt: result.rows[0].updated_at, source } : null;
+}
+
+async function savePostgresStateToPool(
+  target: Pool,
+  state: PersistentDbState,
+  label: 'primario' | 'backup',
+): Promise<void> {
+  const client: PoolClient = await target.connect();
   try {
     await client.query('BEGIN');
+    await ensureStateTable(client as unknown as Pool);
     await client.query(
       `INSERT INTO centramind_state (id, state, schema_version, updated_at)
        VALUES ($1, $2::jsonb, $3, now())
@@ -360,26 +462,40 @@ async function savePostgresState(state: PersistentDbState): Promise<void> {
       [databaseStateId(), serializeState(state), state.schemaVersion],
     );
     await client.query('COMMIT');
-    persistenceStatus.healthy = true;
-    persistenceStatus.lastSavedAt = new Date().toISOString();
+    const now = new Date().toISOString();
+    if (label === 'backup') {
+      persistenceStatus.backupHealthy = true;
+      persistenceStatus.backupLastSavedAt = now;
+    } else {
+      persistenceStatus.healthy = true;
+      persistenceStatus.lastSavedAt = now;
+    }
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);
-    persistenceStatus.healthy = false;
+    if (label === 'backup') persistenceStatus.backupHealthy = false;
+    else persistenceStatus.healthy = false;
     throw err;
   } finally {
     client.release();
   }
 }
 
+function configuredWriters(): StateWriter[] {
+  const writers: StateWriter[] = [];
+  if (pool) writers.push((state) => savePostgresStateToPool(pool!, state, 'primario'));
+  if (backupPool) writers.push((state) => savePostgresStateToPool(backupPool!, state, 'backup'));
+  return writers;
+}
+
 function schedulePostgresSave(): void {
-  if (!pool || persistenceStatus.mode !== 'postgres') return;
+  if (!pool && !backupPool) return;
   saveDirty = true;
   persistenceStatus.pendingSave = true;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveTimer = null;
     void flushPersistence().catch(() => {
-      console.error('[DB] Salvataggio PostgreSQL fallito; copia file locale conservata.');
+      console.error('[DB] Mirror PostgreSQL incompleto; copia riuscita/file locale conservati, ritento al prossimo save.');
     });
   }, 300);
   saveTimer.unref?.();
@@ -390,7 +506,7 @@ export async function flushPersistence(): Promise<void> {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  if (!pool || persistenceStatus.mode !== 'postgres' || !cachedState) {
+  if ((!pool && !backupPool) || !cachedState) {
     persistenceStatus.pendingSave = false;
     return;
   }
@@ -405,93 +521,112 @@ export async function flushPersistence(): Promise<void> {
   }
   saveDirty = false;
   const snapshot = deserializeState(serializeState(cachedState)) ?? cachedState;
-  saveInFlight = savePostgresState(snapshot)
-    .catch((err) => {
+  saveInFlight = (async () => {
+    const results = await mirrorStateToStores(snapshot, configuredWriters());
+    const failures = results.filter((r) => r.status === 'rejected');
+    if (failures.length) {
       saveDirty = true;
-      throw err;
-    })
-    .finally(() => {
-      saveInFlight = null;
-      persistenceStatus.pendingSave = saveDirty;
-    });
+      throw new Error(`Mirror PostgreSQL incompleto: ${failures.length}/${results.length} destinazioni fallite`);
+    }
+  })().finally(() => {
+    saveInFlight = null;
+    persistenceStatus.pendingSave = saveDirty;
+  });
   await saveInFlight;
   if (saveDirty) await flushPersistence();
 }
 
 export async function initPersistence(): Promise<PersistentDbState> {
   const databaseUrl = process.env.DATABASE_URL?.trim();
+  const backupDatabaseUrl = process.env.BACKUP_DATABASE_URL?.trim();
   persistenceStatus.databaseConfigured = Boolean(databaseUrl);
-  if (!databaseUrl) {
+  persistenceStatus.backupConfigured = Boolean(backupDatabaseUrl);
+  persistenceStatus.backupHealthy = false;
+
+  if (!databaseUrl && !backupDatabaseUrl) {
     persistenceStatus.mode = 'file';
     persistenceStatus.healthy = true;
     return loadDb();
   }
 
-  const sslSetting = process.env.DATABASE_SSL?.trim().toLowerCase();
-  pool = new Pool({
-    connectionString: databaseUrl,
-    max: 3,
-    connectionTimeoutMillis: 10_000,
-    idleTimeoutMillis: 30_000,
-    ...(sslSetting === 'true' || sslSetting === 'require'
-      ? { ssl: { rejectUnauthorized: false } }
-      : sslSetting === 'false'
-        ? { ssl: false }
-        : {}),
-  });
-  pool.on('error', () => {
-    persistenceStatus.healthy = false;
-    console.error('[DB] Errore pool PostgreSQL; fallback file locale attivo.');
-  });
-
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS centramind_state (
-        id text PRIMARY KEY,
-        state jsonb NOT NULL,
-        schema_version integer NOT NULL,
-        created_at timestamptz NOT NULL DEFAULT now(),
-        updated_at timestamptz NOT NULL DEFAULT now()
-      )
-    `);
-    const result = await pool.query<{ state: Partial<PersistentDbState> }>(
-      'SELECT state FROM centramind_state WHERE id = $1',
-      [databaseStateId()],
+  if (databaseUrl) pool = createPool(databaseUrl, process.env.DATABASE_SSL, 'primario');
+  if (backupDatabaseUrl) {
+    backupPool = createPool(
+      backupDatabaseUrl,
+      process.env.BACKUP_DATABASE_SSL ?? process.env.DATABASE_SSL,
+      'backup',
     );
-    const postgresState = result.rows[0] ? normalizeState(result.rows[0].state) : null;
-    const chosen = chooseInitialState(postgresState, postgresState ? null : loadFileState());
-    cachedState = trimState(chosen.state);
-    persistenceStatus.mode = 'postgres';
-    persistenceStatus.healthy = true;
-    persistenceStatus.lastLoadedAt = new Date().toISOString();
-    if (chosen.source !== 'postgres') {
-      saveDirty = true;
-      await flushPersistence();
-      console.log(`[DB] Memoria permanente PostgreSQL pronta (${chosen.source}).`);
-    } else {
-      persistenceStatus.lastSavedAt = persistenceStatus.lastLoadedAt;
-      console.log('[DB] Memoria permanente PostgreSQL caricata.');
-    }
-    try {
-      saveFileState(cachedState);
-    } catch {
-      console.warn('[DB] Mirror file locale non scrivibile; PostgreSQL resta primario.');
-    }
-    return cachedState;
-  } catch {
-    persistenceStatus.mode = 'file';
-    persistenceStatus.healthy = false;
-    console.error('[DB] PostgreSQL non raggiungibile/non valido; uso file locale senza perdere lo stato.');
-    await pool.end().catch(() => undefined);
-    pool = null;
-    return loadDb();
   }
+
+  let primaryCandidate: StateCandidate | null = null;
+  let backupCandidate: StateCandidate | null = null;
+  let primaryReadOk = false;
+  let backupReadOk = false;
+
+  if (pool) {
+    try {
+      primaryCandidate = await readPostgresCandidate(pool, 'postgres');
+      primaryReadOk = true;
+      persistenceStatus.healthy = true;
+    } catch {
+      persistenceStatus.healthy = false;
+      console.error('[DB] PostgreSQL primario non raggiungibile/non valido; provo backup permanente.');
+    }
+  }
+  if (backupPool) {
+    try {
+      backupCandidate = await readPostgresCandidate(backupPool, 'backup');
+      backupReadOk = true;
+      persistenceStatus.backupHealthy = true;
+      if (backupCandidate) persistenceStatus.backupLastLoadedAt = new Date().toISOString();
+    } catch {
+      persistenceStatus.backupHealthy = false;
+      console.error('[DB] PostgreSQL backup non raggiungibile/non valido; primario/file restano attivi.');
+    }
+  }
+
+  const fileState = !primaryCandidate && !backupCandidate ? loadFileState() : null;
+  let fileCandidate: StateCandidate | null = null;
+  if (fileState) {
+    let updatedAt: string | null = null;
+    try { updatedAt = fs.statSync(DB_FILE_PATH).mtime.toISOString(); } catch { /* seed/file senza mtime */ }
+    fileCandidate = { state: fileState, updatedAt, source: 'file-migration' };
+  }
+
+  const chosen = chooseMostRecentState(primaryCandidate, backupCandidate, fileCandidate);
+  cachedState = trimState(chosen.state);
+  const anyDbReadOk = primaryReadOk || backupReadOk;
+  persistenceStatus.mode = anyDbReadOk ? 'postgres' : 'file';
+  persistenceStatus.lastLoadedAt = new Date().toISOString();
+  if (chosen.source === 'postgres') persistenceStatus.lastSavedAt = chosen.updatedAt;
+  if (chosen.source === 'backup') persistenceStatus.backupLastSavedAt = chosen.updatedAt;
+
+  // Reconcile/mirror at startup: backup rescues empty/stale primary; primary fills empty/stale backup.
+  const needsMirror =
+    chosen.source !== 'postgres' ||
+    Boolean(backupPool && (!backupCandidate || candidateTime(backupCandidate) < candidateTime(primaryCandidate!))) ||
+    Boolean(pool && !primaryCandidate);
+  if (needsMirror && (pool || backupPool)) {
+    saveDirty = true;
+    await flushPersistence().catch(() => {
+      console.error('[DB] Mirror iniziale incompleto; stato caricato conservato, health segnala destinazione fallita.');
+    });
+  }
+  console.log(`[DB] Memoria caricata da ${chosen.source}; mirror backup ${backupPool ? 'configurato' : 'non configurato'}.`);
+  try {
+    saveFileState(cachedState);
+  } catch {
+    console.warn('[DB] Mirror file locale non scrivibile; PostgreSQL resta primario.');
+  }
+  return cachedState;
 }
 
 export async function closePersistence(): Promise<void> {
   await flushPersistence().catch(() => undefined);
   if (pool) await pool.end().catch(() => undefined);
+  if (backupPool) await backupPool.end().catch(() => undefined);
   pool = null;
+  backupPool = null;
 }
 
 export function saveDb(state: PersistentDbState): void {
