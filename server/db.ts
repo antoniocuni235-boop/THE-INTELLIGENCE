@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { Pool, type PoolClient } from 'pg';
 import { DEFAULT_CONFIG } from '../src/shared/riskEngine';
 import { createInitialAgents } from '../src/shared/rosterAndLibrary';
 import { INITIAL_KNOWLEDGE_BASE } from '../src/shared/initialKnowledge';
@@ -70,6 +71,30 @@ function resolveDbPath(): string {
 }
 
 export const DB_FILE_PATH = resolveDbPath();
+
+export type PersistenceMode = 'postgres' | 'file';
+
+export interface PersistenceStatus {
+  mode: PersistenceMode;
+  databaseConfigured: boolean;
+  healthy: boolean;
+  lastSavedAt: string | null;
+  lastLoadedAt: string | null;
+  pendingSave: boolean;
+}
+
+const persistenceStatus: PersistenceStatus = {
+  mode: 'file',
+  databaseConfigured: Boolean(process.env.DATABASE_URL?.trim()),
+  healthy: true,
+  lastSavedAt: null,
+  lastLoadedAt: null,
+  pendingSave: false,
+};
+
+export function getPersistenceStatus(): PersistenceStatus {
+  return { ...persistenceStatus, pendingSave: persistenceStatus.pendingSave || saveTimer !== null || saveInFlight !== null };
+}
 
 export function createEmptyState(): PersistentDbState {
   const now = new Date().toISOString();
@@ -169,96 +194,320 @@ function seedInitialKnowledge(agents: Agent[], structuredMemories: StructuredMem
       const ag = agents.find((a) => a.id === item.agentId);
       if (ag && !ag.memoryNotes.some((n) => n.includes(item.text.slice(0, 36)))) {
         ag.memoryNotes.unshift(`[BASE DI CONOSCENZA] ${item.text}`);
-        if (ag.memoryNotes.length > 60) ag.memoryNotes = ag.memoryNotes.slice(0, 60);
+        if (ag.memoryNotes.length > 60) ag.memoryNotes = ag.memoryNotes.slice(0, 300);
       }
     }
   }
-  return [...structuredMemories, ...added].slice(0, 360);
+  return [...structuredMemories, ...added].slice(0, 5000);
 }
 
-export function loadDb(): PersistentDbState {
-  if (cachedState) return cachedState;
+export function normalizeState(parsed: Partial<PersistentDbState> | null | undefined): PersistentDbState | null {
+  if (!parsed || !Array.isArray(parsed.agents) || parsed.agents.length < 24) return null;
+  const mergedAgents = mergeAgentsWithV2Roster(parsed.agents);
+  const rawLoaded: StructuredMemoryEntry[] = Array.isArray(parsed.structuredMemories)
+    ? [...parsed.structuredMemories]
+    : [];
+  if (rawLoaded.length === 0) {
+    for (const ag of mergedAgents) {
+      for (const rawNote of ag.memoryNotes.slice(0, 3)) {
+        const cleaned = rawNote.replace(/^\[[^\]]+\]\s*/, '').trim();
+        if (!cleaned) continue;
+        rawLoaded.push(
+          createStructuredMemoryEntry({
+            agentId: ag.id,
+            text: cleaned,
+            source: `${ag.codeNumber ? `${ag.codeNumber} ` : ''}${ag.name} (${ag.role})`,
+            reliability: 'ALTA',
+            context: 'SISTEMA',
+          }),
+        );
+      }
+    }
+    rawLoaded.splice(120);
+  }
+  const loadedStructured = seedInitialKnowledge(mergedAgents, rawLoaded);
+  const empty = createEmptyState();
+  return {
+    ...empty,
+    ...parsed,
+    schemaVersion: 4,
+    agents: mergedAgents,
+    markets: Array.isArray(parsed.markets) ? parsed.markets : [],
+    news: Array.isArray(parsed.news) ? parsed.news : [],
+    studies: Array.isArray(parsed.studies) ? parsed.studies : [],
+    decisions: Array.isArray(parsed.decisions) ? parsed.decisions : [],
+    paperTrades: Array.isArray(parsed.paperTrades) ? parsed.paperTrades : [],
+    messages: Array.isArray(parsed.messages) ? parsed.messages : [],
+    agentDialogues: Array.isArray(parsed.agentDialogues) ? parsed.agentDialogues : [],
+    auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : empty.auditLogs,
+    ownerActions: Array.isArray(parsed.ownerActions) ? parsed.ownerActions : [],
+    tradeReviews: Array.isArray(parsed.tradeReviews) ? parsed.tradeReviews : [],
+    structuredMemories: loadedStructured,
+    killSwitchActive: Boolean(parsed.killSwitchActive),
+    tradingHoldActive: Boolean(parsed.tradingHoldActive),
+    researchModeActive: Boolean(parsed.researchModeActive),
+    pendingRiskConfirmation: parsed.pendingRiskConfirmation ?? null,
+    mt5HeartbeatAt: parsed.mt5HeartbeatAt ?? null,
+    config: {
+      ...DEFAULT_CONFIG,
+      ...(parsed.config ?? {}),
+      maxRiskPerTradePct: Math.min(2.0, Math.max(0.25, Number(parsed.config?.maxRiskPerTradePct ?? 1.0))),
+      paperSimulationRiskPct: Math.min(100, Math.max(0.25, Number(parsed.config?.paperSimulationRiskPct ?? 1.0))),
+      realMoneyLocked: true,
+    },
+  };
+}
 
+export function serializeState(state: PersistentDbState): string {
+  return JSON.stringify(state);
+}
+
+export function deserializeState(raw: string | Partial<PersistentDbState>): PersistentDbState | null {
   try {
-    if (fs.existsSync(DB_FILE_PATH)) {
-      const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
-      const parsed = JSON.parse(raw) as Partial<PersistentDbState>;
-      if (parsed && Array.isArray(parsed.agents) && parsed.agents.length >= 24) {
-        const mergedAgents = mergeAgentsWithV2Roster(parsed.agents);
-        const rawLoaded: StructuredMemoryEntry[] = Array.isArray(parsed.structuredMemories)
-          ? parsed.structuredMemories
-          : [];
-        if (rawLoaded.length === 0) {
-          for (const ag of mergedAgents) {
-            for (const rawNote of ag.memoryNotes.slice(0, 3)) {
-              const cleaned = rawNote.replace(/^\[[^\]]+\]\s*/, '').trim();
-              if (!cleaned) continue;
-              rawLoaded.push(
-                createStructuredMemoryEntry({
-                  agentId: ag.id,
-                  text: cleaned,
-                  source: `${ag.codeNumber ? `${ag.codeNumber} ` : ''}${ag.name} (${ag.role})`,
-                  reliability: 'ALTA',
-                  context: 'SISTEMA',
-                }),
-              );
-            }
-          }
-          rawLoaded.splice(120);
-        }
-        const loadedStructured = seedInitialKnowledge(mergedAgents, rawLoaded);
-        cachedState = {
-          ...createEmptyState(),
-          ...parsed,
-          schemaVersion: 3,
-          agents: mergedAgents,
-          agentDialogues: Array.isArray(parsed.agentDialogues) ? parsed.agentDialogues : [],
-          structuredMemories: loadedStructured,
-          killSwitchActive: Boolean(parsed.killSwitchActive),
-          tradingHoldActive: Boolean(parsed.tradingHoldActive),
-          researchModeActive: Boolean(parsed.researchModeActive),
-          pendingRiskConfirmation: parsed.pendingRiskConfirmation ?? null,
-          mt5HeartbeatAt: parsed.mt5HeartbeatAt ?? null,
-          config: {
-            ...DEFAULT_CONFIG,
-            ...(parsed.config ?? {}),
-            maxRiskPerTradePct: Math.min(2.0, Math.max(0.25, Number(parsed.config?.maxRiskPerTradePct ?? 1.0))),
-            paperSimulationRiskPct: Math.min(100, Math.max(0.25, Number(parsed.config?.paperSimulationRiskPct ?? 1.0))),
-            realMoneyLocked: true,
-          },
-        };
-        return cachedState;
-      }
-    }
-  } catch (err) {
-    console.error('[DB] Errore lettura database esistente, ricreo stato pulito:', err);
+    const parsed = typeof raw === 'string' ? (JSON.parse(raw) as Partial<PersistentDbState>) : raw;
+    return normalizeState(parsed);
+  } catch {
+    return null;
   }
-
-  cachedState = createEmptyState();
-  cachedState.structuredMemories = seedInitialKnowledge(cachedState.agents, cachedState.structuredMemories);
-  saveDb(cachedState);
-  return cachedState;
 }
 
-export function saveDb(state: PersistentDbState): void {
-  cachedState = state;
-  if (state.auditLogs.length > 400) state.auditLogs = state.auditLogs.slice(0, 400);
-  if (state.messages.length > 200) state.messages = state.messages.slice(-200);
-  if (state.agentDialogues.length > 120) state.agentDialogues = state.agentDialogues.slice(0, 120);
-  if (state.decisions.length > 200) state.decisions = state.decisions.slice(0, 200);
-  if (state.studies.length > 200) state.studies = state.studies.slice(0, 200);
-  if (state.ownerActions.length > 150) state.ownerActions = state.ownerActions.slice(0, 150);
-  if (state.tradeReviews.length > 150) state.tradeReviews = state.tradeReviews.slice(0, 150);
-  if (state.structuredMemories.length > 360) state.structuredMemories = state.structuredMemories.slice(0, 360);
+/** PostgreSQL wins; an existing local file is migrated only when PostgreSQL is empty. */
+export function chooseInitialState(
+  postgresState: PersistentDbState | null,
+  fileState: PersistentDbState | null,
+): { state: PersistentDbState; source: 'postgres' | 'file-migration' | 'seed' } {
+  if (postgresState) return { state: postgresState, source: 'postgres' };
+  if (fileState) return { state: fileState, source: 'file-migration' };
+  const state = createEmptyState();
+  state.structuredMemories = seedInitialKnowledge(state.agents, state.structuredMemories);
+  return { state, source: 'seed' };
+}
 
-  const dir = path.dirname(DB_FILE_PATH);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+export function trimState(state: PersistentDbState): PersistentDbState {
+  // High finite safety caps: permanent memory without unbounded JSONB growth.
+  if (state.auditLogs.length > 2000) state.auditLogs = state.auditLogs.slice(0, 2000);
+  if (state.messages.length > 1000) state.messages = state.messages.slice(-1000);
+  if (state.agentDialogues.length > 1000) state.agentDialogues = state.agentDialogues.slice(0, 1000);
+  if (state.decisions.length > 1000) state.decisions = state.decisions.slice(0, 1000);
+  if (state.studies.length > 1000) state.studies = state.studies.slice(0, 1000);
+  if (state.ownerActions.length > 1000) state.ownerActions = state.ownerActions.slice(0, 1000);
+  if (state.tradeReviews.length > 1000) state.tradeReviews = state.tradeReviews.slice(0, 1000);
+  if (state.structuredMemories.length > 5000) state.structuredMemories = state.structuredMemories.slice(0, 5000);
+  for (const agent of state.agents) {
+    if (agent.memoryNotes.length > 300) agent.memoryNotes = agent.memoryNotes.slice(0, 300);
   }
+  state.config.realMoneyLocked = true;
+  return state;
+}
+
+function loadFileState(): PersistentDbState | null {
+  try {
+    if (!fs.existsSync(DB_FILE_PATH)) return null;
+    return deserializeState(fs.readFileSync(DB_FILE_PATH, 'utf-8'));
+  } catch (err) {
+    console.error('[DB] File locale non leggibile; conservo copia corrotta e uso fallback sicuro.');
+    try {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.copyFileSync(DB_FILE_PATH, `${DB_FILE_PATH}.corrupt-${stamp}`);
+    } catch {
+      // Original file remains untouched if the safety copy cannot be made.
+    }
+    return null;
+  }
+}
+
+function saveFileState(state: PersistentDbState): void {
+  const dir = path.dirname(DB_FILE_PATH);
+  fs.mkdirSync(dir, { recursive: true });
   const tmpPath = `${DB_FILE_PATH}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf-8');
   fs.renameSync(tmpPath, DB_FILE_PATH);
   maybeWriteBackup(DB_FILE_PATH);
+}
+
+export function loadDb(): PersistentDbState {
+  if (cachedState) return cachedState;
+  const chosen = chooseInitialState(null, loadFileState());
+  cachedState = trimState(chosen.state);
+  persistenceStatus.mode = 'file';
+  persistenceStatus.lastLoadedAt = new Date().toISOString();
+  if (chosen.source === 'seed') saveDb(cachedState);
+  return cachedState;
+}
+
+let pool: Pool | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let saveInFlight: Promise<void> | null = null;
+let saveDirty = false;
+
+function databaseStateId(): string {
+  const raw = process.env.DATABASE_STATE_ID?.trim() || 'main';
+  return /^[a-zA-Z0-9_-]{1,64}$/.test(raw) ? raw : 'main';
+}
+
+async function savePostgresState(state: PersistentDbState): Promise<void> {
+  if (!pool) return;
+  const client: PoolClient = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO centramind_state (id, state, schema_version, updated_at)
+       VALUES ($1, $2::jsonb, $3, now())
+       ON CONFLICT (id) DO UPDATE
+       SET state = EXCLUDED.state,
+           schema_version = EXCLUDED.schema_version,
+           updated_at = now()`,
+      [databaseStateId(), serializeState(state), state.schemaVersion],
+    );
+    await client.query('COMMIT');
+    persistenceStatus.healthy = true;
+    persistenceStatus.lastSavedAt = new Date().toISOString();
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    persistenceStatus.healthy = false;
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+function schedulePostgresSave(): void {
+  if (!pool || persistenceStatus.mode !== 'postgres') return;
+  saveDirty = true;
+  persistenceStatus.pendingSave = true;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void flushPersistence().catch(() => {
+      console.error('[DB] Salvataggio PostgreSQL fallito; copia file locale conservata.');
+    });
+  }, 300);
+  saveTimer.unref?.();
+}
+
+export async function flushPersistence(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (!pool || persistenceStatus.mode !== 'postgres' || !cachedState) {
+    persistenceStatus.pendingSave = false;
+    return;
+  }
+  if (saveInFlight) {
+    await saveInFlight;
+    if (saveDirty) return flushPersistence();
+    return;
+  }
+  if (!saveDirty) {
+    persistenceStatus.pendingSave = false;
+    return;
+  }
+  saveDirty = false;
+  const snapshot = deserializeState(serializeState(cachedState)) ?? cachedState;
+  saveInFlight = savePostgresState(snapshot)
+    .catch((err) => {
+      saveDirty = true;
+      throw err;
+    })
+    .finally(() => {
+      saveInFlight = null;
+      persistenceStatus.pendingSave = saveDirty;
+    });
+  await saveInFlight;
+  if (saveDirty) await flushPersistence();
+}
+
+export async function initPersistence(): Promise<PersistentDbState> {
+  const databaseUrl = process.env.DATABASE_URL?.trim();
+  persistenceStatus.databaseConfigured = Boolean(databaseUrl);
+  if (!databaseUrl) {
+    persistenceStatus.mode = 'file';
+    persistenceStatus.healthy = true;
+    return loadDb();
+  }
+
+  const sslSetting = process.env.DATABASE_SSL?.trim().toLowerCase();
+  pool = new Pool({
+    connectionString: databaseUrl,
+    max: 3,
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+    ...(sslSetting === 'true' || sslSetting === 'require'
+      ? { ssl: { rejectUnauthorized: false } }
+      : sslSetting === 'false'
+        ? { ssl: false }
+        : {}),
+  });
+  pool.on('error', () => {
+    persistenceStatus.healthy = false;
+    console.error('[DB] Errore pool PostgreSQL; fallback file locale attivo.');
+  });
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS centramind_state (
+        id text PRIMARY KEY,
+        state jsonb NOT NULL,
+        schema_version integer NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now()
+      )
+    `);
+    const result = await pool.query<{ state: Partial<PersistentDbState> }>(
+      'SELECT state FROM centramind_state WHERE id = $1',
+      [databaseStateId()],
+    );
+    const postgresState = result.rows[0] ? normalizeState(result.rows[0].state) : null;
+    const chosen = chooseInitialState(postgresState, postgresState ? null : loadFileState());
+    cachedState = trimState(chosen.state);
+    persistenceStatus.mode = 'postgres';
+    persistenceStatus.healthy = true;
+    persistenceStatus.lastLoadedAt = new Date().toISOString();
+    if (chosen.source !== 'postgres') {
+      saveDirty = true;
+      await flushPersistence();
+      console.log(`[DB] Memoria permanente PostgreSQL pronta (${chosen.source}).`);
+    } else {
+      persistenceStatus.lastSavedAt = persistenceStatus.lastLoadedAt;
+      console.log('[DB] Memoria permanente PostgreSQL caricata.');
+    }
+    try {
+      saveFileState(cachedState);
+    } catch {
+      console.warn('[DB] Mirror file locale non scrivibile; PostgreSQL resta primario.');
+    }
+    return cachedState;
+  } catch {
+    persistenceStatus.mode = 'file';
+    persistenceStatus.healthy = false;
+    console.error('[DB] PostgreSQL non raggiungibile/non valido; uso file locale senza perdere lo stato.');
+    await pool.end().catch(() => undefined);
+    pool = null;
+    return loadDb();
+  }
+}
+
+export async function closePersistence(): Promise<void> {
+  await flushPersistence().catch(() => undefined);
+  if (pool) await pool.end().catch(() => undefined);
+  pool = null;
+}
+
+export function saveDb(state: PersistentDbState): void {
+  cachedState = trimState(state);
+  try {
+    saveFileState(cachedState);
+    if (persistenceStatus.mode === 'file') {
+      persistenceStatus.lastSavedAt = new Date().toISOString();
+      // If PostgreSQL was configured but unavailable, file fallback is degraded, not fully healthy.
+      persistenceStatus.healthy = !persistenceStatus.databaseConfigured;
+    }
+  } catch {
+    if (persistenceStatus.mode === 'file') persistenceStatus.healthy = false;
+    console.error('[DB] Scrittura file locale fallita.');
+  }
+  schedulePostgresSave();
 }
 
 let lastBackupAtMs = 0;
@@ -322,7 +571,7 @@ export function appendAgentMemory(
   const stamp = nowIso.slice(0, 16).replace('T', ' ');
   agent.memoryNotes.unshift(`[${stamp} UTC] ${cleanNote}`);
   if (agent.memoryNotes.length > 60) {
-    agent.memoryNotes = agent.memoryNotes.slice(0, 60);
+    agent.memoryNotes = agent.memoryNotes.slice(0, 300);
   }
   agent.updatedAt = nowIso;
 
@@ -336,7 +585,7 @@ export function appendAgentMemory(
     timestamp: nowIso,
   });
   state.structuredMemories.unshift(entry);
-  if (state.structuredMemories.length > 300) {
-    state.structuredMemories = state.structuredMemories.slice(0, 300);
+  if (state.structuredMemories.length > 5000) {
+    state.structuredMemories = state.structuredMemories.slice(0, 5000);
   }
 }
