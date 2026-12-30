@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   chooseInitialState,
+  chooseMostRecentState,
+  mirrorStateToStores,
   createEmptyState,
   deserializeState,
   serializeState,
@@ -64,4 +66,38 @@ test('trimState applica cap alti ma finiti', () => {
   trimState(state);
   assert.equal(state.messages.length, 1000);
   assert.equal(state.messages[0].id, 'm5');
+});
+
+test('backup permanente: stato più recente vince, primario vince pareggio', () => {
+  const primary = createEmptyState(); primary.createdAt = '2026-01-01T00:00:00.000Z';
+  const backup = createEmptyState(); backup.createdAt = '2026-02-01T00:00:00.000Z';
+  const rescued = chooseMostRecentState(
+    { state: primary, updatedAt: '2026-12-30T10:00:00.000Z', source: 'postgres' },
+    { state: backup, updatedAt: '2026-12-30T11:00:00.000Z', source: 'backup' },
+  );
+  assert.equal(rescued.source, 'backup');
+  assert.equal(rescued.state.createdAt, backup.createdAt);
+
+  const tie = chooseMostRecentState(
+    { state: primary, updatedAt: '2026-12-30T11:00:00.000Z', source: 'postgres' },
+    { state: backup, updatedAt: '2026-12-30T11:00:00.000Z', source: 'backup' },
+  );
+  assert.equal(tie.source, 'postgres');
+
+  const emptyPrimary = chooseMostRecentState(null, {
+    state: backup, updatedAt: '2026-12-30T11:00:00.000Z', source: 'backup',
+  });
+  assert.equal(emptyPrimary.source, 'backup');
+});
+
+test('mirror mock: scrive primario e backup, un errore non blocca altro', async () => {
+  const state = createEmptyState();
+  const written: string[] = [];
+  const results = await mirrorStateToStores(state, [
+    async (snapshot) => { written.push(`primary:${snapshot.agents.length}`); },
+    async () => { throw new Error('backup down'); },
+    async (snapshot) => { written.push(`backup-retry:${snapshot.config.realMoneyLocked}`); },
+  ]);
+  assert.deepEqual(written, ['primary:30', 'backup-retry:true']);
+  assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'rejected', 'fulfilled']);
 });
