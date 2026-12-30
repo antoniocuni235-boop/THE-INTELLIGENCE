@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   CENTRAL_DOOR,
   clampTooltip,
+  cleanTooltipText,
+  estimateTooltipHeight,
   computeAgentMotivation,
   findOfficePath,
   formatSseEvent,
@@ -286,4 +288,12 @@ test('formatSseEvent produce id/event/retry/data con riga vuota finale', () => {
     formatSseEvent({ id: '1\ndata: falso', type: 'x\ndata: falso', data: null }),
     'id: 1 data: falso\nevent: x data: falso\ndata: null\n\n',
   );
+});
+
+
+test('tooltip text: ellipsis a confine parola, altezza stimata per wrap', () => {
+  const out = cleanTooltipText('parola '.repeat(30), 88);
+  assert.ok(out.endsWith('…') && !out.endsWith(' …') && out.length <= 88);
+  assert.equal(cleanTooltipText('  testo   pulito '), 'testo pulito');
+  assert.ok(estimateTooltipHeight('x'.repeat(88), 180) > estimateTooltipHeight(undefined, 180));
 });
