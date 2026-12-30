@@ -1620,18 +1620,18 @@ export function buildCurvedSectionalSofa(): THREE.Group {
   const g = new THREE.Group();
   // Soft fabric: taupe + anthracite, high roughness, gentle sheen (no hard blocks)
   const taupeMat = new THREE.MeshPhysicalMaterial({
-    color: '#8a7a68', roughness: 0.96, metalness: 0.0, sheen: 0.6, sheenRoughness: 0.8, sheenColor: '#cbb79c',
+    color: '#857463', roughness: 0.98, metalness: 0.0, sheen: 0.18, sheenRoughness: 0.95, sheenColor: '#857463',
   });
   const taupeDarkMat = new THREE.MeshPhysicalMaterial({
-    color: '#6f6152', roughness: 0.97, metalness: 0.0, sheen: 0.5, sheenRoughness: 0.85, sheenColor: '#b39d80',
+    color: '#7b6c5c', roughness: 0.98, metalness: 0.0, sheen: 0.15, sheenRoughness: 0.95, sheenColor: '#7b6c5c',
   });
   const anthraciteMat = new THREE.MeshPhysicalMaterial({
-    color: '#2e3138', roughness: 0.95, metalness: 0.0, sheen: 0.45, sheenRoughness: 0.8, sheenColor: '#6b7280',
+    color: '#34373d', roughness: 0.97, metalness: 0.0, sheen: 0.12, sheenRoughness: 0.95, sheenColor: '#34373d',
   });
   const plinthMat = new THREE.MeshStandardMaterial({ color: '#171a20', roughness: 0.42, metalness: 0.55 });
   const brassMat = new THREE.MeshStandardMaterial({ color: '#9a7b3f', roughness: 0.52, metalness: 0.78 });
   const goldPillowMat = new THREE.MeshPhysicalMaterial({
-    color: '#b08d4f', roughness: 0.9, metalness: 0.05, sheen: 0.7, sheenRoughness: 0.7, sheenColor: '#e8cf9a',
+    color: '#8a7a68', roughness: 0.97, metalness: 0.0, sheen: 0.15, sheenRoughness: 0.95, sheenColor: '#8a7a68',
   });
 
   // Same footprint/orientation as before, but one continuous curved body.
@@ -1670,13 +1670,13 @@ export function buildCurvedSectionalSofa(): THREE.Group {
     const holder = new THREE.Group();
     holder.rotation.y = -a - Math.PI / 2; // local +Z = toward centre, +X = tangent
 
-    const seat = new THREE.Mesh(seatCushionGeo, i % 2 === 0 ? taupeMat : taupeDarkMat);
+    const seat = new THREE.Mesh(seatCushionGeo, taupeMat);
     seat.scale.set(1, 0.46, 1.32);
     seat.position.set(0, 0.44, 0);
     seat.castShadow = true;
     seat.receiveShadow = true;
 
-    const back = new THREE.Mesh(backCushionGeo, i % 2 === 0 ? anthraciteMat : taupeDarkMat);
+    const back = new THREE.Mesh(backCushionGeo, anthraciteMat);
     back.scale.set(1, 1.12, 0.44);
     back.position.set(0, 0.72, -0.24);
     back.rotation.x = -0.17;
@@ -1684,7 +1684,7 @@ export function buildCurvedSectionalSofa(): THREE.Group {
     holder.add(seat, back);
 
     if (i % 2 === 1) {
-      const pillow = new THREE.Mesh(pillowGeo, i === 3 ? goldPillowMat : anthraciteMat);
+      const pillow = new THREE.Mesh(pillowGeo, goldPillowMat);
       pillow.scale.set(1, 1.05, 0.46);
       pillow.position.set(0.05, 0.62, -0.08);
       pillow.rotation.set(-0.28, 0.1, i === 3 ? 0.14 : -0.12);

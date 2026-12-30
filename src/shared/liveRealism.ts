@@ -88,6 +88,20 @@ export function clampTooltip(
   };
 }
 
+export function cleanTooltipText(text: string, maxChars = 88): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxChars) return clean;
+  const cut = clean.slice(0, Math.max(1, maxChars - 1));
+  const boundary = cut.lastIndexOf(' ');
+  return `${(boundary > maxChars * 0.55 ? cut.slice(0, boundary) : cut).trimEnd()}…`;
+}
+
+export function estimateTooltipHeight(text: string | undefined, width: number): number {
+  const charsPerLine = Math.max(18, Math.floor((width - 20) / 5.4));
+  const lines = text ? Math.min(3, Math.ceil(cleanTooltipText(text).length / charsPerLine)) : 0;
+  return 42 + lines * 14;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Navigazione ufficio: griglia, ostacoli, A*, smoothing                       */
 /* -------------------------------------------------------------------------- */

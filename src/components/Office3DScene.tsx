@@ -43,7 +43,7 @@ import {
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
 import { officeAudio } from './officeAudio';
-import { clampTooltip, findOfficePath, separateAgents } from '../shared/liveRealism';
+import { clampTooltip, cleanTooltipText, estimateTooltipHeight, findOfficePath, separateAgents } from '../shared/liveRealism';
 
 interface Office3DSceneProps {
   agents: Agent[];
@@ -591,6 +591,8 @@ interface OverlayLabel {
   y: number;
   kind: 'hover' | 'focus' | 'speech';
   text?: string;
+  width: number;
+  height: number;
 }
 
 export function Office3DScene({
@@ -863,11 +865,11 @@ export function Office3DScene({
       map: darkMarbleTex,
       bumpMap: marbleBumpTex,
       bumpScale: 0.014,
-      roughness: 0.24,
-      metalness: 0.32,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 0.72,
+      roughness: 0.38,
+      metalness: 0.18,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.55,
+      envMapIntensity: 0.38,
     });
     const wallDarkMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.52, metalness: 0.24 });
     const trimGoldMat = new THREE.MeshStandardMaterial({
@@ -970,7 +972,7 @@ export function Office3DScene({
     });
     // Floor reflection streaks under hero walls (fake glossy bounce, cheap)
     const streakMat = new THREE.MeshBasicMaterial({
-      color: '#38bdf8', transparent: true, opacity: 0.022, depthWrite: false,
+      color: '#38bdf8', transparent: true, opacity: 0.010, depthWrite: false,
     });
     const streak = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.2), streakMat);
     streak.rotation.x = -Math.PI / 2;
@@ -978,7 +980,7 @@ export function Office3DScene({
     scene.add(streak);
     const warmStreak = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 2.6),
-      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.018, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: '#f59e0b', transparent: true, opacity: 0.008, depthWrite: false }),
     );
     warmStreak.rotation.x = -Math.PI / 2;
     warmStreak.position.set(-9.5, 0.012, 4.2);
@@ -1780,11 +1782,14 @@ export function Office3DScene({
           _proj.set(rig.root.position.x, rig.root.position.y + 2.02, rig.root.position.z);
           _proj.project(camera);
           if (_proj.z > 1) return;
-          const tipW = Math.min(230, Math.max(150, w - 16));
+          const cleanText = text ? cleanTooltipText(text, 88) : undefined;
+          const tipW = Math.min(230, Math.max(132, w - 16));
+          const tipH = estimateTooltipHeight(cleanText, tipW);
           const rawX = (_proj.x * 0.5 + 0.5) * w;
           const rawY = (-_proj.y * 0.5 + 0.5) * h;
-          const clamped = clampTooltip(rawX - tipW/2, rawY - 86, tipW, 86, w, h, 8);
-          next.push({id,name:ag.name,role:ag.role,code:ag.codeNumber??'',x:clamped.x+tipW/2,y:clamped.y+86,kind,text});
+          // Reserve top NPC badge + bottom camera/LiveFeed dock: no overlap.
+          const clamped = clampTooltip(rawX - tipW/2, Math.max(52, rawY - tipH), tipW, tipH, w, Math.max(tipH + 72, h - 64), 8);
+          next.push({id,name:ag.name,role:ag.role,code:ag.codeNumber??'',x:clamped.x+tipW/2,y:clamped.y+tipH,kind,text:cleanText,width:tipW,height:tipH});
         };
         if (hoveredIdRef.current) {
           const hag = curAgents.find((a) => a.id === hoveredIdRef.current);
@@ -1795,7 +1800,7 @@ export function Office3DScene({
           addLabel(focusedRef.current, 'focus', fag ? describeAgentWorkstationTool(fag).software : undefined);
         }
         if (activeSpeechId && latestDlg) {
-          addLabel(activeSpeechId, 'speech', latestDlg.message.slice(0, 88));
+          addLabel(activeSpeechId, 'speech', latestDlg.message);
         }
         setLabels(next);
       }
@@ -1853,8 +1858,8 @@ export function Office3DScene({
         {labels.map((lb) => (
           <div
             key={`${lb.kind}_${lb.id}`}
-            style={{ transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)` }}
-            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg w-[min(230px,calc(100vw-16px))] max-w-[calc(100vw-16px)] overflow-hidden ${
+            style={{ width: lb.width, minHeight: lb.height, transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)` }}
+            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg max-w-[calc(100vw-16px)] overflow-hidden [overflow-wrap:anywhere] ${
               lb.kind === 'speech'
                 ? 'bg-[#0b192c] border-[#38bdf8] text-[#e0f2fe]'
                 : lb.kind === 'focus'
@@ -1866,7 +1871,7 @@ export function Office3DScene({
               {lb.code ? `${lb.code} ` : ''}AI NPC · {lb.name}
             </div>
             <div className="text-[10px] text-[#94a3b8] truncate">{lb.role}</div>
-            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words">{lb.text}</div>}
+            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words [overflow-wrap:anywhere]">{lb.text}</div>}
           </div>
         ))}
       </div>
