@@ -152,7 +152,9 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 
 - `DATABASE_URL` attiva PostgreSQL JSONB: load all'avvio, migrazione file→PostgreSQL se tabella vuota, save debounced/transazionale, flush su SIGTERM/SIGINT, fallback/mirror file.
 - `/api/health` espone `persistence: { mode: "postgres"|"file", databaseConfigured, healthy, lastSavedAt, lastLoadedAt, pendingSave }`, senza URL/segreti.
-- Cap memoria alti ma finiti per evitare crescita illimitata: 5.000 memorie strutturate, 300 note per NPC, 1.000 messaggi/decisioni/studi.
+- Memoria a livelli (massimo reale, non infinito fisico): attiva 12.000 memorie strutturate + 1.000 note/NPC; eventi grezzi (memorie, audit, chat, dialoghi, decisioni, studi, review) archiviati compressi gzip in PostgreSQL `centramind_memory_archive`, dedupe SHA-256, importanza, indice full-text; riassunti estrattivi globali/per NPC in `centramind_memory_summaries`. Archivio senza cancellazione automatica finché storage disponibile; mirror su primario e `BACKUP_DATABASE_URL` (Neon). Chat RAG cerca memoria attiva BM25 + archivio PostgreSQL.
+- `/api/health.persistence.memory`: memorie attive/cap, eventi archiviati, riassunti, byte storage, salute archivio primario/backup, ultimi salvataggi, policy cancellazione.
+- Limite Neon Free verificato 2026-12-30 (docs ufficiali Neon): 1 GB storage/progetto, 20 GB account, 100 CU-hours/progetto/mese, 5 GB egress/progetto. Oltre storage scritture che crescono falliscono: serve upgrade/migrazione prima, mai cancellazione automatica silenziosa.
 - NPC 3D più umani: proporzioni/volti variati, occhi con blink/gaze, guance/mascella/capelli laterali, avambracci/mani, respiro, postura seduta con typing, camminata con rollio e gesti. Restano chiaramente etichettati **NPC AI / persone simulate, non umani veri**; Three.js non è fotorealismo MetaHuman.
 - Capital/MT5 non collegati da questa modifica; `realMoneyLocked=true` resta forzato anche dopo normalizzazione/migrazione.
 
