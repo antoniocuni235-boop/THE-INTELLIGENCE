@@ -2,6 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RotateCcw, Eye, EyeOff, Volume2, VolumeX, Crosshair } from 'lucide-react';
 import type {
   Agent,
@@ -81,6 +85,113 @@ const CAMERA_PRESETS: Record<
   research_academy: { label: 'Research Academy', pos: [9.4, 7.8, 16.8], target: [9.5, 1.2, 6.6] },
   exec_mt5: { label: 'MT5 & Executive', pos: [-11.0, 5.2, -0.4], target: [-12.0, 1.7, -7.8] },
 };
+
+/** One scripted camera move (intro or preset). Always copied per flight:
+ *  mutating a CAMERA_PRESETS entry would make the second use jump-cut. */
+interface CameraFlight {
+  pos: [number, number, number];
+  target: [number, number, number];
+  duration?: number;
+  arc?: number;
+  curve?: number;
+  toFov?: number;
+  fromPos?: THREE.Vector3;
+  fromTarget?: THREE.Vector3;
+  fromFov?: number;
+  sideVec?: THREE.Vector3;
+  t?: number;
+}
+
+const BASE_FOV = 35;
+
+/**
+ * Honest measured paper PnL for a label. `measuredPnl` is only credited by
+ * the server when a PAPER trade closes, so 0 measured trades means
+ * NON PROVATO — never a fake "0,00 €" result. The same closed-trade PnL is
+ * credited in full to each approving agent, so values must not be summed
+ * across agents (stated in the hover/focus detail).
+ */
+function measuredPaperPnl(ag: Agent): { label: string; tone: 'pos' | 'neg' | 'none'; detail: string } {
+  const trades = Number.isFinite(ag.measuredTrades) ? Math.max(0, Math.floor(ag.measuredTrades)) : 0;
+  if (trades === 0 || !Number.isFinite(ag.measuredPnl)) {
+    return {
+      label: 'PnL paper misurato: NON PROVATO · 0 chiusi',
+      tone: 'none',
+      detail: 'PnL paper: NON PROVATO — nessun trade paper chiuso attribuito a questo agente.',
+    };
+  }
+  const eur = ag.measuredPnl.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const signed = ag.measuredPnl > 0 ? `+${eur}` : eur;
+  return {
+    label: `PnL paper misurato: ${signed} € · ${trades} chiusi`,
+    tone: ag.measuredPnl > 0 ? 'pos' : ag.measuredPnl < 0 ? 'neg' : 'none',
+    detail: `PnL paper misurato ${signed} € su ${trades} trade chiusi attribuiti (non sommare tra agenti: lo stesso trade è accreditato a più approvatori).`,
+  };
+}
+
+function briefAgentTask(ag: Agent): string {
+  if (ag.fired) return 'Licenziato — inattivo';
+  if (ag.poweredOff) return 'Spento — inattivo';
+  return cleanTooltipText(ag.currentTask || 'In attesa di compito', 42);
+}
+
+/**
+ * Procedural floor roughness map (no external asset): polished slab fields
+ * stay glossy, seams/veins read rougher, plus fine stone grain. Green
+ * channel drives roughness, so bright = rough.
+ */
+function makeFloorRoughnessTexture(maxAniso: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#4d4d4d'; // ~0.30 base roughness on slab fields
+  ctx.fillRect(0, 0, 512, 512);
+  // Per-slab polish variation
+  const slabGreys = ['#454545', '#565656', '#3f3f3f', '#505050'];
+  for (let sy = 0; sy < 2; sy++) {
+    for (let sx = 0; sx < 2; sx++) {
+      ctx.fillStyle = slabGreys[(sx + sy * 2) % slabGreys.length];
+      ctx.fillRect(sx * 256, sy * 256, 256, 256);
+    }
+  }
+  // Fine mineral grain (deterministic pseudo-random, no Math.random flicker)
+  for (let i = 0; i < 5200; i++) {
+    const x = (i * 197 + ((i * i) % 89)) % 512;
+    const y = (i * 311 + ((i * 37) % 71)) % 512;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(150,150,150,0.20)' : 'rgba(40,40,40,0.20)';
+    ctx.fillRect(x, y, 1.6, 1.6);
+  }
+  // Rougher veins
+  ctx.lineCap = 'round';
+  for (let v = 0; v < 20; v++) {
+    ctx.strokeStyle = 'rgba(165,165,165,0.5)';
+    ctx.lineWidth = 1 + (v % 3) * 0.7;
+    ctx.beginPath();
+    let x = (v * 83) % 512;
+    let y = (v * 59) % 512;
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 10; s++) {
+      x += 30 + Math.sin(v * 1.7 + s) * 26;
+      y += 20 + Math.cos(v + s * 1.3) * 24;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // Rough grout seams between slabs
+  ctx.strokeStyle = '#b4b4b4';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(0, 0, 256, 256);
+  ctx.strokeRect(256, 0, 256, 256);
+  ctx.strokeRect(0, 256, 256, 256);
+  ctx.strokeRect(256, 256, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = Math.min(8, maxAniso);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 4);
+  return tex;
+}
 
 interface DeskSlot {
   x: number;
@@ -833,10 +944,17 @@ interface OverlayLabel {
   name: string;
   role: string;
   code: string;
+  task: string;
+  pnlLabel: string;
+  pnlTone: 'pos' | 'neg' | 'none';
   x: number;
   y: number;
-  kind: 'hover' | 'focus' | 'speech';
+  kind: 'agent' | 'hover' | 'focus' | 'speech';
+  /** Speech text (kind=speech) — shown in addition to name/role/task/PnL. */
   text?: string;
+  /** Extra detail lines, only for hover/focus (expanded label). */
+  details?: string[];
+  opacity: number;
   width: number;
   height: number;
 }
@@ -888,14 +1006,10 @@ export function Office3DScene({
   const [activePreset, setActivePreset] = useState<CameraPresetKey>('overview');
   const [audioOn, setAudioOn] = useState(false);
   const [labels, setLabels] = useState<OverlayLabel[]>([]);
-  const desiredPresetRef = useRef<{
-    pos: [number, number, number];
-    target: [number, number, number];
-    fromPos?: THREE.Vector3;
-    fromTarget?: THREE.Vector3;
-    t?: number;
-  } | null>(null);
+  const desiredPresetRef = useRef<CameraFlight | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
+  /** Agent whose HTML label is hovered/keyboard-focused (expanded detail). */
+  const labelHoverIdRef = useRef<string | null>(null);
   const liveCanvasesRef = useRef<{
     mt5?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
     candles?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
@@ -975,7 +1089,10 @@ export function Office3DScene({
   const applyPreset = (key: CameraPresetKey) => {
     setActivePreset(key);
     onClearFocusAgent?.();
-    desiredPresetRef.current = CAMERA_PRESETS[key];
+    // Fresh copy per flight: reusing the preset object would carry stale
+    // fromPos/t and jump-cut on the second selection of the same preset.
+    const p = CAMERA_PRESETS[key];
+    desiredPresetRef.current = { pos: [...p.pos], target: [...p.target], toFov: BASE_FOV };
   };
 
   useEffect(() => {
@@ -997,10 +1114,32 @@ export function Office3DScene({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#070a11');
-    scene.fog = new THREE.Fog('#070a11', 52, 105);
+    scene.fog = new THREE.Fog('#0a0e16', 58, 115);
 
-    const camera = new THREE.PerspectiveCamera(35, width / height, 0.2, 170);
-    camera.position.set(...CAMERA_PRESETS.overview.pos);
+    // Adaptive quality tiers first: they drive camera intro, pixel ratio,
+    // shadows, light count, label cap and whether bloom may ever run.
+    const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
+    const lowPower = isMobile || isSoftwareGl
+      || (navigator.hardwareConcurrency ?? 8) <= 4
+      || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+
+    // Cinematic entry: start low/wide at the south-east, then auto-dolly
+    // into the overview preset (flight queued below). Reduced-motion users
+    // and an initially focused agent skip the intro entirely.
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const introFlight: CameraFlight | null = !reduceMotion && !focusedRef.current
+      ? {
+          pos: [...CAMERA_PRESETS.overview.pos],
+          target: [...CAMERA_PRESETS.overview.target],
+          duration: isMobile ? 2.6 : 3.4,
+          arc: 2.3,
+          curve: 1.7,
+          toFov: BASE_FOV,
+        }
+      : null;
+    const camera = new THREE.PerspectiveCamera(introFlight ? 44 : BASE_FOV, width / height, 0.2, 170);
+    if (introFlight) camera.position.set(17.5, 6.8, 33.5);
+    else camera.position.set(...CAMERA_PRESETS.overview.pos);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -1008,32 +1147,36 @@ export function Office3DScene({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
-    // Adaptive quality tiers: mobile/software-GL get lite NPC/workstation
-    // detail, fewer lights and a lower pixel-ratio cap; a runtime FPS guard
-    // (in tick) steps resolution down/up so motion stays smooth.
-    const isMobile = width < 820 || /Android|iPhone|iPad/i.test(navigator.userAgent);
-    const lowPower = isMobile || isSoftwareGl
-      || (navigator.hardwareConcurrency ?? 8) <= 4
-      || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
-    const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.5 : 1.85;
+    // Fixed exposure: no auto-exposure/flicker, same look direct or bloomed
+    // (OutputPass reads these same renderer settings).
+    renderer.toneMappingExposure = 1.1;
+    // Mobile hard cap 1.25 (FPS guard in tick steps down/up within the cap);
+    // software GL stays at 1. Desktop bloom is separately FPS-gated.
+    const pixelCap = isSoftwareGl ? 1 : isMobile ? 1.25 : lowPower ? 1.35 : 1.75;
     let pixelRatio = Math.min(window.devicePixelRatio, pixelCap);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    // Shadows off on mobile/software GL (NPC contact-shadow discs remain);
+    // low-power desktop keeps a reduced 1024 map, full desktop 2048.
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    // Screen/wall canvas textures: readable at grazing angles without paying
+    // full anisotropy on mobile.
+    const screenAniso = Math.min(lowPower ? 4 : 8, maxAniso);
 
     // Studio PBR environment reflection for dark marble, gold LED trim, and glass
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = 0.5;
+    scene.environmentIntensity = 0.58;
+    scene.environmentRotation.y = 0.55;
     pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(...CAMERA_PRESETS.overview.target);
+    if (introFlight) controls.target.set(0, 1.7, -3);
+    else controls.target.set(...CAMERA_PRESETS.overview.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.47;
@@ -1049,46 +1192,104 @@ export function Office3DScene({
     controls.update();
 
     const onControlStart = () => {
+      // Any user grab/wheel cancels the intro or preset dolly immediately.
       desiredPresetRef.current = null;
+      if (camera.fov !== BASE_FOV) {
+        camera.fov = BASE_FOV;
+        camera.updateProjectionMatrix();
+      }
       if (focusedRef.current) onClearFocusAgent?.();
     };
     controls.addEventListener('start', onControlStart);
+    controls.update();
+    if (introFlight && !desiredPresetRef.current) desiredPresetRef.current = introFlight;
 
-    // Cinematic warm/cool penthouse lighting rig (matching twilight skyline + warm gold LED cove light)
-    const hemi = new THREE.HemisphereLight('#a8c4e8', '#33271a', 0.72);
+    // ---- Bloom (official three addons), desktop full-power only ----
+    // Never created on mobile/lowPower/software GL: those always take the
+    // direct renderer path. On desktop it is created but stays OFF until
+    // the FPS guard in tick proves sustained headroom, and auto-disables
+    // (disposing GPU resources) if FPS sags. Any failure falls back to
+    // direct rendering for the rest of the session.
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    let bloomEnabled = false;
+    let bloomFailed = false;
+    const bloomPixelRatio = () => Math.min(pixelRatio, 1.6);
+    const disposeBloom = () => {
+      bloomEnabled = false;
+      if (composer) {
+        composer.passes.forEach((pass) => pass.dispose());
+        composer.dispose();
+        composer = null;
+        bloomPass = null;
+      }
+    };
+    if (!isMobile && !lowPower && !isSoftwareGl) {
+      try {
+        // MSAA render target so composer output keeps the canvas AA quality.
+        const rt = new THREE.WebGLRenderTarget(
+          Math.max(1, Math.round(width * bloomPixelRatio())),
+          Math.max(1, Math.round(height * bloomPixelRatio())),
+          { type: THREE.HalfFloatType, samples: 4 },
+        );
+        composer = new EffectComposer(renderer, rt);
+        composer.setPixelRatio(bloomPixelRatio());
+        composer.setSize(width, height);
+        composer.addPass(new RenderPass(scene, camera));
+        bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0, 0.55, 0.82);
+        composer.addPass(bloomPass);
+        composer.addPass(new OutputPass());
+      } catch {
+        bloomFailed = true;
+        disposeBloom();
+      }
+    }
+
+    // Cinematic warm/cool penthouse lighting rig (matching twilight skyline
+    // + warm gold LED cove light). All intensities are static — no flicker,
+    // no random variation. Light count is tiered for mobile performance:
+    // mobile = hemi + key + 1 point + 2 spots; low-power desktop adds rim,
+    // lounge point and academy spot; full desktop gets the whole rig.
+    const hemi = new THREE.HemisphereLight('#a8c4e8', '#33271a', isMobile ? 0.8 : 0.62);
     scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight('#ffe9c4', 1.9);
+    const keyLight = new THREE.DirectionalLight('#ffe9c4', 2.05);
     keyLight.position.set(12, 24, 18);
-    if (!isSoftwareGl) {
+    if (renderer.shadowMap.enabled) {
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(lowPower ? 1024 : 2048, lowPower ? 1024 : 2048);
-      keyLight.shadow.radius = 4;
       keyLight.shadow.camera.left = -22;
       keyLight.shadow.camera.right = 22;
       keyLight.shadow.camera.top = 18;
       keyLight.shadow.camera.bottom = -18;
+      keyLight.shadow.camera.near = 4;
+      keyLight.shadow.camera.far = 60;
+      keyLight.shadow.camera.updateProjectionMatrix();
       keyLight.shadow.bias = -0.0005;
       keyLight.shadow.normalBias = 0.02;
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight('#5b8fd6', 0.65);
-    rimLight.position.set(-18, 14, -18);
-    scene.add(rimLight);
+    if (!isMobile) {
+      const rimLight = new THREE.DirectionalLight('#5b8fd6', 0.75);
+      rimLight.position.set(-18, 14, -18);
+      scene.add(rimLight);
+    }
 
-    // Localized hero accent lights
-    const loungeWarm = new THREE.PointLight('#ffdca2', 3.4, 22, 1.35);
-    loungeWarm.position.set(-10.0, 4.8, 6.8);
-    scene.add(loungeWarm);
-
-    const academyBlue = new THREE.PointLight('#38bdf8', 3.8, 22, 1.35);
-    academyBlue.position.set(9.6, 3.8, 7.0);
-    scene.add(academyBlue);
-
+    // Localized hero accent lights (tiered, see above)
     const tradingGlow = new THREE.PointLight('#dbeafe', 2.4, 26, 1.4);
     tradingGlow.position.set(0.0, 5.5, -5.5);
     scene.add(tradingGlow);
+    if (!isMobile) {
+      const loungeWarm = new THREE.PointLight('#ffdca2', 3.4, 22, 1.35);
+      loungeWarm.position.set(-10.0, 4.8, 6.8);
+      scene.add(loungeWarm);
+    }
+    if (!lowPower) {
+      const academyBlue = new THREE.PointLight('#38bdf8', 3.8, 22, 1.35);
+      academyBlue.position.set(9.6, 3.8, 7.0);
+      scene.add(academyBlue);
+    }
 
     // Cinematic ceiling spots (no extra shadow maps: key light owns shadows)
     const spotDefs: Array<[number, number, number, string, number]> = [
@@ -1098,9 +1299,13 @@ export function Office3DScene({
       [9.6, 5.4, 6.8, '#bae6fd', 48],
       [0, 5.4, 1.6, '#ffe9bf', 34],
     ];
-    // Mobile tier keeps the two trading spots + lounge spot only
-    (lowPower ? [spotDefs[0], spotDefs[1], spotDefs[2]] : spotDefs).forEach(([x, y, z, color, intensity]) => {
-      const spot = new THREE.SpotLight(color, intensity, 17, Math.PI / 3.4, 0.65, 1.6);
+    const activeSpots = isMobile
+      ? [spotDefs[0], spotDefs[1]]
+      : lowPower
+        ? [spotDefs[0], spotDefs[1], spotDefs[3]]
+        : spotDefs;
+    activeSpots.forEach(([x, y, z, color, intensity]) => {
+      const spot = new THREE.SpotLight(color, intensity, 17, Math.PI / 3.4, 0.8, 1.5);
       spot.position.set(x, y, z);
       spot.target.position.set(x, 0, z);
       scene.add(spot, spot.target);
@@ -1116,31 +1321,44 @@ export function Office3DScene({
     // ---------- CORE PENTHOUSE ARCHITECTURE ----------
     const darkMarbleTex = makeDarkMarbleTexture(maxAniso, 6, 4);
     const marbleBumpTex = makeMarbleBumpTexture(maxAniso, 6, 4);
+    const floorRoughTex = makeFloorRoughnessTexture(maxAniso);
     const floorMat = new THREE.MeshPhysicalMaterial({
       map: darkMarbleTex,
       bumpMap: marbleBumpTex,
       bumpScale: 0.01,
-      roughness: 0.21,
+      // Procedural roughness variation: polished slabs, rougher seams/veins.
+      roughnessMap: floorRoughTex,
+      roughness: 1,
       metalness: 0.08,
       clearcoat: 0.85,
       clearcoatRoughness: 0.22,
+      clearcoatRoughnessMap: floorRoughTex,
       envMapIntensity: 1.05,
       specularIntensity: 1.1,
     });
     const wallPanelTex = makeWallPanelTexture(maxAniso, 10, 1);
     const wallDarkMat = new THREE.MeshPhysicalMaterial({
       map: wallPanelTex, color: '#c8ccd4', roughness: 0.46, metalness: 0.22,
+      bumpMap: wallPanelTex, bumpScale: 0.012,
       clearcoat: 0.3, clearcoatRoughness: 0.5, envMapIntensity: 0.55,
     });
-    const wallPlainMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.5, metalness: 0.26, envMapIntensity: 0.5 });
+    const wallPlainMat = new THREE.MeshPhysicalMaterial({
+      color: '#11161f', roughness: 0.5, metalness: 0.26, envMapIntensity: 0.5,
+      sheen: 0.25, sheenColor: '#334155', sheenRoughness: 0.7,
+    });
     const trimGoldMat = new THREE.MeshStandardMaterial({
       color: '#C9A23B',
       emissive: '#8A6712',
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.34,
       roughness: 0.26,
       metalness: 0.9,
+      envMapIntensity: 1.1,
     });
-    const goldLedMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+    // HDR-bright LED colour (>1) so only true light strips pass the bloom
+    // threshold on desktop; tone mapping keeps them gold in direct render.
+    const goldLedMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#FDE68A').multiplyScalar(1.45),
+    });
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#b9dcf2',
       transparent: true,
@@ -1150,12 +1368,16 @@ export function Office3DScene({
       clearcoat: 1,
       clearcoatRoughness: 0.06,
       envMapIntensity: 1.5,
+      specularIntensity: 1.2,
+      iridescence: lowPower ? 0 : 0.22,
+      iridescenceIOR: 1.3,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
     const deskDarkMat = new THREE.MeshPhysicalMaterial({
       color: '#161b24', roughness: 0.28, metalness: 0.3,
       clearcoat: 0.55, clearcoatRoughness: 0.32, envMapIntensity: 0.8,
+      sheen: 0.2, sheenColor: '#475569', sheenRoughness: 0.65,
     });
 
     // Main penthouse marble slab
@@ -1340,7 +1562,7 @@ export function Office3DScene({
     drawMt5LogoWall(mt5Canvas, mt5StatusLabel, mt5Connected, mt5AccountMode);
     const mt5Tex = new THREE.CanvasTexture(mt5Canvas);
     mt5Tex.colorSpace = THREE.SRGBColorSpace;
-    mt5Tex.anisotropy = Math.min(8, maxAniso);
+    mt5Tex.anisotropy = screenAniso;
     liveCanvasesRef.current.mt5 = { canvas: mt5Canvas, tex: mt5Tex };
     const mt5WallScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(4.8, 4.9),
@@ -1379,7 +1601,7 @@ export function Office3DScene({
     drawCandlestickWall(candlesCanvas, markets, 'BTCUSD LIVE');
     const candlesTex = new THREE.CanvasTexture(candlesCanvas);
     candlesTex.colorSpace = THREE.SRGBColorSpace;
-    candlesTex.anisotropy = Math.min(8, maxAniso);
+    candlesTex.anisotropy = screenAniso;
     liveCanvasesRef.current.candles = { canvas: candlesCanvas, tex: candlesTex };
     const candlesWall = new THREE.Mesh(
       new THREE.PlaneGeometry(6.2, 4.5),
@@ -1400,7 +1622,7 @@ export function Office3DScene({
     drawWorldMapWall(wmCanvas, markets, mt5StatusLabel, paperTrades.filter((t) => t.status === 'APERTO').length);
     const wmTex = new THREE.CanvasTexture(wmCanvas);
     wmTex.colorSpace = THREE.SRGBColorSpace;
-    wmTex.anisotropy = Math.min(8, maxAniso);
+    wmTex.anisotropy = screenAniso;
     liveCanvasesRef.current.worldMap = { canvas: wmCanvas, tex: wmTex };
     const worldWall = new THREE.Mesh(
       new THREE.PlaneGeometry(8.8, 4.4),
@@ -1462,7 +1684,7 @@ export function Office3DScene({
       drawMonitorAppScreen(c, k, markets, paperTrades, studies, news, mt5StatusLabel);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, maxAniso);
+      tex.anisotropy = screenAniso;
       monitorScreenBank.push({ kind: k, canvas: c, tex });
       screenCache.set(k, new THREE.MeshBasicMaterial({ map: tex }));
     });
@@ -1559,7 +1781,7 @@ export function Office3DScene({
     }
     const loungeSignTex = new THREE.CanvasTexture(loungeSignCanvas);
     loungeSignTex.colorSpace = THREE.SRGBColorSpace;
-    loungeSignTex.anisotropy = Math.min(8, maxAniso);
+    loungeSignTex.anisotropy = screenAniso;
     liveCanvasesRef.current.loungeSign = { canvas: loungeSignCanvas, tex: loungeSignTex };
     const loungeSign = new THREE.Mesh(
       new THREE.PlaneGeometry(8.6, 2.05),
@@ -1581,7 +1803,7 @@ export function Office3DScene({
     drawCinemaScreen(cinemaCanvas, profitLounge, studies.length, agentDialogues.length);
     const cinemaTex = new THREE.CanvasTexture(cinemaCanvas);
     cinemaTex.colorSpace = THREE.SRGBColorSpace;
-    cinemaTex.anisotropy = Math.min(8, maxAniso);
+    cinemaTex.anisotropy = screenAniso;
     liveCanvasesRef.current.cinema = { canvas: cinemaCanvas, tex: cinemaTex };
     const cinemaWall = new THREE.Mesh(
       new THREE.PlaneGeometry(7.2, 2.85),
@@ -1665,7 +1887,7 @@ export function Office3DScene({
     drawResearchMatrixWall(matrixCanvas, studies, markets, paperTrades);
     const matrixTex = new THREE.CanvasTexture(matrixCanvas);
     matrixTex.colorSpace = THREE.SRGBColorSpace;
-    matrixTex.anisotropy = Math.min(8, maxAniso);
+    matrixTex.anisotropy = screenAniso;
     liveCanvasesRef.current.researchMatrix = { canvas: matrixCanvas, tex: matrixTex };
     const matrixWall = new THREE.Mesh(
       new THREE.PlaneGeometry(11.6, 2.25),
@@ -1776,8 +1998,14 @@ export function Office3DScene({
       }
     };
 
+    const handlePointerLeave = () => {
+      hoveredIdRef.current = null;
+      renderer.domElement.style.cursor = 'grab';
+    };
+
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+    renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
 
     const handleResize = () => {
       if (!container) return;
@@ -1787,6 +2015,15 @@ export function Office3DScene({
       camera.updateProjectionMatrix();
       renderer.setPixelRatio(pixelRatio);
       renderer.setSize(w, h);
+      if (w < 820 && composer) {
+        // Shrunk to a mobile layout: bloom off for good, direct render.
+        bloomFailed = true;
+        disposeBloom();
+      }
+      if (composer) {
+        composer.setPixelRatio(bloomPixelRatio());
+        composer.setSize(w, h);
+      }
     };
     window.addEventListener('resize', handleResize);
 
@@ -1799,6 +2036,12 @@ export function Office3DScene({
     let lastQualityCheck = 0;
     let lastOverlayUpdate = 0;
     let lastCinemaUpdate = 0;
+    // Bloom FPS gate state (desktop only; composer is null elsewhere)
+    const mountTime = prevTime;
+    let lastBloomCheck = 0;
+    let bloomHighStrikes = 0;
+    let bloomLowStrikes = 0;
+    let lastOverlaySignature = '';
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1827,19 +2070,47 @@ export function Office3DScene({
       const dt = Math.min(0.08, rawDt);
       prevTime = now;
       // Adaptive resolution: step pixel ratio down if FPS sags, back up when
-      // there is headroom (checked every 2.5 s, never on software GL pacing)
+      // there is headroom (never on software GL pacing). Mobile reacts
+      // faster and may drop to 0.75; its cap stays 1.25 either way.
       if (!isSoftwareGl && rawDt > 0 && rawDt < 0.5) {
         fpsEma = fpsEma * 0.95 + (1 / rawDt) * 0.05;
-        if (now - lastQualityCheck > 2500) {
+        if (now - lastQualityCheck > (isMobile ? 1500 : 2500)) {
           lastQualityCheck = now;
           const maxRatio = Math.min(window.devicePixelRatio, pixelCap);
-          if (fpsEma < 42 && pixelRatio > 0.85) {
-            pixelRatio = Math.max(0.85, pixelRatio - 0.25);
-            renderer.setPixelRatio(pixelRatio);
+          const minRatio = isMobile ? 0.75 : 0.85;
+          let nextRatio = pixelRatio;
+          if (fpsEma < 45 && pixelRatio > minRatio) {
+            nextRatio = Math.max(minRatio, pixelRatio - (isMobile ? 0.15 : 0.25));
           } else if (fpsEma > 57 && pixelRatio < maxRatio) {
-            pixelRatio = Math.min(maxRatio, pixelRatio + 0.15);
-            renderer.setPixelRatio(pixelRatio);
+            nextRatio = Math.min(maxRatio, pixelRatio + 0.1);
           }
+          if (nextRatio !== pixelRatio) {
+            pixelRatio = nextRatio;
+            renderer.setPixelRatio(pixelRatio);
+            if (composer) composer.setPixelRatio(bloomPixelRatio());
+          }
+        }
+        // Bloom gate: enable only after sustained high FPS past the intro /
+        // shader-compile window; auto-off permanently on sustained lag.
+        if (composer && !bloomFailed && now - lastBloomCheck > 1000) {
+          lastBloomCheck = now;
+          if (!bloomEnabled) {
+            bloomHighStrikes = fpsEma >= 52 && now - mountTime > 3000 ? bloomHighStrikes + 1 : 0;
+            if (bloomHighStrikes >= 2) {
+              bloomEnabled = true;
+              bloomLowStrikes = 0;
+              if (bloomPass) bloomPass.strength = 0; // ramped up below, no pop
+            }
+          } else {
+            bloomLowStrikes = fpsEma < 42 ? bloomLowStrikes + 1 : 0;
+            if (bloomLowStrikes >= 2) {
+              bloomFailed = true; // no re-enable thrash this session
+              disposeBloom();
+            }
+          }
+        }
+        if (bloomEnabled && bloomPass && bloomPass.strength < 0.34) {
+          bloomPass.strength = Math.min(0.34, bloomPass.strength + dt * 0.34);
         }
       }
       if (!pausedRef.current) elapsed += dt;
@@ -1858,9 +2129,14 @@ export function Office3DScene({
         f.mesh.rotation.z = dir;
       });
 
-      // Smooth scripted camera presets & focused agent camera
+      // Smooth scripted camera: intro flight, preset dollies, focused agent
       const focusId = focusedRef.current;
       if (focusId) {
+        desiredPresetRef.current = null; // focus wins; no stale flight later
+        if (camera.fov !== BASE_FOV) {
+          camera.fov = BASE_FOV;
+          camera.updateProjectionMatrix();
+        }
         const rig = rigs.find((r) => r.agentId === focusId);
         if (rig) {
           _v1.set(rig.root.position.x + 2.8, 3.2, rig.root.position.z + 3.6);
@@ -1869,21 +2145,45 @@ export function Office3DScene({
           controls.target.lerp(_v2, 1 - Math.exp(-4.5 * dt));
         }
       } else if (desiredPresetRef.current) {
-        // Cinematic dolly: eased arc from current shot to preset (no jump cuts)
+        // Cinematic dolly: smootherstep ease, crane arc + slight lateral
+        // curve, FOV settles to base. No jump cuts, user grab cancels it.
         const p = desiredPresetRef.current;
-        if (!p.fromPos) {
+        if (!p.fromPos || !p.fromTarget) {
           p.fromPos = camera.position.clone();
           p.fromTarget = controls.target.clone();
+          p.fromFov = camera.fov;
           p.t = 0;
+          const dist = p.fromPos.distanceTo(_v1.set(...p.pos));
+          p.duration = p.duration ?? THREE.MathUtils.clamp(dist * 0.14, 1.4, 2.6);
+          p.arc = p.arc ?? THREE.MathUtils.clamp(dist * 0.055, 0.5, 1.8);
+          p.curve = p.curve ?? THREE.MathUtils.clamp(dist * 0.03, 0.2, 0.9);
+          // Lateral curve direction: horizontal perpendicular of travel
+          p.sideVec = _v2.set(...p.pos).sub(p.fromPos).setY(0).normalize()
+            .cross(new THREE.Vector3(0, 1, 0)).multiplyScalar(p.curve);
         }
-        p.t = Math.min(1, (p.t ?? 0) + dt / 1.9);
-        const e = p.t < 0.5 ? 4 * p.t ** 3 : 1 - (-2 * p.t + 2) ** 3 / 2; // easeInOutCubic
+        p.t = Math.min(1, (p.t ?? 0) + dt / (p.duration ?? 1.9));
+        const t = p.t;
+        const e = t * t * t * (t * (t * 6 - 15) + 10); // smootherstep
+        const bell = Math.sin(e * Math.PI);
         _v1.set(...p.pos);
         _v2.set(...p.target);
         camera.position.lerpVectors(p.fromPos, _v1, e);
-        camera.position.y += Math.sin(e * Math.PI) * 1.1; // gentle crane arc
-        controls.target.lerpVectors(p.fromTarget!, _v2, e);
-        if (p.t >= 1) desiredPresetRef.current = null;
+        camera.position.y += bell * (p.arc ?? 0);
+        if (p.sideVec) camera.position.addScaledVector(p.sideVec, bell);
+        controls.target.lerpVectors(p.fromTarget, _v2, e);
+        const toFov = p.toFov ?? BASE_FOV;
+        const nextFov = THREE.MathUtils.lerp(p.fromFov ?? BASE_FOV, toFov, e);
+        if (Math.abs(nextFov - camera.fov) > 0.01) {
+          camera.fov = nextFov;
+          camera.updateProjectionMatrix();
+        }
+        if (p.t >= 1) {
+          camera.position.set(...p.pos);
+          controls.target.set(...p.target);
+          camera.fov = toFov;
+          camera.updateProjectionMatrix();
+          desiredPresetRef.current = null;
+        }
       }
       controls.update();
 
@@ -1909,6 +2209,7 @@ export function Office3DScene({
         else if (ag.status === 'riunione') dotMat.color.set('#F59E0B');
         else if (ag.status === 'pausa') dotMat.color.set('#A78BFA');
         else dotMat.color.set('#22C55E');
+        dotMat.color.multiplyScalar(1.3); // HDR bead: catches desktop bloom
 
         // React immediately to owner directive or zone change
         if (ag.directive?.issuedAt !== rig.lastDirectiveStamp || ag.currentZone !== rig.lastZone) {
@@ -2141,42 +2442,127 @@ export function Office3DScene({
         drawCinemaScreen(liveCanvasesRef.current.cinema.canvas, loungeRef.current, studiesRef.current.length, dialoguesRef.current.length, {frame:Math.floor(elapsed*60), time:elapsed, markets:marketsRef.current} as never);
         liveCanvasesRef.current.cinema.tex.needsUpdate=true;
       }
-      renderer.render(scene, camera);
+      // Bloom only when the FPS gate enabled it; every other tier (and any
+      // composer failure) renders direct.
+      if (bloomEnabled && composer) {
+        try {
+          composer.render();
+        } catch {
+          bloomFailed = true;
+          disposeBloom();
+          renderer.render(scene, camera);
+        }
+      } else {
+        renderer.render(scene, camera);
+      }
 
-      // Update minimal crisp HTML overlay labels every ~140ms (only hover, focus, or active speech — zero clutter!)
-      if (now - lastOverlayUpdate > 140) {
+      // HTML labels above agents: nearest frustum-visible agents only,
+      // max 12 desktop / 4 mobile, greedy screen-space anti-overlap.
+      // Focus > hover (3D or label) > speech > nearest. Hover/focus labels
+      // expand with detail lines. No occlusion raycast (walls can hide an
+      // agent whose label still shows) — frustum + distance + overlap only.
+      if (now - lastOverlayUpdate > (isMobile ? 140 : 90)) {
         lastOverlayUpdate = now;
         const w = renderer.domElement.clientWidth;
         const h = renderer.domElement.clientHeight;
+        const mobileLayout = isMobile || isSoftwareGl || w < 820;
+        const labelCap = mobileLayout ? 4 : 12;
+        const maxLabelDist = mobileLayout ? 36 : 46;
+        const agentById = new Map(curAgents.map((a) => [a.id, a]));
+        interface Candidate {
+          rig: NpcRig; ag: Agent; kind: OverlayLabel['kind'];
+          priority: number; dist: number; rawX: number; rawY: number;
+        }
+        const candidates: Candidate[] = [];
+        rigs.forEach((rig) => {
+          const ag = agentById.get(rig.agentId);
+          if (!ag) return;
+          const isFocus = focusedRef.current === rig.agentId;
+          const isHover = hoveredIdRef.current === rig.agentId || labelHoverIdRef.current === rig.agentId;
+          const isSpeech = activeSpeechId === rig.agentId && Boolean(latestDlg);
+          const priority = isFocus ? 0 : isHover ? 1 : isSpeech ? 2 : 3;
+          _v1.set(rig.root.position.x, rig.root.position.y + 2.04, rig.root.position.z);
+          const dist = camera.position.distanceTo(_v1);
+          if (priority === 3 && dist > maxLabelDist) return;
+          // Behind-camera test in view space, then frustum test in NDC.
+          _v2.copy(_v1).applyMatrix4(camera.matrixWorldInverse);
+          if (_v2.z > -0.6) return;
+          _proj.copy(_v1).project(camera);
+          if (_proj.z > 1 || Math.abs(_proj.x) > 1.08 || Math.abs(_proj.y) > 1.08) return;
+          candidates.push({
+            rig, ag, priority, dist,
+            kind: isFocus ? 'focus' : isHover ? 'hover' : isSpeech ? 'speech' : 'agent',
+            rawX: (_proj.x * 0.5 + 0.5) * w,
+            rawY: (-_proj.y * 0.5 + 0.5) * h,
+          });
+        });
+        candidates.sort((a, b) => a.priority - b.priority || a.dist - b.dist);
+
         const next: OverlayLabel[] = [];
-        const addLabel = (id: string, kind: OverlayLabel['kind'], text?: string) => {
-          const rig = rigs.find((r) => r.agentId === id);
-          const ag = curAgents.find((a) => a.id === id);
-          if (!rig || !ag) return;
-          _proj.set(rig.root.position.x, rig.root.position.y + 2.04, rig.root.position.z);
-          _proj.project(camera);
-          if (_proj.z > 1) return;
-          const cleanText = text ? cleanTooltipText(text, 88) : undefined;
-          const tipW = Math.min(230, Math.max(132, w - 16));
-          const tipH = estimateTooltipHeight(cleanText, tipW);
-          const rawX = (_proj.x * 0.5 + 0.5) * w;
-          const rawY = (-_proj.y * 0.5 + 0.5) * h;
-          // Reserve top NPC badge + bottom camera/LiveFeed dock: no overlap.
-          const clamped = clampTooltip(rawX - tipW/2, Math.max(52, rawY - tipH), tipW, tipH, w, Math.max(tipH + 72, h - 64), 8);
-          next.push({id,name:ag.name,role:ag.role,code:ag.codeNumber??'',x:clamped.x+tipW/2,y:clamped.y+tipH,kind,text:cleanText,width:tipW,height:tipH});
-        };
-        if (hoveredIdRef.current) {
-          const hag = curAgents.find((a) => a.id === hoveredIdRef.current);
-          addLabel(hoveredIdRef.current, 'hover', hag ? describeAgentWorkstationTool(hag).software : undefined);
+        const rects: Array<{ x: number; y: number; w: number; h: number }> = [];
+        for (const cand of candidates) {
+          if (next.length >= labelCap) break;
+          const { ag, kind } = cand;
+          const expanded = kind === 'hover' || kind === 'focus';
+          const speechText = activeSpeechId === ag.id && latestDlg
+            ? cleanTooltipText(latestDlg.message, 88)
+            : undefined;
+          const tipW = expanded || kind === 'speech'
+            ? Math.min(mobileLayout ? 212 : 228, Math.max(140, w - 16))
+            : mobileLayout ? 140 : 166;
+          const pnl = measuredPaperPnl(ag);
+          const details = expanded
+            ? [
+                `Stato: ${ag.status} · Zona: ${ag.currentZone}`,
+                `Strumento: ${describeAgentWorkstationTool(ag).software}`,
+                ag.specialties.length ? `Competenze: ${ag.specialties.slice(0, 3).join(' · ')}` : '',
+                pnl.detail,
+              ].filter(Boolean)
+            : undefined;
+          // Base 80 = name/role/task (1 line each) + PnL wrapping to 2 lines.
+          const detailLines = details
+            ? details.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / (tipW / 5.4))), 0)
+            : 0;
+          const tipH = 80
+            + (details ? detailLines * 13 + 10 : 0)
+            + (speechText ? estimateTooltipHeight(speechText, tipW) - 36 : 0);
+          // Reserve top NPC badge + bottom camera dock.
+          const clamped = clampTooltip(
+            cand.rawX - tipW / 2,
+            Math.max(52, cand.rawY - tipH - 8),
+            tipW, tipH, w, Math.max(tipH + 72, h - 64), 8,
+          );
+          const rect = { x: clamped.x, y: clamped.y, w: tipW, h: tipH };
+          const overlaps = rects.some((r) =>
+            rect.x < r.x + r.w + 4 && rect.x + rect.w + 4 > r.x
+            && rect.y < r.y + r.h + 4 && rect.y + rect.h + 4 > r.y);
+          if (overlaps && cand.priority === 3) continue;
+          rects.push(rect);
+          next.push({
+            id: ag.id,
+            name: ag.name,
+            role: ag.role,
+            code: ag.codeNumber ?? '',
+            task: briefAgentTask(ag),
+            pnlLabel: pnl.label,
+            pnlTone: pnl.tone,
+            x: clamped.x + tipW / 2,
+            y: clamped.y + tipH,
+            kind,
+            text: speechText,
+            details,
+            opacity: cand.priority < 3 ? 1 : THREE.MathUtils.clamp(1.02 - cand.dist * 0.008, 0.74, 1),
+            width: tipW,
+            height: tipH,
+          });
         }
-        if (focusedRef.current && focusedRef.current !== hoveredIdRef.current) {
-          const fag = curAgents.find((a) => a.id === focusedRef.current);
-          addLabel(focusedRef.current, 'focus', fag ? describeAgentWorkstationTool(fag).software : undefined);
+        const signature = next
+          .map((l) => `${l.id}:${l.kind}:${Math.round(l.x)},${Math.round(l.y)}:${l.task}:${l.pnlLabel}:${l.text ?? ''}`)
+          .join('|');
+        if (signature !== lastOverlaySignature) {
+          lastOverlaySignature = signature;
+          setLabels(next);
         }
-        if (activeSpeechId && latestDlg) {
-          addLabel(activeSpeechId, 'speech', latestDlg.message);
-        }
-        setLabels(next);
       }
 
       if (isSoftwareGl) afterDraw(tick);
@@ -2193,7 +2579,10 @@ export function Office3DScene({
       controls.dispose();
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('resize', handleResize);
+      disposeBloom();
+      scene.environment?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -2227,26 +2616,58 @@ export function Office3DScene({
         30 AI TRADING AGENTS
       </div>
 
-      {/* Minimal uncrowded overlay tags (only hover / focused / live speaking agent) */}
+      {/* Agent labels: nearest visible only (max 12 desktop / 4 mobile).
+          Hover or keyboard-focus a label to expand details; click selects. */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {labels.map((lb) => (
-          <div
-            key={`${lb.kind}_${lb.id}`}
-            style={{ width: lb.width, minHeight: lb.height, transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)` }}
-            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg max-w-[calc(100vw-16px)] overflow-hidden [overflow-wrap:anywhere] ${
+          <button
+            key={lb.id}
+            type="button"
+            aria-label={`${lb.name}, ${lb.role}. ${lb.task}. ${lb.pnlLabel}`}
+            onMouseEnter={() => { labelHoverIdRef.current = lb.id; }}
+            onMouseLeave={() => { if (labelHoverIdRef.current === lb.id) labelHoverIdRef.current = null; }}
+            onFocus={() => { labelHoverIdRef.current = lb.id; }}
+            onBlur={() => { if (labelHoverIdRef.current === lb.id) labelHoverIdRef.current = null; }}
+            onClick={() => {
+              const found = agentsRef.current.find((a) => a.id === lb.id);
+              if (found) onSelectRef.current(found);
+            }}
+            style={{
+              width: lb.width,
+              minHeight: lb.height,
+              opacity: lb.opacity,
+              transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)`,
+              transition: 'transform 120ms linear, opacity 160ms linear',
+            }}
+            className={`pointer-events-auto absolute top-0 left-0 px-2.5 py-1 rounded border text-left text-[11px] leading-tight shadow-lg max-w-[calc(100vw-16px)] overflow-hidden [overflow-wrap:anywhere] focus:outline-none focus:ring-2 focus:ring-[#d4af37] ${
               lb.kind === 'speech'
-                ? 'bg-[#0b192c] border-[#38bdf8] text-[#e0f2fe]'
+                ? 'bg-[#0b192c]/95 border-[#38bdf8] text-[#e0f2fe]'
                 : lb.kind === 'focus'
-                  ? 'bg-[#1a150b] border-[#d4af37] text-[#fef3c7]'
-                  : 'bg-[#0f172a] border-[#d4af37] text-white'
+                  ? 'bg-[#1a150b]/95 border-[#d4af37] text-[#fef3c7]'
+                  : lb.kind === 'hover'
+                    ? 'bg-[#0f172a]/95 border-[#d4af37] text-white'
+                    : 'bg-[#0f172a]/88 border-[#475569] text-white'
             }`}
           >
             <div className="font-semibold truncate">
               {lb.code ? `${lb.code} ` : ''}{lb.name}
             </div>
             <div className="text-[10px] text-[#94a3b8] truncate">{lb.role}</div>
+            <div className="text-[10px] text-[#cbd5e1] truncate">{lb.task}</div>
+            <div className={`text-[10px] font-semibold leading-snug ${
+              lb.pnlTone === 'pos' ? 'text-[#4ade80]' : lb.pnlTone === 'neg' ? 'text-[#f87171]' : 'text-[#fbbf24]'
+            }`}>
+              {lb.pnlLabel}
+            </div>
             {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words [overflow-wrap:anywhere]">{lb.text}</div>}
-          </div>
+            {lb.details && (
+              <div className="mt-1 border-t border-white/15 pt-1 space-y-0.5">
+                {lb.details.map((line) => (
+                  <div key={line} className="text-[10px] text-[#e2e8f0] leading-snug break-words [overflow-wrap:anywhere]">{line}</div>
+                ))}
+              </div>
+            )}
+          </button>
         ))}
       </div>
 
