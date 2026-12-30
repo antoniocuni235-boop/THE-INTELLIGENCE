@@ -1,44 +1,136 @@
 # Centramind — The Intelligence City
 
-30 agenti AI/NPC, 5 sezioni (Ufficio, Mercati, Biblioteca, Operazioni, MT5 & Regole) + chat.
-Stack React + TypeScript + Vite + Tailwind + Three.js/WebGL + Express/Node 22.
+Piattaforma web full-stack con **30 agenti AI/NPC specializzati**, ambiente **3D WebGL (Three.js)** su 4 quadranti, memoria persistente con **RAG locale BM25**, dati di mercato reali, backtest fuori campione (OOS) con Walk-Forward e Monte Carlo, motore di rischio duro e pacchetto **MetaTrader 5 Demo Bridge** separato.
 
-## Verita e limiti
-- **Soldi reali bloccati**: `realMoneyLocked=true` forzato lato server.
-- **MT5 solo DEMO**: bridge Python rifiuta conti non DEMO (403). Senza Windows/VPS + MT5 Demo + tunnel HTTPS, stato onesto = NON COLLEGATO, nessun ticket inventato.
-- Mercati reali Binance/Yahoo/Frankfurter + RSS; fonte giu = `DATA_UNAVAILABLE`.
-- RAG BM25 locale; Gemini solo server-side se `GEMINI_API_KEY` impostata.
-- Ricerca libri/YouTube: solo API/metadati pubblici, nessun download protetto, nessuna trascrizione completa.
-- Grafica Three.js/WebGL browser, non Unreal Engine 5/MetaHuman.
+> **Repository GitHub**: `THE-INTELLIGENCE`  
+> **App online (AI Studio)**: `https://ais-pre-ltdsphwbn26bclk4crnr47-651241572277.europe-west2.run.app`  
+> **Vincolo permanente di sicurezza**: `realMoneyLocked = true` lato server. Nessun ordine con denaro reale viene mai inviato. Il bridge MT5 accetta esclusivamente conti **DEMO** (`ACCOUNT_TRADE_MODE_DEMO`).
 
-## Avvio
-```bash
-npm ci
-npm run lint
-npm test
-npm run build
-npm start
+---
+
+## Architettura del progetto
+
+```text
+.
+├── src/
+│   ├── App.tsx                       # Shell principale (5 pagine + bottom chat bar)
+│   ├── components/
+│   │   ├── Office3DScene.tsx         # Scena 3D WebGL penthouse (4 quadranti, camera dock, audio)
+│   │   ├── office3dBuilders.ts       # Materiali PBR procedurali, monitor, pareti MT5, Skyline
+│   │   ├── Mt5AndRulesView.tsx       # Risk Center, Kill Switch, Lot Calculator, Report Verifica + Audit 30 Agenti
+│   │   ├── NpcDossierModal.tsx       # Profilo agente, memoria individuale, postazione software reale
+│   │   └── ...                       # Views: Mercati, Biblioteca, Operazioni, Chat
+│   └── shared/
+│       ├── rosterAndLibrary.ts       # 30 agenti AI (01–30) e catalogo fonti pubbliche reali
+│       ├── initialKnowledge.ts       # Base di conoscenza precaricata (MT5, MQL5, SMC, Quant, Risk...)
+│       ├── ragEngine.ts              # Motore BM25 locale + mappatura postazioni software
+│       ├── indicators.ts             # Indicatori tecnici e backtest multi-strategia OOS
+│       ├── riskEngine.ts             # Validazione limiti rischio, stop giornaliero e cooldown
+│       ├── intelligenceCity.ts       # Calcolo lotti MT5 esatto, Profit Lounge, memoria a 6 strati
+│       ├── ownerDirectives.ts        # Parser comandi proprietario (ALL / singolo agente)
+│       └── *.test.ts                 # Suite test automatici (node:test)
+├── server/
+│   ├── db.ts                         # Persistenza atomica JSON + backup automatici rotanti (data/backups/)
+│   ├── aiEngine.ts                   # Integrazione server-side Gemini con injection RAG BM25
+│   ├── markets.ts                    # Feed reali Binance / Yahoo / Frankfurter + RSS news
+│   └── tradingEngine.ts              # Motore scan 24/7, paper trading, collaborazione e bridge MT5
+├── server.ts                         # Express API, rate limit, security headers, /api/health, /api/agents/verification
+├── mt5/
+│   ├── mt5_demo_bridge.py            # Bridge Python FastAPI separato per terminale MT5 Demo
+│   ├── IntelligenceCity_DemoGuard.mq5# Expert Advisor di vigilanza solo DEMO
+│   └── README.md                     # Guida avvio su Windows / VPS + Cloudflare Tunnel
+├── .github/workflows/ci.yml          # CI: lint, test automatici, build produzione e audit dipendenze
+├── Dockerfile                        # Immagine produzione multi-stage con healthcheck e volume /app/data
+└── .env.example                      # Elenco variabili d'ambiente senza segreti
 ```
-Dev: `npm run dev` (API + sorgenti via tsx; frontend build in dist se presente).
 
-## Endpoint
-- `GET /api/health`
-- `GET /api/verification-report`
-- `GET /api/agents/verification` (30/30)
-- `GET /api/markets`, `GET /api/state`, `GET /api/library`
-- `POST /api/chat`, `POST /api/scan`, `POST /api/mt5/test`, `POST /api/kill-switch`
+---
 
-Kill switch: blocca trading e chiama `POST ${MT5_BRIDGE_URL}/close-all` con timeout + audit log.
-Heartbeat MT5: scan periodico aggiorna `mt5HeartbeatAt` se connesso, lo azzera se cade.
-`OWNER_API_TOKEN`: se impostato protegge POST `/api/*`; frontend lo tiene solo in memoria, mai localStorage.
+## Le 5 sezioni operative
 
-## Persistenza produzione
-`DB_PATH` deve puntare a volume persistente (Docker: `/app/data`, volume dichiarato) oppure migrare a PostgreSQL/Supabase.
-Su hosting stateless senza volume memoria/log/ticket si azzerano a ogni riavvio: non dichiarare persistenza senza prova riavvio.
+1. **Ufficio**: Penthouse 3D interattiva con 30 agenti distribuiti tra Trading Floor, Research Academy, Profit Lounge e zona MT5/Executive.
+2. **Mercati**: Quotazioni live multi-timeframe, stato feed (`APERTO` / `DATA UNAVAILABLE`) e news RSS reali.
+3. **Biblioteca**: Fonti pubbliche verificabili, studi eseguiti via arXiv/Wikipedia/GitHub e memoria collettiva.
+4. **Operazioni**: Ticket paper interni, analisi post-mortem e confronto multi-strategia OOS / Walk-Forward / Monte Carlo.
+5. **MT5 & Regole**: Owner Risk Control Center, Kill Switch, calcolatore esatto lotti MT5, checklist 10 controlli, **Report Verifica Tecnica Reale** e **Verifica Individuale 30 Agenti**.
 
-## Env server
-Vedi `.env.example`: `GEMINI_API_KEY`, `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN`, `OWNER_API_TOKEN`, `DB_PATH`.
-Mai segreti nel browser, nei log o in Git.
+---
 
-## MT5
-Vedi `mt5/README.md`. Bridge FastAPI + EA DemoGuard, magic 240301, SL/TP obbligatori, cap rischio 2%, commissione per lotto allineata web/Python.
+## Installazione e avvio locale
+
+### Requisiti
+- Node.js 22+
+- npm
+
+### Configurazione
+```bash
+cp .env.example .env
+# Compila GEMINI_API_KEY (opzionale ma consigliato per risposte AI complete)
+# e, solo se colleghi un terminale MT5 Demo esterno, MT5_BRIDGE_URL e MT5_BRIDGE_TOKEN.
+```
+
+### Sviluppo
+```bash
+npm install
+npm run dev
+```
+L'app risponde su `http://localhost:3000`.
+
+### Verifica e test
+```bash
+npm run lint
+npx tsx --test src/shared/*.test.ts
+npm run build
+```
+
+---
+
+## Endpoint principali di monitoraggio e verifica
+
+- `GET /api/health` — liveness/readiness per Docker, Cloud Run e monitoring.
+- `GET /api/verification-report` — audit in tempo reale dei 9 sottosistemi principali.
+- `GET /api/agents/verification` — verifica individuale di tutti i 30 agenti (identità, personalità, postazione software, memorie, hit RAG, dialoghi).
+
+---
+
+## Sicurezza e backup
+
+- **Chiavi solo server-side**: `GEMINI_API_KEY`, `MT5_BRIDGE_TOKEN` e `OWNER_API_TOKEN` restano solo in variabili d'ambiente server (`process.env`).
+- **Protezione opzionale API mutanti**: impostando `OWNER_API_TOKEN`, tutte le chiamate `POST /api/*` richiedono `Authorization: Bearer <token>`.
+- **Rate limiting leggero**: massimo 60 richieste `POST` al minuto per IP su `/api/*`.
+- **Backup automatici**: `server/db.ts` salva in modo atomico `data/office-db.json` e crea snapshot rotanti in `data/backups/` (ultimi 5 backup, non tracciati su Git).
+- **MT5 Demo isolation**: `realMoneyLocked = true` lato server e controllo `ACCOUNT_TRADE_MODE_DEMO` sia nel bridge Python sia nell'EA MQL5.
+
+---
+
+## Deployment in produzione
+
+### Opzione A — Docker (VPS / Render / Railway / Fly.io)
+```bash
+docker build -t centramind-intelligence-city .
+docker run -d \
+  -p 3000:3000 \
+  -v $(pwd)/data:/app/data \
+  --env-file .env \
+  --name centramind \
+  centramind-intelligence-city
+```
+Metti il container dietro HTTPS (Caddy, Nginx o Cloudflare Tunnel).
+
+### Opzione B — AI Studio Publish / Cloud Run
+Usa il pulsante **Publish** integrato per pubblicare l'app online con HTTPS automatico. Per la persistenza su scala multi-istanza in futuro è possibile migrare lo strato `server/db.ts` verso PostgreSQL (es. Cloud SQL / Supabase) e Redis per coda job e cache.
+
+---
+
+## Collegamento a MetaTrader 5 Demo
+
+Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e `IntelligenceCity_DemoGuard.mq5` su Windows o VPS con Cloudflare Tunnel HTTPS. Finché il bridge esterno non è raggiungibile, l'app segnala onestamente `NON COLLEGATO` e opera esclusivamente in modalità **PAPER** interna.
+
+---
+
+## Limiti attuali dichiarati onestamente
+
+- **MT5 esterno**: richiede un computer Windows o VPS con terminale MetaTrader 5 Demo aperto e `mt5_demo_bridge.py` in esecuzione.
+- **Grafica 3D**: basata su WebGL/Three.js nel browser; non raggiunge il fotorealismo nativo di Unreal Engine 5 / MetaHuman.
+- **Ricerca YouTube / libri**: integrazione basata su metadati e fonti pubbliche aperte (arXiv, Wikipedia, GitHub API); nessuna trascrizione completa video o download di opere protette da copyright.
+- **Database attuale**: JSON atomico con backup rotanti in `data/backups/`, adatto a singola istanza; migrazione a PostgreSQL/Redis consigliata per deploy multi-replica ad alto carico.

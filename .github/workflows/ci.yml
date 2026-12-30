@@ -1,0 +1,35 @@
+name: Centramind CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript check (lint)
+        run: npm run lint
+
+      - name: Unit tests (risk, indicators, RAG, directives, 30-agent audit)
+        run: npx tsx --test src/shared/*.test.ts
+
+      - name: Production build (Vite + esbuild server)
+        run: npm run build
+
+      - name: Security check (dependency audit, non-blocking warning)
+        run: npm audit --omit=dev --audit-level=high || true

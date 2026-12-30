@@ -1,0 +1,385 @@
+import React from 'react';
+import { RefreshCw } from 'lucide-react';
+import type {
+  Agent,
+  DecisionRecord,
+  Mt5BridgeStatus,
+  PaperTrade,
+  PerformanceStats,
+  StrategyStatusRow,
+  TradeReviewRecord,
+} from '../shared/types';
+
+interface OperationsViewProps {
+  mt5: Mt5BridgeStatus;
+  paperTrades: PaperTrade[];
+  decisions: DecisionRecord[];
+  performance: PerformanceStats;
+  agents: Agent[];
+  paperCapitalEur: number;
+  strategyStats: StrategyStatusRow[];
+  tradeReviews: TradeReviewRecord[];
+  onClosePaperTrade: (ticketId: string) => Promise<void>;
+  onRefreshMt5: () => Promise<void>;
+  busy: boolean;
+}
+
+export function OperationsView({
+  mt5,
+  paperTrades,
+  decisions,
+  performance,
+  agents,
+  paperCapitalEur,
+  strategyStats,
+  tradeReviews,
+  onClosePaperTrade,
+  onRefreshMt5,
+  busy,
+}: OperationsViewProps) {
+  const rankedAgents = agents
+    .filter((a) => a.measuredTrades > 0 && a.score !== null)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  return (
+    <div className="space-y-6">
+      {/* Real Performance Strip */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg p-4 space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-lg font-bold text-[#0F172A]">Performance Reale PAPER (con costi inclusi)</h2>
+          <span
+            className={`font-mono text-xs font-semibold ${
+              performance.verdict === 'NON PROVATO'
+                ? 'text-[#B45309]'
+                : performance.verdict === 'NEGATIVO'
+                  ? 'text-[#B91C1C]'
+                  : 'text-[#15803D]'
+            }`}
+          >
+            {performance.verdict}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 text-sm">
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">Capitale PAPER</div>
+            <div className="font-mono font-semibold text-[#0F172A] tabular-nums">{paperCapitalEur.toLocaleString('it-IT')} €</div>
+          </div>
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">Trade chiusi</div>
+            <div className="font-mono font-semibold text-[#0F172A] tabular-nums">{performance.totalClosedTrades}</div>
+          </div>
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">Win Rate</div>
+            <div className="font-mono font-semibold text-[#0F172A] tabular-nums">
+              {performance.winRatePct === null ? 'NON PROVATO' : `${performance.winRatePct}%`}
+            </div>
+          </div>
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">Profit Factor</div>
+            <div className="font-mono font-semibold text-[#0F172A] tabular-nums">
+              {performance.profitFactor === null ? 'NON PROVATO' : performance.profitFactor.toFixed(2)}
+            </div>
+          </div>
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">Max Drawdown</div>
+            <div className="font-mono font-semibold text-[#0F172A] tabular-nums">{performance.maxDrawdownPct.toFixed(2)}%</div>
+          </div>
+          <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
+            <div className="text-xs text-[#64748B]">PnL netto paper</div>
+            <div className={`font-mono font-semibold tabular-nums ${performance.netPnlEur >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+              {performance.netPnlEur.toFixed(2)} €
+            </div>
+          </div>
+        </div>
+        <p className="text-xs text-[#64748B]">
+          {performance.verdictNote} Costi totali spread + slippage dedotti: {performance.totalCostsEur.toFixed(2)} €.
+        </p>
+      </section>
+
+      {/* Live MT5 Demo Positions (real terminal sync only when verified DEMO) */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-[#0F172A]">
+              Operazioni MT5 Demo Live ({mt5.livePositions.length})
+            </h3>
+            <p className="text-xs text-[#64748B]">
+              Stato bridge:{' '}
+              <strong className={mt5.connected ? 'text-[#15803D]' : 'text-[#B91C1C]'}>{mt5.statusLabel}</strong>
+              {mt5.accountSummary
+                ? ` · ${mt5.accountSummary.server} · Saldo ${mt5.accountSummary.balance.toFixed(2)} ${mt5.accountSummary.currency} · Equity ${mt5.accountSummary.equity.toFixed(2)} ${mt5.accountSummary.currency}`
+                : ' · Configura il bridge nella scheda "MT5 & Regole" per collegare il tuo terminale MT5 Demo.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRefreshMt5}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50 whitespace-nowrap"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Aggiorna MT5
+          </button>
+        </div>
+        {!mt5.connected ? (
+          <div className="p-4 text-sm text-[#64748B]">
+            {mt5.message} Nessuna operazione MT5 inventata: finché il bridge non è verificato <strong>DEMO</strong>, gli agenti registrano solo ticket interni <strong>PAPER</strong> qui sotto.
+          </div>
+        ) : mt5.livePositions.length === 0 ? (
+          <div className="p-4 text-sm text-[#64748B]">
+            Bridge MT5 Demo collegato e verificato. Al momento ci sono <strong>0 posizioni aperte</strong> sul tuo terminale MT5 Demo.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#475569]">
+                  <th className="py-2.5 px-4 whitespace-nowrap">Ticket MT5</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Simbolo</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Dir. / Lotti</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Prezzo Ap. / Att.</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">SL / TP</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Profitto MT5</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Commento</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {mt5.livePositions.map((p) => (
+                  <tr key={String(p.ticket)} className="hover:bg-[#F8FAFC]">
+                    <td className="py-2.5 px-4 font-mono text-xs font-semibold text-[#0F172A] whitespace-nowrap">
+                      #{p.ticket}
+                    </td>
+                    <td className="py-2.5 px-4 font-semibold text-[#0F172A] whitespace-nowrap">{p.symbol}</td>
+                    <td className="py-2.5 px-4 font-mono text-xs whitespace-nowrap">
+                      <span className={p.direction === 'BUY' ? 'text-[#15803D] font-semibold' : 'text-[#B91C1C] font-semibold'}>
+                        {p.direction}
+                      </span>{' '}
+                      · {p.volume}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      {p.openPrice} → {p.currentPrice}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      SL {p.stopLoss ?? '—'} · TP {p.takeProfit ?? '—'}
+                    </td>
+                    <td className={`py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${p.profit >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                      {p.profit.toFixed(2)}
+                    </td>
+                    <td className="py-2.5 px-4 text-xs text-[#64748B] whitespace-nowrap">{p.comment || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Paper Trades Table */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold text-[#0F172A]">Ticket Interni PAPER ({paperTrades.length})</h3>
+          <span className="text-xs text-[#B45309] font-medium">Etichetta: PAPER (o MT5_DEMO se inviato al bridge verificato)</span>
+        </div>
+        {paperTrades.length === 0 ? (
+          <div className="p-6 text-sm text-[#64748B]">
+            Contatore reale: <strong>0 trade paper</strong>. Un ticket viene aperto solo quando uno scan reale trova un segnale multi-timeframe approvato da Chief + Risk Manager + Watchdog senza veti.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#475569]">
+                  <th className="py-2.5 px-4 whitespace-nowrap">Ticket</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Simbolo</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Dir.</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Ingresso</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">SL / TP</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">Rischio</th>
+                  <th className="py-2.5 px-4 text-right whitespace-nowrap">PnL netto</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">Esito / Azione</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F1F5F9]">
+                {paperTrades.map((t) => (
+                  <tr key={t.ticketId} className="hover:bg-[#F8FAFC]">
+                    <td className="py-2.5 px-4 font-mono text-xs whitespace-nowrap">
+                      <div className="font-semibold text-[#0F172A]">{t.ticketId}</div>
+                      <div className={t.label === 'MT5_DEMO' ? 'text-[#15803D] font-semibold' : 'text-[#B45309]'}>
+                        {t.label === 'MT5_DEMO' && t.mt5Ticket ? `MT5 #${t.mt5Ticket}` : t.label}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-4 whitespace-nowrap">
+                      <div className="font-semibold text-[#0F172A]">{t.symbol}</div>
+                      <div className="text-xs text-[#64748B]">{t.source}</div>
+                    </td>
+                    <td className={`py-2.5 px-4 font-mono text-xs font-semibold whitespace-nowrap ${t.direction === 'LONG' ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                      {t.direction}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">{t.entryPrice}</td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      <div>SL {t.stopLoss}</div>
+                      <div className="text-[#64748B]">TP {t.takeProfit}</div>
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+                      {t.riskPct}% ({t.riskEur.toFixed(0)} €)
+                    </td>
+                    <td className={`py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${t.pnlEur >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                      {t.pnlEur.toFixed(2)} €
+                    </td>
+                    <td className="py-2.5 px-4 whitespace-nowrap">
+                      {t.status === 'APERTO' ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => onClosePaperTrade(t.ticketId)}
+                          className="px-2.5 py-1 text-xs font-semibold rounded-md border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F1F5F9]"
+                        >
+                          Chiudi
+                        </button>
+                      ) : (
+                        <span className="font-mono text-xs text-[#475569]">{t.outcome}</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Best / Worst Real Measured Ranking */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg p-4">
+        <h3 className="text-base font-semibold text-[#0F172A] mb-2">Classifica Agenti (Solo risultati veri misurati)</h3>
+        {rankedAgents.length === 0 ? (
+          <p className="text-sm text-[#64748B]">
+            NON PROVATO — Nessun trade PAPER chiuso ancora. Migliori e peggiori vengono calcolati esclusivamente su risultati reali misurati nel database.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#F1F5F9]">
+            {rankedAgents.map((a) => (
+              <div key={a.id} className="py-2 flex items-center justify-between text-sm">
+                <span><strong>{a.name}</strong> · {a.role}</span>
+                <span className="font-mono text-xs tabular-nums">
+                  {a.measuredTrades} trade · {a.measuredPnl.toFixed(2)} € ({a.score?.toFixed(2)} €/trade)
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Autonomous Strategy Rotation Table */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-semibold text-[#0F172A]">Strategie &amp; Rotazione Automatica</h3>
+          <span className="text-xs text-[#64748B]">Sospensione automatica dopo 2 perdite consecutive</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs font-semibold text-[#475569]">
+                <th className="py-2.5 px-4 whitespace-nowrap">Strategia</th>
+                <th className="py-2.5 px-4 whitespace-nowrap">Stato</th>
+                <th className="py-2.5 px-4 text-right whitespace-nowrap">Trade</th>
+                <th className="py-2.5 px-4 text-right whitespace-nowrap">Perdite consec.</th>
+                <th className="py-2.5 px-4 text-right whitespace-nowrap">PnL netto</th>
+                <th className="py-2.5 px-4 text-right whitespace-nowrap">Backtest PF</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
+              {strategyStats.map((st) => (
+                <tr key={st.key}>
+                  <td className="py-2.5 px-4 font-semibold text-[#0F172A] whitespace-nowrap">{st.label}</td>
+                  <td className="py-2.5 px-4 font-mono text-xs whitespace-nowrap">
+                    <span className={
+                      st.status === 'ATTIVA'
+                        ? 'text-[#15803D] font-bold'
+                        : st.status === 'SOSPESA_PER_PERDITE'
+                          ? 'text-[#B91C1C] font-bold'
+                          : 'text-[#64748B]'
+                    }>
+                      {st.status}
+                    </span>
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">{st.closedTrades}</td>
+                  <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">{st.consecutiveLosses}</td>
+                  <td className={`py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums ${st.netPnlEur >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                    {st.netPnlEur.toFixed(2)} €
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums">
+                    {st.lastBacktestPf === null ? st.lastBacktestVerdict : st.lastBacktestPf.toFixed(2)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Auto-Review Post-Mortem Log */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0]">
+          <h3 className="text-base font-semibold text-[#0F172A]">Auto-Revisione Operazioni (Post-Mortem Automatico)</h3>
+        </div>
+        {tradeReviews.length === 0 ? (
+          <div className="p-6 text-sm text-[#64748B]">
+            Nessuna operazione PAPER chiusa ancora. Ogni volta che un ticket si chiude, gli agenti analizzano automaticamente cosa è successo, salvano la lezione in memoria e ruotano strategia in caso di perdite ripetute.
+          </div>
+        ) : (
+          <div className="divide-y divide-[#F1F5F9]">
+            {tradeReviews.map((rev) => (
+              <div key={rev.id} className="p-4 space-y-1 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#0F172A]">
+                    {rev.ticketId} · {rev.symbol} {rev.direction}{' '}
+                    <span className={rev.outcome === 'WIN' ? 'text-[#15803D]' : 'text-[#B91C1C]'}>
+                      ({rev.outcome} {rev.pnlEur.toFixed(2)} €)
+                    </span>
+                  </span>
+                  <span className="font-mono text-xs text-[#64748B]">{rev.timestamp.slice(0, 16).replace('T', ' ')} UTC</span>
+                </div>
+                <p className="text-[#334155] text-xs">{rev.diagnosis}</p>
+                <p className="text-[#1E3A5F] text-xs font-medium">Lezione salvata: {rev.lesson}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Decisions & Vetoes Log */}
+      <section className="bg-white border border-[#E2E8F0] rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-[#E2E8F0]">
+          <h3 className="text-base font-semibold text-[#0F172A]">Decisioni e Veti (Chief + Risk Manager + Watchdog)</h3>
+        </div>
+        {decisions.length === 0 ? (
+          <div className="p-6 text-sm text-[#64748B]">Nessuna decisione o riunione registrata ancora.</div>
+        ) : (
+          <div className="divide-y divide-[#F1F5F9]">
+            {decisions.map((d) => (
+              <div key={d.id} className="p-4 space-y-1.5 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="font-semibold text-[#0F172A]">{d.symbol} · {d.action}</span>
+                  <span className="font-mono text-xs text-[#64748B]">{d.timestamp.slice(0, 16).replace('T', ' ')} UTC</span>
+                </div>
+                <p className="text-[#334155] whitespace-pre-wrap">{d.reason}</p>
+                {d.votes.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-xs">
+                    {d.votes.map((v) => (
+                      <div key={v.agentId} className="p-2 bg-[#F8FAFC] border border-[#E2E8F0] rounded">
+                        <div className={`font-semibold ${v.approved ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+                          {v.role}: {v.approved ? 'APPROVATO' : 'VETO'}
+                        </div>
+                        <div className="text-[#475569] mt-0.5">{v.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,1596 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RotateCcw, Eye, EyeOff, Volume2, VolumeX, Crosshair } from 'lucide-react';
+import type {
+  Agent,
+  AgentDialogue,
+  MarketSnapshot,
+  NewsItem,
+  PaperTrade,
+  ProfitLoungeStatus,
+  StudyRecord,
+} from '../shared/types';
+import {
+  buildBacklitBookshelf,
+  buildBilliardPoolTable,
+  buildBistroTableSet,
+  buildCurvedSectionalSofa,
+  buildExecutiveChair,
+  buildGoldCrownMesh,
+  buildHolographicEarthGlobe,
+  buildNightCitySkyline,
+  buildPanoramicAquarium,
+  buildPottedTropicalPlant,
+  drawCandlestickWall,
+  drawCinemaScreen,
+  drawMonitorAppScreen,
+  drawMt5LogoWall,
+  drawResearchMatrixWall,
+  drawWorldMapWall,
+  makeBrainWallTexture,
+  makeDarkMarbleTexture,
+  makeFeatureQuotesTexture,
+  makeGoldWallSignTexture,
+  makeMarbleBumpTexture,
+  makePlushRugTexture,
+  makeResearchWhiteboardTexture,
+  type MonitorAppKind,
+} from './office3dBuilders';
+import { describeAgentWorkstationTool } from '../shared/ragEngine';
+import { officeAudio } from './officeAudio';
+
+interface Office3DSceneProps {
+  agents: Agent[];
+  markets: MarketSnapshot[];
+  paperTrades: PaperTrade[];
+  studies: StudyRecord[];
+  agentDialogues: AgentDialogue[];
+  news?: NewsItem[];
+  activeMeetingSummary: string | null;
+  mt5StatusLabel: string;
+  mt5Connected?: boolean;
+  mt5AccountMode?: string;
+  activeStrategyLabel: string;
+  paused: boolean;
+  profitLounge?: ProfitLoungeStatus;
+  killSwitchActive?: boolean;
+  focusedAgentId?: string | null;
+  onClearFocusAgent?: () => void;
+  onSelectAgent: (agent: Agent) => void;
+  fullHeight?: boolean;
+}
+
+type CameraPresetKey = 'overview' | 'trading_floor' | 'workstation' | 'profit_lounge' | 'research_academy' | 'exec_mt5';
+
+const CAMERA_PRESETS: Record<
+  CameraPresetKey,
+  { label: string; pos: [number, number, number]; target: [number, number, number] }
+> = {
+  overview: { label: 'Panoramica HQ', pos: [0.0, 20.6, 27.6], target: [0.0, 0.2, 0.4] },
+  trading_floor: { label: 'Trading Floor', pos: [0.0, 10.6, 8.8], target: [0.0, 1.4, -6.2] },
+  workstation: { label: 'Postazione', pos: [-5.8, 2.35, -2.0], target: [-8.2, 1.15, -4.4] },
+  profit_lounge: { label: 'Profit Lounge', pos: [-9.2, 8.2, 17.6], target: [-9.4, 0.9, 6.6] },
+  research_academy: { label: 'Research Academy', pos: [9.4, 7.8, 16.8], target: [9.5, 1.2, 6.6] },
+  exec_mt5: { label: 'MT5 & Executive', pos: [-11.0, 5.2, -0.4], target: [-12.0, 1.7, -7.8] },
+};
+
+interface DeskSlot {
+  x: number;
+  z: number;
+  rotY: number;
+  appKind: MonitorAppKind;
+}
+
+// 30 dedicated workstation slots faithfully arranged across North Trading Floor (18) + Research Academy (12)
+const DESK_SLOTS: DeskSlot[] = [
+  // Left Trading Bank Row 1 (facing north MT5/Hero wall) — 4 desks
+  { x: -10.8, z: -7.4, rotY: Math.PI, appKind: 'mt5' },
+  { x: -8.2, z: -7.4, rotY: Math.PI, appKind: 'tradingview' },
+  { x: -5.6, z: -7.4, rotY: Math.PI, appKind: 'mt5' },
+  { x: -3.0, z: -7.4, rotY: Math.PI, appKind: 'news' },
+  // Left Trading Bank Row 2 — 4 desks
+  { x: -10.8, z: -4.4, rotY: Math.PI, appKind: 'tradingview' },
+  { x: -8.2, z: -4.4, rotY: Math.PI, appKind: 'database' },
+  { x: -5.6, z: -4.4, rotY: Math.PI, appKind: 'quant' },
+  { x: -3.0, z: -4.4, rotY: Math.PI, appKind: 'mql5' },
+  // Right Trading Bank Row 1 — 5 desks
+  { x: 2.2, z: -7.4, rotY: Math.PI, appKind: 'tradingview' },
+  { x: 4.8, z: -7.4, rotY: Math.PI, appKind: 'mt5' },
+  { x: 7.4, z: -7.4, rotY: Math.PI, appKind: 'news' },
+  { x: 10.0, z: -7.4, rotY: Math.PI, appKind: 'quant' },
+  { x: 12.6, z: -7.4, rotY: Math.PI, appKind: 'database' },
+  // Right Trading Bank Row 2 — 5 desks
+  { x: 2.2, z: -4.0, rotY: Math.PI, appKind: 'mt5' },
+  { x: 4.8, z: -4.0, rotY: Math.PI, appKind: 'tradingview' },
+  { x: 7.4, z: -4.0, rotY: Math.PI, appKind: 'backtest' },
+  { x: 10.0, z: -4.0, rotY: Math.PI, appKind: 'ai' },
+  { x: 12.6, z: -4.0, rotY: Math.PI, appKind: 'mql5' },
+  // Research Academy Pods surrounding Holographic Earth Globe (12 desks)
+  { x: 5.2, z: 5.0, rotY: Math.PI * 0.72, appKind: 'ai' },
+  { x: 5.2, z: 8.6, rotY: Math.PI * 0.28, appKind: 'quant' },
+  { x: 13.8, z: 5.0, rotY: -Math.PI * 0.72, appKind: 'backtest' },
+  { x: 13.8, z: 8.6, rotY: -Math.PI * 0.28, appKind: 'mql5' },
+  { x: 7.4, z: 10.2, rotY: 0, appKind: 'quant' },
+  { x: 11.6, z: 10.2, rotY: 0, appKind: 'ai' },
+  { x: 3.4, z: 6.8, rotY: Math.PI / 2, appKind: 'tradingview' },
+  { x: 15.6, z: 6.8, rotY: -Math.PI / 2, appKind: 'backtest' },
+  { x: 6.4, z: 4.2, rotY: Math.PI * 0.85, appKind: 'mql5' },
+  { x: 12.6, z: 4.2, rotY: -Math.PI * 0.85, appKind: 'tradingview' },
+  { x: 4.4, z: 10.2, rotY: Math.PI * 0.15, appKind: 'ai' },
+  { x: 14.6, z: 10.2, rotY: -Math.PI * 0.15, appKind: 'database' },
+];
+
+const PROFIT_LOUNGE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean }> = [
+  { x: -10.8, z: 5.2, rotY: 0, seated: true },
+  { x: -9.2, z: 5.2, rotY: 0, seated: true },
+  { x: -12.0, z: 6.4, rotY: Math.PI / 2, seated: true },
+  { x: -8.2, z: 6.4, rotY: -Math.PI / 2, seated: true },
+  { x: -15.4, z: 7.0, rotY: -Math.PI / 2, seated: false },
+  { x: -12.4, z: 9.8, rotY: Math.PI / 2, seated: false },
+  { x: -8.4, z: 9.8, rotY: -Math.PI / 2, seated: false },
+  { x: -4.2, z: 8.8, rotY: Math.PI, seated: true },
+  { x: -3.6, z: 5.2, rotY: Math.PI / 2, seated: false },
+  { x: -6.2, z: 8.2, rotY: 0, seated: false },
+];
+
+const EXEC_LOUNGE_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean }> = [
+  { x: -13.6, z: -0.6, rotY: Math.PI / 2, seated: true },
+  { x: -11.4, z: -0.6, rotY: -Math.PI / 2, seated: true },
+  { x: -13.2, z: -3.2, rotY: Math.PI / 4, seated: false },
+  { x: -14.8, z: -5.4, rotY: -Math.PI / 2, seated: false },
+  { x: -12.4, z: 0.4, rotY: Math.PI, seated: false },
+  { x: -7.6, z: -0.4, rotY: Math.PI, seated: false },
+];
+
+const WORLD_WALL_SPOTS: Array<{ x: number; z: number; rotY: number; seated: boolean }> = [
+  { x: 15.2, z: -7.2, rotY: Math.PI / 2, seated: false },
+  { x: 15.2, z: -4.8, rotY: Math.PI / 2, seated: false },
+  { x: 15.2, z: -2.2, rotY: Math.PI / 2, seated: false },
+  { x: 14.0, z: -0.8, rotY: Math.PI / 2, seated: false },
+  { x: 10.6, z: -1.0, rotY: Math.PI, seated: false },
+  { x: 6.4, z: -1.0, rotY: Math.PI, seated: false },
+];
+
+interface NpcRig {
+  agentId: string;
+  deskIndex: number;
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  jaw: THREE.Mesh;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  statusDot: THREE.Mesh;
+  hitMesh: THREE.Mesh;
+  homePos: THREE.Vector3;
+  homeRotY: number;
+  targetPos: THREE.Vector3;
+  targetRotY: number;
+  waypoints: THREE.Vector3[];
+  seated: boolean;
+  mission: 'DESK' | 'RESEARCH' | 'WORLD_WALL' | 'EXEC' | 'LOUNGE';
+  phase: number;
+  waitTimer: number;
+  lastDirectiveStamp: string | null;
+  lastZone: Agent['currentZone'];
+}
+
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _proj = new THREE.Vector3();
+
+function dampAngle(current: number, target: number, lambda: number, dt: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * (1 - Math.exp(-lambda * dt));
+}
+
+function buildRealisticHumanRig(
+  agent: Agent,
+  deskIdx: number,
+  shared: {
+    torsoGeo: THREE.CylinderGeometry;
+    hipGeo: THREE.CylinderGeometry;
+    shoulderGeo: THREE.SphereGeometry;
+    headGeo: THREE.SphereGeometry;
+    neckGeo: THREE.CylinderGeometry;
+    armUpperGeo: THREE.CapsuleGeometry;
+    handGeo: THREE.SphereGeometry;
+    legGeo: THREE.CapsuleGeometry;
+    shoeGeo: THREE.BoxGeometry;
+  },
+): NpcRig {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  // Varied human proportions (subtle realistic height/build differences)
+  const heightScale = 0.94 + ((deskIdx * 17) % 14) * 0.01;
+  body.scale.setScalar(heightScale);
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: agent.visual.skin, roughness: 0.62, metalness: 0.02 });
+  const suitMat = new THREE.MeshStandardMaterial({ color: agent.visual.suit, roughness: 0.56, metalness: 0.08 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: agent.visual.shirt, roughness: 0.72, metalness: 0.02 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: agent.visual.hair, roughness: 0.75, metalness: 0.04 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: '#111419', roughness: 0.36, metalness: 0.25 });
+
+  // Ground contact shadow
+  const shadowDisc = new THREE.Mesh(
+    new THREE.CircleGeometry(0.32, 16),
+    new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.36, depthWrite: false }),
+  );
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.015;
+  root.add(shadowDisc);
+
+  // Articulated legs + shoes
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.095, 0.78, 0);
+  const lLegMesh = new THREE.Mesh(shared.legGeo, suitMat);
+  lLegMesh.position.y = -0.36;
+  lLegMesh.castShadow = true;
+  const lShoe = new THREE.Mesh(shared.shoeGeo, shoeMat);
+  lShoe.position.set(0, -0.74, 0.05);
+  leftLeg.add(lLegMesh, lShoe);
+
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.095, 0.78, 0);
+  const rLegMesh = new THREE.Mesh(shared.legGeo, suitMat);
+  rLegMesh.position.y = -0.36;
+  rLegMesh.castShadow = true;
+  const rShoe = new THREE.Mesh(shared.shoeGeo, shoeMat);
+  rShoe.position.set(0, -0.74, 0.05);
+  rightLeg.add(rLegMesh, rShoe);
+
+  // Tailored torso, hips, lapel collar, tie
+  const hips = new THREE.Mesh(shared.hipGeo, suitMat);
+  hips.position.y = 0.84;
+  const torso = new THREE.Mesh(shared.torsoGeo, suitMat);
+  torso.position.y = 1.13;
+  torso.castShadow = true;
+  const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.26, 0.05), shirtMat);
+  shirtV.position.set(0, 1.24, 0.115);
+  body.add(hips, torso, shirtV);
+  if (agent.visual.tie) {
+    const tie = new THREE.Mesh(
+      new THREE.BoxGeometry(0.036, 0.24, 0.02),
+      new THREE.MeshStandardMaterial({ color: agent.visual.tie, roughness: 0.45 }),
+    );
+    tie.position.set(0, 1.2, 0.145);
+    body.add(tie);
+  }
+
+  // Shoulders & articulated arms + skin hands
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.22, 1.32, 0);
+  const lShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
+  const lArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
+  lArmMesh.position.y = -0.24;
+  const lHand = new THREE.Mesh(shared.handGeo, skinMat);
+  lHand.position.y = -0.49;
+  leftArm.add(lShoulder, lArmMesh, lHand);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.22, 1.32, 0);
+  const rShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
+  const rArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
+  rArmMesh.position.y = -0.24;
+  const rHand = new THREE.Mesh(shared.handGeo, skinMat);
+  rHand.position.y = -0.49;
+  rightArm.add(rShoulder, rArmMesh, rHand);
+
+  // Neck, head, face features (eyes, eyebrows, animated jaw lip-sync), hair styles, optional glasses
+  const neck = new THREE.Mesh(shared.neckGeo, skinMat);
+  neck.position.y = 1.43;
+  const head = new THREE.Group();
+  head.position.set(0, 1.56, 0);
+  const skull = new THREE.Mesh(shared.headGeo, skinMat);
+  skull.castShadow = true;
+  head.add(skull);
+
+  // Eyes (sclera + iris + pupil catchlight), eyebrows, ears, subtle nose bridge & lip-sync jaw
+  const scleraMat = new THREE.MeshBasicMaterial({ color: '#f1f5f9' });
+  const irisMat = new THREE.MeshBasicMaterial({ color: deskIdx % 3 === 0 ? '#1e3a5f' : '#2c221e' });
+  const browMat = new THREE.MeshStandardMaterial({ color: agent.visual.hair, roughness: 0.78 });
+
+  const lSclera = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), scleraMat);
+  lSclera.position.set(-0.044, 0.022, 0.118);
+  const rSclera = lSclera.clone();
+  rSclera.position.x = 0.044;
+  const lIris = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), irisMat);
+  lIris.position.set(-0.044, 0.022, 0.132);
+  const rIris = lIris.clone();
+  rIris.position.x = 0.044;
+  const lBrow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.008, 0.012), browMat);
+  lBrow.position.set(-0.044, 0.052, 0.122);
+  const rBrow = lBrow.clone();
+  rBrow.position.x = 0.044;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.052, 6), skinMat);
+  nose.rotation.x = Math.PI * 0.42;
+  nose.position.set(0, -0.004, 0.138);
+  const lEar = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), skinMat);
+  lEar.scale.set(0.45, 1.1, 0.7);
+  lEar.position.set(-0.132, 0.006, -0.005);
+  const rEar = lEar.clone();
+  rEar.position.x = 0.132;
+  head.add(lSclera, rSclera, lIris, rIris, lBrow, rBrow, nose, lEar, rEar);
+
+  // Animated lip-sync mouth
+  const jaw = new THREE.Mesh(
+    new THREE.BoxGeometry(0.052, 0.014, 0.018),
+    new THREE.MeshStandardMaterial({ color: '#7e3f38', roughness: 0.65 }),
+  );
+  jaw.position.set(0, -0.052, 0.124);
+  head.add(jaw);
+
+  // Hairstyle variations
+  const style = agent.visual.hairStyle;
+  if (style === 'bun') {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), hairMat);
+    bun.position.set(0, 0.05, -0.14);
+    head.add(cap, bun);
+  } else if (style === 'bob') {
+    const bob = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.22, 0.24), hairMat);
+    bob.position.set(0, 0.02, -0.03);
+    head.add(bob);
+  } else if (style === 'curly') {
+    const curl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 1), hairMat);
+    curl.position.set(0, 0.045, -0.01);
+    head.add(curl);
+  } else if (style === 'buzz') {
+    const buzz = new THREE.Mesh(new THREE.SphereGeometry(0.138, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+    head.add(buzz);
+  } else {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    cap.position.y = 0.015;
+    head.add(cap);
+  }
+
+  if (agent.visual.glasses) {
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.7, roughness: 0.3 });
+    const gL = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.005, 6, 12), frameMat);
+    gL.position.set(-0.045, 0.025, 0.132);
+    const gR = gL.clone();
+    gR.position.x = 0.045;
+    head.add(gL, gR);
+  }
+
+  // Subtle status ring indicator above shoulder (static, no pulse animation)
+  const statusDot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.045, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#22C55E' }),
+  );
+  statusDot.position.set(0, 1.88, 0);
+
+  // Invisible raycast proxy for crisp clicking without stalling pointermove
+  const hitMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.42, 2.0, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  hitMesh.position.y = 1.0;
+  hitMesh.userData = { agentId: agent.id };
+
+  body.add(leftLeg, rightLeg, leftArm, rightArm, neck, head, statusDot);
+  root.add(hitMesh);
+
+  const slot = DESK_SLOTS[deskIdx % DESK_SLOTS.length];
+  const homePos = new THREE.Vector3(slot.x, 0, slot.z + (slot.rotY === Math.PI ? 0.68 : -0.68));
+  root.position.copy(homePos);
+  root.rotation.y = slot.rotY;
+
+  return {
+    agentId: agent.id,
+    deskIndex: deskIdx,
+    root,
+    body,
+    head,
+    jaw,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    statusDot,
+    hitMesh,
+    homePos,
+    homeRotY: slot.rotY,
+    targetPos: homePos.clone(),
+    targetRotY: slot.rotY,
+    waypoints: [],
+    seated: true,
+    mission: 'DESK',
+    phase: deskIdx * 0.77,
+    waitTimer: 6 + (deskIdx % 8) * 1.9,
+    lastDirectiveStamp: agent.directive?.issuedAt ?? null,
+    lastZone: agent.currentZone,
+  };
+}
+
+function buildCleanPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[] {
+  const pts: THREE.Vector3[] = [];
+  if (from.distanceTo(to) < 1.8) {
+    pts.push(to.clone());
+    return pts;
+  }
+  const crossNorth = from.z < 1.6 && to.z >= 1.6;
+  const crossSouth = from.z >= 1.6 && to.z < 1.6;
+  if (crossNorth || crossSouth) {
+    // Pass cleanly through central marble portal (x=0, z=1.6)
+    pts.push(new THREE.Vector3(0, 0, from.z < 1.6 ? -0.6 : 3.2));
+    pts.push(new THREE.Vector3(0, 0, 1.6));
+    pts.push(new THREE.Vector3(0, 0, to.z < 1.6 ? -0.6 : 3.2));
+  }
+  pts.push(to.clone());
+  return pts;
+}
+
+interface OverlayLabel {
+  id: string;
+  name: string;
+  role: string;
+  code: string;
+  x: number;
+  y: number;
+  kind: 'hover' | 'focus' | 'speech';
+  text?: string;
+}
+
+export function Office3DScene({
+  agents,
+  markets,
+  paperTrades,
+  studies,
+  agentDialogues,
+  news = [],
+  mt5StatusLabel,
+  mt5Connected = false,
+  mt5AccountMode = 'SCONOSCIUTO',
+  paused,
+  profitLounge,
+  killSwitchActive = false,
+  focusedAgentId = null,
+  onClearFocusAgent,
+  onSelectAgent,
+  fullHeight = false,
+}: Office3DSceneProps) {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const agentsRef = useRef(agents);
+  const marketsRef = useRef(markets);
+  const tradesRef = useRef(paperTrades);
+  const studiesRef = useRef(studies);
+  const dialoguesRef = useRef(agentDialogues);
+  const newsRef = useRef(news);
+  const pausedRef = useRef(paused);
+  const loungeRef = useRef(profitLounge);
+  const killRef = useRef(killSwitchActive);
+  const focusedRef = useRef(focusedAgentId);
+  const onSelectRef = useRef(onSelectAgent);
+
+  agentsRef.current = agents;
+  marketsRef.current = markets;
+  tradesRef.current = paperTrades;
+  studiesRef.current = studies;
+  dialoguesRef.current = agentDialogues;
+  newsRef.current = news;
+  pausedRef.current = paused;
+  loungeRef.current = profitLounge;
+  killRef.current = killSwitchActive;
+  focusedRef.current = focusedAgentId;
+  onSelectRef.current = onSelectAgent;
+
+  const [dockOpen, setDockOpen] = useState(false);
+  const [activePreset, setActivePreset] = useState<CameraPresetKey>('overview');
+  const [audioOn, setAudioOn] = useState(false);
+  const [labels, setLabels] = useState<OverlayLabel[]>([]);
+  const desiredPresetRef = useRef<{ pos: [number, number, number]; target: [number, number, number] } | null>(null);
+  const hoveredIdRef = useRef<string | null>(null);
+  const liveCanvasesRef = useRef<{
+    mt5?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    candles?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    worldMap?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    researchMatrix?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    cinema?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    loungeSign?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
+    monitors: Array<{ kind: MonitorAppKind; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }>;
+  }>({ monitors: [] });
+
+  // Sync live data directly onto 3D screens & monitors whenever React data updates
+  useEffect(() => {
+    const lc = liveCanvasesRef.current;
+    if (lc.mt5) {
+      drawMt5LogoWall(lc.mt5.canvas, mt5StatusLabel, mt5Connected, mt5AccountMode);
+      lc.mt5.tex.needsUpdate = true;
+    }
+    if (lc.candles) {
+      drawCandlestickWall(lc.candles.canvas, markets, 'BTCUSD LIVE');
+      lc.candles.tex.needsUpdate = true;
+    }
+    if (lc.worldMap) {
+      const openPaper = paperTrades.filter((t) => t.status === 'APERTO').length;
+      drawWorldMapWall(lc.worldMap.canvas, markets, mt5StatusLabel, openPaper);
+      lc.worldMap.tex.needsUpdate = true;
+    }
+    if (lc.researchMatrix) {
+      drawResearchMatrixWall(lc.researchMatrix.canvas, studies, markets, paperTrades);
+      lc.researchMatrix.tex.needsUpdate = true;
+    }
+    if (lc.cinema) {
+      drawCinemaScreen(lc.cinema.canvas, profitLounge, studies.length, agentDialogues.length);
+      lc.cinema.tex.needsUpdate = true;
+    }
+    if (lc.loungeSign) {
+      const ctx = lc.loungeSign.canvas.getContext('2d')!;
+      const w = lc.loungeSign.canvas.width;
+      const h = lc.loungeSign.canvas.height;
+      ctx.fillStyle = '#0c1018';
+      ctx.fillRect(0, 0, w, h);
+      // Gold crown emblem
+      ctx.strokeStyle = '#F6D98B';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 42, 66);
+      ctx.lineTo(w / 2 - 50, 26);
+      ctx.lineTo(w / 2 - 18, 46);
+      ctx.lineTo(w / 2, 18);
+      ctx.lineTo(w / 2 + 18, 46);
+      ctx.lineTo(w / 2 + 50, 26);
+      ctx.lineTo(w / 2 + 42, 66);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#F6D98B';
+      ctx.font = '700 58px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText('THE PROFIT LOUNGE', w / 2, 134);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
+      const unlocked = Boolean(profitLounge?.unlocked);
+      ctx.fillText(
+        unlocked
+          ? `PRIVATE REWARD CLUB · SBLOCCATA (+${profitLounge?.netClosedPnlEur.toFixed(2)} €)`
+          : 'PRIVATE REWARD CLUB · SERVONO PROFITTI VERIFICATI',
+        w / 2,
+        186,
+        w - 60,
+      );
+      lc.loungeSign.tex.needsUpdate = true;
+    }
+    lc.monitors.forEach((m) => {
+      drawMonitorAppScreen(m.canvas, m.kind, markets, paperTrades, studies, news, mt5StatusLabel);
+      m.tex.needsUpdate = true;
+    });
+  }, [markets, paperTrades, studies, agentDialogues, news, mt5StatusLabel, mt5Connected, mt5AccountMode, profitLounge]);
+
+  const applyPreset = (key: CameraPresetKey) => {
+    setActivePreset(key);
+    onClearFocusAgent?.();
+    desiredPresetRef.current = CAMERA_PRESETS[key];
+  };
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isSoftwareGl = (() => {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      if (!gl) return true;
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+      const gpu = String(gl.getParameter(param));
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    })();
+
+    const width = container.clientWidth || 1280;
+    const height = container.clientHeight || 720;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#090d16');
+    scene.fog = new THREE.Fog('#090d16', 44, 88);
+
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.2, 160);
+    camera.position.set(...CAMERA_PRESETS.overview.pos);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(width, height);
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    // Studio PBR environment reflection for dark marble, gold LED trim, and glass
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(...CAMERA_PRESETS.overview.target);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.47;
+    controls.minDistance = 6;
+    controls.maxDistance = 54;
+    controls.update();
+
+    const onControlStart = () => {
+      desiredPresetRef.current = null;
+      if (focusedRef.current) onClearFocusAgent?.();
+    };
+    controls.addEventListener('start', onControlStart);
+
+    // Cinematic warm/cool penthouse lighting rig (matching twilight skyline + warm gold LED cove light)
+    const hemi = new THREE.HemisphereLight('#93c5fd', '#2b241d', 0.92);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight('#fff2d6', 1.65);
+    keyLight.position.set(12, 24, 18);
+    if (!isSoftwareGl) {
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.camera.left = -22;
+      keyLight.shadow.camera.right = 22;
+      keyLight.shadow.camera.top = 18;
+      keyLight.shadow.camera.bottom = -18;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+    }
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight('#60a5fa', 0.85);
+    rimLight.position.set(-18, 14, -18);
+    scene.add(rimLight);
+
+    // Localized hero accent lights
+    const loungeWarm = new THREE.PointLight('#ffdca2', 3.4, 22, 1.35);
+    loungeWarm.position.set(-10.0, 4.8, 6.8);
+    scene.add(loungeWarm);
+
+    const academyBlue = new THREE.PointLight('#38bdf8', 3.8, 22, 1.35);
+    academyBlue.position.set(9.6, 3.8, 7.0);
+    scene.add(academyBlue);
+
+    const tradingGlow = new THREE.PointLight('#dbeafe', 2.4, 26, 1.4);
+    tradingGlow.position.set(0.0, 5.5, -5.5);
+    scene.add(tradingGlow);
+
+    // Night skyline backdrop outside penthouse
+    scene.add(buildNightCitySkyline());
+
+    // ---------- CORE PENTHOUSE ARCHITECTURE ----------
+    const darkMarbleTex = makeDarkMarbleTexture(maxAniso, 6, 4);
+    const marbleBumpTex = makeMarbleBumpTexture(maxAniso, 6, 4);
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: darkMarbleTex,
+      bumpMap: marbleBumpTex,
+      bumpScale: 0.018,
+      roughness: 0.16,
+      metalness: 0.24,
+    });
+    const wallDarkMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.52, metalness: 0.24 });
+    const trimGoldMat = new THREE.MeshStandardMaterial({
+      color: '#C9A23B',
+      emissive: '#8A6712',
+      emissiveIntensity: 0.22,
+      roughness: 0.26,
+      metalness: 0.9,
+    });
+    const goldLedMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: '#1e3a5f',
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.08,
+      metalness: 0.4,
+      depthWrite: false,
+    });
+    const deskDarkMat = new THREE.MeshStandardMaterial({ color: '#171c25', roughness: 0.34, metalness: 0.38 });
+
+    // Main penthouse marble slab
+    const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(36.4, 0.4, 24.4), floorMat);
+    floorSlab.position.set(0, -0.2, 0);
+    floorSlab.receiveShadow = true;
+    scene.add(floorSlab);
+
+    // Glowing gold recessed floor inlay strips matching reference photo
+    const ledPositions: Array<[number, number, number, number]> = [
+      // Outer perimeter
+      [0, -11.75, 35.6, 0.1],
+      [0, 11.75, 35.6, 0.1],
+      [-17.75, 0, 0.1, 23.6],
+      [17.75, 0, 0.1, 23.6],
+      // Cross structural corridors
+      [0, 1.55, 35.4, 0.12],
+      [-1.4, 6.6, 0.1, 10.2],
+      [1.4, 6.6, 0.1, 10.2],
+      // Subtle floor grid inlays
+      [-1.4, -5.0, 0.07, 13.0],
+      [0, -2.5, 34.0, 0.06],
+    ];
+    ledPositions.forEach(([x, z, w, d]) => {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, d), goldLedMat);
+      strip.position.set(x, 0.015, z);
+      scene.add(strip);
+    });
+
+    // Outer architectural penthouse walls (low cutaway height for crisp isometric view)
+    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.4), wallDarkMat);
+    wallNorth.position.set(0, 2.7, -12.0);
+    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 24.2), wallDarkMat);
+    wallWest.position.set(-18.0, 2.6, 0);
+    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 24.2), wallDarkMat);
+    wallEast.position.set(18.0, 2.6, 0);
+    scene.add(wallNorth, wallWest, wallEast);
+
+    // Warm gold LED cove trims along top of outer walls
+    const coveN = new THREE.Mesh(new THREE.BoxGeometry(36.5, 0.12, 0.18), trimGoldMat);
+    coveN.position.set(0, 5.45, -11.9);
+    const coveW = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 24.4), trimGoldMat);
+    coveW.position.set(-17.9, 5.25, 0);
+    const coveE = coveW.clone();
+    coveE.position.x = 17.9;
+    scene.add(coveN, coveW, coveE);
+
+    // Structural south divider separating Trading Floor from Profit Lounge & Research Academy
+    const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallDarkMat);
+    divLeft.position.set(-9.9, 0.68, 1.6);
+    const divRight = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallDarkMat);
+    divRight.position.set(9.9, 0.68, 1.6);
+    const divLeftTop = new THREE.Mesh(new THREE.BoxGeometry(16.2, 0.08, 0.38), trimGoldMat);
+    divLeftTop.position.set(-9.9, 1.38, 1.6);
+    const divRightTop = divLeftTop.clone();
+    divRightTop.position.x = 9.9;
+    scene.add(divLeft, divRight, divLeftTop, divRightTop);
+
+    // Central dark glass atrium spine separating Profit Lounge (SW) and Research Academy (SE)
+    const spineL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 10.2), wallDarkMat);
+    spineL.position.set(-1.3, 1.8, 6.8);
+    const spineR = spineL.clone();
+    spineR.position.x = 1.3;
+    const spineGlass = new THREE.Mesh(new THREE.BoxGeometry(0.1, 3.6, 9.8), glassMat);
+    spineGlass.position.set(-1.3, 1.8, 6.8);
+    const spineCapL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.08, 10.2), wallDarkMat);
+    spineCapL.position.set(-1.3, 3.64, 6.8);
+    const spineLedL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 10.1), goldLedMat);
+    spineLedL.position.set(-1.3, 3.69, 6.8);
+    const spineCapR = spineCapL.clone();
+    spineCapR.position.x = 1.3;
+    const spineLedR = spineLedL.clone();
+    spineLedR.position.x = 1.3;
+    scene.add(spineL, spineR, spineGlass, spineCapL, spineCapR, spineLedL, spineLedR);
+
+    // Front Center Grand Entrance Steps with glowing Gold Crown emblem
+    for (let s = 0; s < 3; s++) {
+      const step = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.16, 0.9), floorMat);
+      step.position.set(0, -0.08 - s * 0.16, 12.6 + s * 0.9);
+      const stepLed = new THREE.Mesh(new THREE.BoxGeometry(7.1, 0.03, 0.06), goldLedMat);
+      stepLed.position.set(0, -0.01 - s * 0.16, 13.02 + s * 0.9);
+      scene.add(step, stepLed);
+    }
+    const frontCrown = buildGoldCrownMesh(1.35);
+    frontCrown.rotation.x = -Math.PI / 2;
+    frontCrown.position.set(0, 0.05, 11.4);
+    scene.add(frontCrown);
+
+    // Front terrace lush tropical planters framing entrance
+    [[-16.2, 12.8], [-5.2, 12.8], [5.2, 12.8], [16.2, 12.8]].forEach(([px, pz]) => {
+      const p = buildPottedTropicalPlant(1.25);
+      p.position.set(px, -0.2, pz);
+      scene.add(p);
+    });
+
+    // ---------- NORTH HERO WALLS (EXACT REFERENCE LAYOUT) ----------
+    // 1. Top-Left Iconic MT5 Wall Screen (angled slightly inward)
+    const mt5Canvas = document.createElement('canvas');
+    mt5Canvas.width = 512;
+    mt5Canvas.height = 640;
+    drawMt5LogoWall(mt5Canvas, mt5StatusLabel, mt5Connected, mt5AccountMode);
+    const mt5Tex = new THREE.CanvasTexture(mt5Canvas);
+    mt5Tex.colorSpace = THREE.SRGBColorSpace;
+    mt5Tex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.mt5 = { canvas: mt5Canvas, tex: mt5Tex };
+    const mt5WallScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.8, 4.9),
+      new THREE.MeshBasicMaterial({ map: mt5Tex }),
+    );
+    mt5WallScreen.position.set(-15.8, 2.7, -9.4);
+    mt5WallScreen.rotation.y = Math.PI * 0.25;
+    scene.add(mt5WallScreen);
+
+    // 2. Cyan Neural Brain Wireframe Screen (north left-center)
+    const brainTex = makeBrainWallTexture(maxAniso);
+    const brainScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.0, 4.5),
+      new THREE.MeshBasicMaterial({ map: brainTex }),
+    );
+    brainScreen.position.set(-9.4, 2.8, -11.74);
+    scene.add(brainScreen);
+
+    // 3. Center Hero Wordmark ("30 AI TRADING AGENTS · THE INTELLIGENCE CITY")
+    const heroWallTex = makeGoldWallSignTexture('30 AI TRADING AGENTS', 'THE INTELLIGENCE CITY · 24 CORE + 6 SPEC', maxAniso, {
+      w: 1280,
+      h: 440,
+      titleSize: 72,
+    });
+    const heroWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.4, 4.5),
+      new THREE.MeshBasicMaterial({ map: heroWallTex }),
+    );
+    heroWall.position.set(-0.4, 2.8, -11.74);
+    scene.add(heroWall);
+
+    // 4. Right-Center Live Candlestick Chart Wall
+    const candlesCanvas = document.createElement('canvas');
+    candlesCanvas.width = 640;
+    candlesCanvas.height = 420;
+    drawCandlestickWall(candlesCanvas, markets, 'BTCUSD LIVE');
+    const candlesTex = new THREE.CanvasTexture(candlesCanvas);
+    candlesTex.colorSpace = THREE.SRGBColorSpace;
+    candlesTex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.candles = { canvas: candlesCanvas, tex: candlesTex };
+    const candlesWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.2, 4.5),
+      new THREE.MeshBasicMaterial({ map: candlesTex }),
+    );
+    candlesWall.position.set(8.6, 2.8, -11.74);
+    scene.add(candlesWall);
+
+    // 5. Tall Backlit Walnut Bookshelf (top-right corner)
+    const northShelf = buildBacklitBookshelf(4.6, 4.8);
+    northShelf.position.set(14.8, 0, -11.5);
+    scene.add(northShelf);
+
+    // 6. East Panoramic Wall: Giant Blue World Map + Quotes Panel ("REAL DATA / REAL STRATEGIES...")
+    const wmCanvas = document.createElement('canvas');
+    wmCanvas.width = 1024;
+    wmCanvas.height = 512;
+    drawWorldMapWall(wmCanvas, markets, mt5StatusLabel, paperTrades.filter((t) => t.status === 'APERTO').length);
+    const wmTex = new THREE.CanvasTexture(wmCanvas);
+    wmTex.colorSpace = THREE.SRGBColorSpace;
+    wmTex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.worldMap = { canvas: wmCanvas, tex: wmTex };
+    const worldWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.8, 4.4),
+      new THREE.MeshBasicMaterial({ map: wmTex }),
+    );
+    worldWall.position.set(17.74, 2.65, -6.2);
+    worldWall.rotation.y = -Math.PI / 2;
+    scene.add(worldWall);
+
+    const quotesTex = makeFeatureQuotesTexture(maxAniso);
+    const quotesWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 3.6),
+      new THREE.MeshBasicMaterial({ map: quotesTex }),
+    );
+    quotesWall.position.set(17.74, 2.4, 0.0);
+    quotesWall.rotation.y = -Math.PI / 2;
+    scene.add(quotesWall);
+
+    // Top-Left Executive Reception Counter w/ Gold Crown + Round Coffee Table
+    const receptionDesk = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.02, 0.8), wallDarkMat);
+    receptionDesk.position.set(-13.8, 0.51, 0.9);
+    const recCrown = buildGoldCrownMesh(0.55);
+    recCrown.position.set(-13.8, 0.56, 1.33);
+    const execTable = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 0.06, 24), deskDarkMat);
+    execTable.position.set(-12.5, 0.45, -0.6);
+    const execBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.42, 16), wallDarkMat);
+    execBase.position.set(-12.5, 0.21, -0.6);
+    scene.add(receptionDesk, recCrown, execTable, execBase);
+
+    // ---------- 30 REALISTIC MULTI-MONITOR TRADING & RESEARCH DESKS ----------
+    const monitorScreenBank: Array<{ kind: MonitorAppKind; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
+    const screenCache = new Map<MonitorAppKind, THREE.MeshBasicMaterial>();
+    (['mt5', 'tradingview', 'quant', 'database', 'ai', 'mql5', 'news', 'backtest'] as MonitorAppKind[]).forEach((k) => {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 144;
+      drawMonitorAppScreen(c, k, markets, paperTrades, studies, news, mt5StatusLabel);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(4, maxAniso);
+      monitorScreenBank.push({ kind: k, canvas: c, tex });
+      screenCache.set(k, new THREE.MeshBasicMaterial({ map: tex }));
+    });
+    liveCanvasesRef.current.monitors = monitorScreenBank;
+
+    DESK_SLOTS.forEach((slot) => {
+      const deskGroup = new THREE.Group();
+      deskGroup.position.set(slot.x, 0, slot.z);
+      deskGroup.rotation.y = slot.rotY;
+
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.07, 0.95), deskDarkMat);
+      top.position.y = 0.76;
+      top.castShadow = true;
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.76, 0.85), deskDarkMat);
+      legL.position.set(-0.92, 0.38, 0);
+      const legR = legL.clone();
+      legR.position.x = 0.92;
+      const trimFront = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.025, 0.02), trimGoldMat);
+      trimFront.position.set(0, 0.75, 0.48);
+      deskGroup.add(top, legL, legR, trimFront);
+
+      // Triple angled curved monitors per workstation
+      const screenMat = screenCache.get(slot.appKind)!;
+      [-0.62, 0, 0.62].forEach((ox, mi) => {
+        const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.38, 0.04), wallDarkMat);
+        bezel.position.set(ox, 1.08, 0.14 - Math.abs(ox) * 0.08);
+        bezel.rotation.y = ox * -0.25;
+        const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.32), screenMat);
+        scr.position.set(0, 0, -0.022);
+        scr.rotation.y = Math.PI;
+        if (mi === 1) {
+          const stand = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.2, 0.06), wallDarkMat);
+          stand.position.set(0, -0.22, 0.04);
+          bezel.add(stand);
+        }
+        bezel.add(scr);
+        deskGroup.add(bezel);
+      });
+
+      // Functional desk accessories (keyboard, mousepad, ergonomic mouse, coffee mug/tablet)
+      const padMat = new THREE.MeshStandardMaterial({ color: '#0c1018', roughness: 0.88, metalness: 0.05 });
+      const kbMat = new THREE.MeshStandardMaterial({ color: '#1e2430', roughness: 0.48, metalness: 0.35 });
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.006, 0.34), padMat);
+      pad.position.set(0, 0.798, -0.18);
+      const kb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.022, 0.16), kbMat);
+      kb.position.set(-0.08, 0.81, -0.18);
+      const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), kbMat);
+      mouse.scale.set(0.85, 0.5, 1.35);
+      mouse.position.set(0.28, 0.81, -0.18);
+      const mug = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.04, 0.036, 0.09, 10),
+        new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.28 }),
+      );
+      mug.position.set(0.68, 0.84, -0.16);
+      deskGroup.add(pad, kb, mouse, mug);
+
+      // Ergonomic chair positioned flush behind desk
+      const chair = buildExecutiveChair();
+      chair.position.set(0, 0, -0.68);
+      chair.rotation.y = 0;
+      deskGroup.add(chair);
+
+      scene.add(deskGroup);
+    });
+
+    // Strategic indoor palms flanking the Trading Floor
+    [[-16.4, -5.8], [-16.4, -0.4], [-1.8, -1.6], [14.8, -1.6], [16.2, -9.8]].forEach(([px, pz]) => {
+      const p = buildPottedTropicalPlant(1.0);
+      p.position.set(px, 0, pz);
+      scene.add(p);
+    });
+
+    // ---------- BOTTOM-LEFT: THE PROFIT LOUNGE — PRIVATE REWARD CLUB ----------
+    const loungeSignCanvas = document.createElement('canvas');
+    loungeSignCanvas.width = 1024;
+    loungeSignCanvas.height = 240;
+    const lCtx = loungeSignCanvas.getContext('2d');
+    if (lCtx) {
+      lCtx.fillStyle = '#070a10';
+      lCtx.fillRect(0, 0, 1024, 240);
+      lCtx.strokeStyle = '#F6D98B';
+      lCtx.lineWidth = 4;
+      lCtx.beginPath();
+      lCtx.moveTo(512 - 42, 66);
+      lCtx.lineTo(512 - 50, 26);
+      lCtx.lineTo(512 - 18, 46);
+      lCtx.lineTo(512, 18);
+      lCtx.lineTo(512 + 18, 46);
+      lCtx.lineTo(512 + 50, 26);
+      lCtx.lineTo(512 + 42, 66);
+      lCtx.closePath();
+      lCtx.stroke();
+      lCtx.textAlign = 'center';
+      lCtx.fillStyle = '#F6D98B';
+      lCtx.font = '700 58px "Plus Jakarta Sans", system-ui, sans-serif';
+      lCtx.fillText('THE PROFIT LOUNGE', 512, 134);
+      lCtx.fillStyle = '#E2E8F0';
+      lCtx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
+      lCtx.fillText(
+        profitLounge?.unlocked
+          ? `PRIVATE REWARD CLUB · SBLOCCATA (+${profitLounge.netClosedPnlEur.toFixed(2)} €)`
+          : 'PRIVATE REWARD CLUB · SERVONO PROFITTI VERIFICATI',
+        512,
+        186,
+        960,
+      );
+    }
+    const loungeSignTex = new THREE.CanvasTexture(loungeSignCanvas);
+    loungeSignTex.colorSpace = THREE.SRGBColorSpace;
+    loungeSignTex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.loungeSign = { canvas: loungeSignCanvas, tex: loungeSignTex };
+    const loungeSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.6, 2.05),
+      new THREE.MeshBasicMaterial({ map: loungeSignTex }),
+    );
+    loungeSign.position.set(-9.5, 2.8, 2.28);
+    scene.add(loungeSign);
+
+    // Back bar wall behind lounge header
+    const loungeBack = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.8, 0.25), wallDarkMat);
+    loungeBack.position.set(-9.6, 1.9, 2.08);
+    scene.add(loungeBack);
+
+    // Left Cinema Wall + Curved Bar Counter & Stools
+    const cinemaCanvas = document.createElement('canvas');
+    cinemaCanvas.width = 768;
+    cinemaCanvas.height = 280;
+    drawCinemaScreen(cinemaCanvas, profitLounge, studies.length, agentDialogues.length);
+    const cinemaTex = new THREE.CanvasTexture(cinemaCanvas);
+    cinemaTex.colorSpace = THREE.SRGBColorSpace;
+    cinemaTex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.cinema = { canvas: cinemaCanvas, tex: cinemaTex };
+    const cinemaWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 2.85),
+      new THREE.MeshBasicMaterial({ map: cinemaTex }),
+    );
+    cinemaWall.position.set(-17.7, 2.4, 7.0);
+    cinemaWall.rotation.y = Math.PI / 2;
+    scene.add(cinemaWall);
+
+    const barCounter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 6.4), deskDarkMat);
+    barCounter.position.set(-16.1, 0.52, 7.0);
+    const barLed = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 6.4), goldLedMat);
+    barLed.position.set(-15.52, 0.08, 7.0);
+    scene.add(barCounter, barLed);
+    [-1.8, -0.6, 0.6, 1.8].forEach((dz) => {
+      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.72, 12), wallDarkMat);
+      stool.position.set(-15.1, 0.36, 7.0 + dz);
+      scene.add(stool);
+    });
+
+    // Warm plush area rug + Curved Sectional Sofa + Billiard Pool Table
+    const rug = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.8, 6.8),
+      new THREE.MeshStandardMaterial({ map: makePlushRugTexture(maxAniso), roughness: 0.92 }),
+    );
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(-10.2, 0.02, 7.4);
+    scene.add(rug);
+
+    const sofa = buildCurvedSectionalSofa();
+    sofa.position.set(-10.2, 0, 5.6);
+    scene.add(sofa);
+
+    const poolTable = buildBilliardPoolTable();
+    poolTable.position.set(-10.2, 0, 9.7);
+    scene.add(poolTable);
+
+    // Panoramic Glowing Blue Aquarium with animated swimming fish + Bistro Café Tables
+    const { group: aquarium, fish } = buildPanoramicAquarium();
+    aquarium.position.set(-2.15, 0, 5.2);
+    scene.add(aquarium);
+
+    const bistro1 = buildBistroTableSet();
+    bistro1.position.set(-4.3, 0, 8.9);
+    const bistro2 = buildBistroTableSet();
+    bistro2.position.set(-2.6, 0, 10.1);
+    scene.add(bistro1, bistro2);
+
+    const loungeShelf = buildBacklitBookshelf(2.8, 3.4);
+    loungeShelf.position.set(-4.2, 0, 2.5);
+    scene.add(loungeShelf);
+
+    [[-16.4, 3.4], [-16.4, 10.8], [-5.4, 3.2]].forEach(([px, pz]) => {
+      const p = buildPottedTropicalPlant(0.95);
+      p.position.set(px, 0, pz);
+      scene.add(p);
+    });
+
+    // ---------- BOTTOM-RIGHT: THE RESEARCH ACADEMY — LEARN • RESEARCH • INNOVATE ----------
+    const acadBack = new THREE.Mesh(new THREE.BoxGeometry(15.8, 4.1, 0.25), wallDarkMat);
+    acadBack.position.set(9.6, 2.05, 2.08);
+    scene.add(acadBack);
+
+    const acadSignTex = makeGoldWallSignTexture('THE RESEARCH ACADEMY', 'LEARN  •  RESEARCH  •  INNOVATE', maxAniso, {
+      w: 1200,
+      h: 240,
+      titleSize: 64,
+    });
+    const acadSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(10.8, 1.45),
+      new THREE.MeshBasicMaterial({ map: acadSignTex }),
+    );
+    acadSign.position.set(9.6, 3.48, 2.28);
+    scene.add(acadSign);
+
+    const matrixCanvas = document.createElement('canvas');
+    matrixCanvas.width = 1024;
+    matrixCanvas.height = 360;
+    drawResearchMatrixWall(matrixCanvas, studies, markets, paperTrades);
+    const matrixTex = new THREE.CanvasTexture(matrixCanvas);
+    matrixTex.colorSpace = THREE.SRGBColorSpace;
+    matrixTex.anisotropy = Math.min(8, maxAniso);
+    liveCanvasesRef.current.researchMatrix = { canvas: matrixCanvas, tex: matrixTex };
+    const matrixWall = new THREE.Mesh(
+      new THREE.PlaneGeometry(11.6, 2.25),
+      new THREE.MeshBasicMaterial({ map: matrixTex }),
+    );
+    matrixWall.position.set(9.6, 1.5, 2.28);
+    scene.add(matrixWall);
+
+    // Hero Glowing Holographic Earth Globe on tiered illuminated pedestal + volumetric cyan cone
+    const { group: globeGroup, earth: globeEarth, ring1: globeRing1, ring2: globeRing2 } = buildHolographicEarthGlobe(maxAniso);
+    globeGroup.position.set(9.6, 0, 7.0);
+    const volCone = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.65, 2.35, 3.6, 24, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: '#38bdf8',
+        transparent: true,
+        opacity: 0.065,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    volCone.position.set(0, 1.9, 0);
+    globeGroup.add(volCone);
+    scene.add(globeGroup);
+
+    // Flanking Tall Backlit Bookshelves + Illuminated Strategy Whiteboard
+    const acadShelfL = buildBacklitBookshelf(3.4, 3.9);
+    acadShelfL.position.set(1.9, 0, 4.4);
+    acadShelfL.rotation.y = Math.PI / 2;
+    const acadShelfR = buildBacklitBookshelf(4.2, 4.0);
+    acadShelfR.position.set(17.4, 0, 4.8);
+    acadShelfR.rotation.y = -Math.PI / 2;
+    scene.add(acadShelfL, acadShelfR);
+
+    const wb = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 2.1),
+      new THREE.MeshBasicMaterial({ map: makeResearchWhiteboardTexture(maxAniso) }),
+    );
+    wb.position.set(17.6, 1.85, 9.4);
+    wb.rotation.y = -Math.PI / 2;
+    scene.add(wb);
+
+    [[2.4, 10.6], [16.4, 10.8]].forEach(([px, pz]) => {
+      const p = buildPottedTropicalPlant(0.95);
+      p.position.set(px, 0, pz);
+      scene.add(p);
+    });
+
+    // ---------- 30 REALISTIC DIGITAL PROFESSIONALS ----------
+    const sharedGeo = {
+      torsoGeo: new THREE.CylinderGeometry(0.18, 0.145, 0.48, 12),
+      hipGeo: new THREE.CylinderGeometry(0.145, 0.16, 0.16, 12),
+      shoulderGeo: new THREE.SphereGeometry(0.068, 8, 8),
+      headGeo: new THREE.SphereGeometry(0.132, 16, 14),
+      neckGeo: new THREE.CylinderGeometry(0.045, 0.055, 0.1, 8),
+      armUpperGeo: new THREE.CapsuleGeometry(0.048, 0.34, 4, 8),
+      handGeo: new THREE.SphereGeometry(0.042, 8, 8),
+      legGeo: new THREE.CapsuleGeometry(0.058, 0.56, 4, 8),
+      shoeGeo: new THREE.BoxGeometry(0.1, 0.07, 0.19),
+    };
+
+    const rigs: NpcRig[] = agentsRef.current.map((ag, idx) => buildRealisticHumanRig(ag, ag.visual.deskIndex ?? idx, sharedGeo));
+    const hitMeshes = rigs.map((r) => r.hitMesh);
+    rigs.forEach((r) => scene.add(r.root));
+
+    // Raycasting for clicking/hovering agents (throttled on pointermove)
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let lastMoveCheck = 0;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastMoveCheck < 75) return;
+      lastMoveCheck = now;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(hitMeshes, false);
+      hoveredIdRef.current = hits[0] ? String(hits[0].object.userData.agentId) : null;
+      renderer.domElement.style.cursor = hoveredIdRef.current ? 'pointer' : 'grab';
+    };
+
+    const handlePointerDown = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(hitMeshes, false);
+      if (hits[0]) {
+        const aid = String(hits[0].object.userData.agentId);
+        const found = agentsRef.current.find((a) => a.id === aid);
+        if (found) onSelectRef.current(found);
+      }
+    };
+
+    renderer.domElement.addEventListener('pointermove', handlePointerMove);
+    renderer.domElement.addEventListener('pointerdown', handlePointerDown);
+
+    const handleResize = () => {
+      if (!container) return;
+      const w = container.clientWidth || 1280;
+      const h = container.clientHeight || 720;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    window.addEventListener('resize', handleResize);
+
+    // Animation loop (paced properly on Software WebGL via afterDraw)
+    let frameId = 0;
+    let disposed = false;
+    let prevTime = performance.now();
+    let elapsed = 0;
+    let lastOverlayUpdate = 0;
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) {
+          gl.deleteSync(sync);
+          return;
+        }
+        const st = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (st === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    }
+
+    const tick = () => {
+      if (disposed) return;
+      const now = performance.now();
+      const dt = Math.min(0.08, (now - prevTime) / 1000);
+      prevTime = now;
+      if (!pausedRef.current) elapsed += dt;
+
+      // Animate Holographic Earth Globe in Research Academy
+      globeEarth.rotation.y = elapsed * 0.28;
+      globeRing1.rotation.z = elapsed * 0.52;
+      globeRing2.rotation.z = -elapsed * 0.36;
+
+      // Animate swimming colorful tropical fish in Profit Lounge aquarium
+      fish.forEach((f) => {
+        const z = Math.sin(elapsed * f.speed + f.phase) * 2.05;
+        const dir = Math.cos(elapsed * f.speed + f.phase) >= 0 ? 0 : Math.PI;
+        f.mesh.position.z = z;
+        f.mesh.position.y = f.baseY + Math.sin(elapsed * 1.4 + f.phase) * 0.08;
+        f.mesh.rotation.z = dir;
+      });
+
+      // Smooth scripted camera presets & focused agent camera
+      const focusId = focusedRef.current;
+      if (focusId) {
+        const rig = rigs.find((r) => r.agentId === focusId);
+        if (rig) {
+          _v1.set(rig.root.position.x + 2.8, 3.2, rig.root.position.z + 3.6);
+          _v2.set(rig.root.position.x, 1.35, rig.root.position.z);
+          camera.position.lerp(_v1, 1 - Math.exp(-3.5 * dt));
+          controls.target.lerp(_v2, 1 - Math.exp(-4.5 * dt));
+        }
+      } else if (desiredPresetRef.current) {
+        const p = desiredPresetRef.current;
+        _v1.set(...p.pos);
+        _v2.set(...p.target);
+        camera.position.lerp(_v1, 1 - Math.exp(-4.5 * dt));
+        controls.target.lerp(_v2, 1 - Math.exp(-5.0 * dt));
+        if (camera.position.distanceTo(_v1) < 0.08) desiredPresetRef.current = null;
+      }
+      controls.update();
+
+      // Update 30 autonomous specialists
+      const curAgents = agentsRef.current;
+      const latestDlg = dialoguesRef.current[0] ?? null;
+      const dlgAgeMs = latestDlg ? Date.now() - Date.parse(latestDlg.timestamp) : 999999;
+      const activeSpeechId = dlgAgeMs < 14000 ? latestDlg?.fromAgentId ?? latestDlg?.toAgentId : null;
+      const loungeUnlocked = Boolean(loungeRef.current?.unlocked);
+
+      rigs.forEach((rig, idx) => {
+        const ag = curAgents.find((a) => a.id === rig.agentId);
+        if (!ag) return;
+
+        // Status indicator tint
+        const dotMat = rig.statusDot.material as THREE.MeshBasicMaterial;
+        if (ag.fired || ag.poweredOff) dotMat.color.set('#64748B');
+        else if (ag.status === 'studia') dotMat.color.set('#38BDF8');
+        else if (ag.status === 'riunione') dotMat.color.set('#F59E0B');
+        else if (ag.status === 'pausa') dotMat.color.set('#A78BFA');
+        else dotMat.color.set('#22C55E');
+
+        // React immediately to owner directive or zone change
+        if (ag.directive?.issuedAt !== rig.lastDirectiveStamp || ag.currentZone !== rig.lastZone) {
+          rig.lastDirectiveStamp = ag.directive?.issuedAt ?? null;
+          rig.lastZone = ag.currentZone;
+          if (ag.currentZone === 'profit_lounge' && loungeUnlocked) {
+            const spot = PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length];
+            rig.targetPos.set(spot.x, 0, spot.z);
+            rig.targetRotY = spot.rotY;
+            rig.seated = spot.seated;
+            rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
+          } else if (ag.currentZone === 'mercati') {
+            const spot = WORLD_WALL_SPOTS[idx % WORLD_WALL_SPOTS.length];
+            rig.targetPos.set(spot.x, 0, spot.z);
+            rig.targetRotY = spot.rotY;
+            rig.seated = false;
+            rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
+          } else if (ag.currentZone === 'riunioni') {
+            const spot = EXEC_LOUNGE_SPOTS[idx % EXEC_LOUNGE_SPOTS.length];
+            rig.targetPos.set(spot.x, 0, spot.z);
+            rig.targetRotY = spot.rotY;
+            rig.seated = spot.seated;
+            rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
+          } else {
+            rig.targetPos.copy(rig.homePos);
+            rig.targetRotY = rig.homeRotY;
+            rig.seated = ag.directive?.action !== 'STAND';
+            rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
+          }
+          rig.waitTimer = 18 + (idx % 6) * 4;
+        }
+
+        // Autonomous purposeful walking when idle & unlocked
+        if (!pausedRef.current && !ag.fired && !ag.poweredOff && !ag.directive?.lockedUntilOwnerRelease) {
+          if (rig.waypoints.length === 0) {
+            rig.waitTimer -= dt;
+            if (rig.waitTimer <= 0) {
+              const pick = idx % 5 === 0 && loungeUnlocked ? 'LOUNGE' : idx % 3 === 0 ? 'WORLD_WALL' : idx % 4 === 0 ? 'EXEC' : 'DESK';
+              if (pick === 'LOUNGE') {
+                const s = PROFIT_LOUNGE_SPOTS[idx % PROFIT_LOUNGE_SPOTS.length];
+                rig.targetPos.set(s.x, 0, s.z);
+                rig.targetRotY = s.rotY;
+                rig.seated = s.seated;
+              } else if (pick === 'WORLD_WALL') {
+                const s = WORLD_WALL_SPOTS[idx % WORLD_WALL_SPOTS.length];
+                rig.targetPos.set(s.x, 0, s.z);
+                rig.targetRotY = s.rotY;
+                rig.seated = false;
+              } else if (pick === 'EXEC') {
+                const s = EXEC_LOUNGE_SPOTS[idx % EXEC_LOUNGE_SPOTS.length];
+                rig.targetPos.set(s.x, 0, s.z);
+                rig.targetRotY = s.rotY;
+                rig.seated = s.seated;
+              } else {
+                rig.targetPos.copy(rig.homePos);
+                rig.targetRotY = rig.homeRotY;
+                rig.seated = true;
+              }
+              rig.waypoints = buildCleanPath(rig.root.position, rig.targetPos);
+              rig.waitTimer = 22 + (idx % 9) * 3.5;
+            }
+          }
+        }
+
+        // Follow waypoints cleanly
+        let walking = false;
+        if (!pausedRef.current && rig.waypoints.length > 0) {
+          const wp = rig.waypoints[0];
+          const dx = wp.x - rig.root.position.x;
+          const dz = wp.z - rig.root.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.14) {
+            rig.waypoints.shift();
+          } else {
+            walking = true;
+            const spd = 2.0 * dt;
+            rig.root.position.x += (dx / dist) * Math.min(spd, dist);
+            rig.root.position.z += (dz / dist) * Math.min(spd, dist);
+            rig.root.rotation.y = dampAngle(rig.root.rotation.y, Math.atan2(dx, dz), 8, dt);
+          }
+        }
+
+        // Realistic posture & kinematics (typing, breathing, walking, speaking lip-sync)
+        if (walking) {
+          const stride = Math.sin(elapsed * 7.2 + rig.phase);
+          rig.body.position.y = Math.abs(Math.cos(elapsed * 7.2 + rig.phase)) * 0.035;
+          rig.leftLeg.rotation.x = stride * 0.42;
+          rig.rightLeg.rotation.x = -stride * 0.42;
+          rig.leftArm.rotation.x = -stride * 0.34;
+          rig.rightArm.rotation.x = stride * 0.34;
+          rig.head.rotation.y = Math.sin(elapsed * 1.4 + rig.phase) * 0.08;
+        } else {
+          rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.targetRotY, 6, dt);
+          if (rig.seated) {
+            rig.body.position.y = -0.22 + Math.sin(elapsed * 2.0 + rig.phase) * 0.008;
+            rig.leftLeg.rotation.x = -Math.PI * 0.46;
+            rig.rightLeg.rotation.x = -Math.PI * 0.46;
+            rig.leftArm.rotation.x = -0.78 + Math.sin(elapsed * 5.2 + rig.phase) * 0.06;
+            rig.rightArm.rotation.x = -0.78 + Math.cos(elapsed * 5.6 + rig.phase) * 0.06;
+          } else {
+            rig.body.position.y = Math.sin(elapsed * 1.8 + rig.phase) * 0.008;
+            rig.leftLeg.rotation.x = 0;
+            rig.rightLeg.rotation.x = 0;
+            rig.leftArm.rotation.x = -0.08 + Math.sin(elapsed * 1.5 + rig.phase) * 0.04;
+            rig.rightArm.rotation.x = -0.08 - Math.sin(elapsed * 1.5 + rig.phase) * 0.04;
+          }
+          rig.head.rotation.y = Math.sin(elapsed * 0.9 + rig.phase) * 0.14;
+        }
+
+        // Lip-sync jaw when agent is speaking
+        if (activeSpeechId === rig.agentId) {
+          rig.jaw.scale.y = 1 + Math.abs(Math.sin(elapsed * 16)) * 2.6;
+          rig.rightArm.rotation.x -= 0.18 + Math.sin(elapsed * 6) * 0.12;
+        } else {
+          rig.jaw.scale.y = 1;
+        }
+      });
+
+      renderer.render(scene, camera);
+
+      // Update minimal crisp HTML overlay labels every ~140ms (only hover, focus, or active speech — zero clutter!)
+      if (now - lastOverlayUpdate > 140) {
+        lastOverlayUpdate = now;
+        const w = renderer.domElement.clientWidth;
+        const h = renderer.domElement.clientHeight;
+        const next: OverlayLabel[] = [];
+        const addLabel = (id: string, kind: OverlayLabel['kind'], text?: string) => {
+          const rig = rigs.find((r) => r.agentId === id);
+          const ag = curAgents.find((a) => a.id === id);
+          if (!rig || !ag) return;
+          _proj.set(rig.root.position.x, rig.root.position.y + 2.02, rig.root.position.z);
+          _proj.project(camera);
+          if (_proj.z > 1) return;
+          next.push({
+            id,
+            name: ag.name,
+            role: ag.role,
+            code: ag.codeNumber ?? '',
+            x: (_proj.x * 0.5 + 0.5) * w,
+            y: (-_proj.y * 0.5 + 0.5) * h,
+            kind,
+            text,
+          });
+        };
+        if (hoveredIdRef.current) {
+          const hag = curAgents.find((a) => a.id === hoveredIdRef.current);
+          addLabel(hoveredIdRef.current, 'hover', hag ? describeAgentWorkstationTool(hag).software : undefined);
+        }
+        if (focusedRef.current && focusedRef.current !== hoveredIdRef.current) {
+          const fag = curAgents.find((a) => a.id === focusedRef.current);
+          addLabel(focusedRef.current, 'focus', fag ? describeAgentWorkstationTool(fag).software : undefined);
+        }
+        if (activeSpeechId && latestDlg) {
+          addLabel(activeSpeechId, 'speech', latestDlg.message.slice(0, 88));
+        }
+        setLabels(next);
+      }
+
+      if (isSoftwareGl) afterDraw(tick);
+      else frameId = requestAnimationFrame(tick);
+    };
+
+    tick();
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      controls.removeEventListener('start', onControlStart);
+      controls.dispose();
+      renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('resize', handleResize);
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+      liveCanvasesRef.current = { monitors: [] };
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleAudio = () => {
+    const next = !audioOn;
+    setAudioOn(next);
+    officeAudio.setEnabled(next);
+    if (next) officeAudio.playCue('confirm');
+  };
+
+  return (
+    <div
+      className={`relative w-full overflow-hidden bg-[#090d16] ${
+        fullHeight ? 'h-full' : 'h-[560px] rounded-xl border border-[#1e293b]'
+      }`}
+    >
+      <div
+        ref={mountRef}
+        className="w-full h-full"
+        role="img"
+        aria-label="Centramind Intelligence City 3D — 30 agenti AI/NPC realistici in ufficio finanziario di lusso"
+      />
+
+      {/* Minimal uncrowded overlay tags (only hover / focused / live speaking agent) */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        {labels.map((lb) => (
+          <div
+            key={`${lb.kind}_${lb.id}`}
+            style={{ transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)` }}
+            className={`absolute top-0 left-0 px-2.5 py-1 rounded border text-[11px] leading-tight shadow-lg max-w-[230px] ${
+              lb.kind === 'speech'
+                ? 'bg-[#0b192c] border-[#38bdf8] text-[#e0f2fe]'
+                : lb.kind === 'focus'
+                  ? 'bg-[#1a150b] border-[#d4af37] text-[#fef3c7]'
+                  : 'bg-[#0f172a] border-[#d4af37] text-white'
+            }`}
+          >
+            <div className="font-semibold whitespace-nowrap">
+              {lb.code ? `${lb.code} ` : ''}
+              {lb.name}
+            </div>
+            <div className="text-[10px] text-[#94a3b8] whitespace-nowrap">{lb.role}</div>
+            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug">{lb.text}</div>}
+          </div>
+        ))}
+      </div>
+
+      {/* Collapsible bottom camera & audio dock (zero side clutter) */}
+      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setDockOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0b1322] border border-[#334155] text-[11px] font-semibold text-[#e2e8f0] hover:border-[#d4af37] transition-colors"
+        >
+          {dockOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+          {dockOpen ? 'Nascondi viste' : 'Zone 3D'}
+        </button>
+
+        {dockOpen && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#0b1322] border border-[#2a3b55] shadow-2xl max-w-[92vw]">
+            {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => applyPreset(key)}
+                className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activePreset === key && !focusedAgentId
+                    ? 'bg-[#d4af37] text-[#090d16]'
+                    : 'bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]'
+                }`}
+              >
+                {CAMERA_PRESETS[key].label}
+              </button>
+            ))}
+            {focusedAgentId && onClearFocusAgent && (
+              <button
+                type="button"
+                onClick={onClearFocusAgent}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#7c2d12] text-[#ffedd5] hover:bg-[#9a3412]"
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                Esci Cam
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleAudio}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold ${
+                audioOn ? 'bg-[#0369a1] text-white' : 'bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]'
+              }`}
+              aria-label="Attiva o disattiva audio ambientale"
+            >
+              {audioOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              Audio
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('overview')}
+              className="p-1.5 rounded-md bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]"
+              aria-label="Reimposta camera 3D"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

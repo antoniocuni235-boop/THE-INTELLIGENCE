@@ -1,0 +1,771 @@
+import { summarizeTimeframe } from '../src/shared/indicators';
+import type {
+  Candle,
+  LibraryBook,
+  MarketAssetClass,
+  MarketSnapshot,
+  MarketStatus,
+  NewsItem,
+  TimeframeSummary,
+} from '../src/shared/types';
+
+export interface SymbolDefinition {
+  symbol: string;
+  displayName: string;
+  assetClass: MarketAssetClass;
+  spreadPctDeclared: number;
+  binancePair?: string;
+  coingeckoId?: string;
+  yahooTicker?: string;
+  frankfurterBase?: string;
+  frankfurterQuote?: string;
+  mt5Eligible: boolean;
+}
+
+export const WATCHLIST: SymbolDefinition[] = [
+  // Crypto 24/7
+  { symbol: 'BTCUSD', displayName: 'Bitcoin / USD', assetClass: 'Crypto', spreadPctDeclared: 0.08, binancePair: 'BTCUSDT', coingeckoId: 'bitcoin', mt5Eligible: true },
+  { symbol: 'ETHUSD', displayName: 'Ethereum / USD', assetClass: 'Crypto', spreadPctDeclared: 0.10, binancePair: 'ETHUSDT', coingeckoId: 'ethereum', mt5Eligible: true },
+  { symbol: 'SOLUSD', displayName: 'Solana / USD', assetClass: 'Crypto', spreadPctDeclared: 0.14, binancePair: 'SOLUSDT', coingeckoId: 'solana', mt5Eligible: true },
+  { symbol: 'BNBUSD', displayName: 'BNB / USD', assetClass: 'Crypto', spreadPctDeclared: 0.12, binancePair: 'BNBUSDT', coingeckoId: 'binancecoin', mt5Eligible: true },
+  { symbol: 'XRPUSD', displayName: 'XRP / USD', assetClass: 'Crypto', spreadPctDeclared: 0.14, binancePair: 'XRPUSDT', coingeckoId: 'ripple', mt5Eligible: true },
+  { symbol: 'ADAUSD', displayName: 'Cardano / USD', assetClass: 'Crypto', spreadPctDeclared: 0.16, binancePair: 'ADAUSDT', coingeckoId: 'cardano', mt5Eligible: true },
+
+  // Forex
+  { symbol: 'EURUSD', displayName: 'Euro / Dollaro USA', assetClass: 'Forex', spreadPctDeclared: 0.03, yahooTicker: 'EURUSD=X', frankfurterBase: 'EUR', frankfurterQuote: 'USD', mt5Eligible: true },
+  { symbol: 'GBPUSD', displayName: 'Sterlina / Dollaro USA', assetClass: 'Forex', spreadPctDeclared: 0.04, yahooTicker: 'GBPUSD=X', frankfurterBase: 'GBP', frankfurterQuote: 'USD', mt5Eligible: true },
+  { symbol: 'USDJPY', displayName: 'Dollaro USA / Yen', assetClass: 'Forex', spreadPctDeclared: 0.04, yahooTicker: 'JPY=X', frankfurterBase: 'USD', frankfurterQuote: 'JPY', mt5Eligible: true },
+  { symbol: 'USDCHF', displayName: 'Dollaro USA / Franco', assetClass: 'Forex', spreadPctDeclared: 0.05, yahooTicker: 'CHF=X', frankfurterBase: 'USD', frankfurterQuote: 'CHF', mt5Eligible: true },
+  { symbol: 'AUDUSD', displayName: 'Dollaro AU / Dollaro USA', assetClass: 'Forex', spreadPctDeclared: 0.05, yahooTicker: 'AUDUSD=X', frankfurterBase: 'AUD', frankfurterQuote: 'USD', mt5Eligible: true },
+
+  // Metalli
+  { symbol: 'XAUUSD', displayName: 'Oro (Futures GC=F)', assetClass: 'Metalli', spreadPctDeclared: 0.06, yahooTicker: 'GC=F', mt5Eligible: true },
+  { symbol: 'XAGUSD', displayName: 'Argento (Futures SI=F)', assetClass: 'Metalli', spreadPctDeclared: 0.12, yahooTicker: 'SI=F', mt5Eligible: true },
+
+  // Indici
+  { symbol: 'SPX', displayName: 'S&P 500', assetClass: 'Indici', spreadPctDeclared: 0.05, yahooTicker: '^GSPC', mt5Eligible: true },
+  { symbol: 'NDX', displayName: 'Nasdaq 100', assetClass: 'Indici', spreadPctDeclared: 0.06, yahooTicker: '^NDX', mt5Eligible: true },
+  { symbol: 'DAX', displayName: 'DAX 40', assetClass: 'Indici', spreadPctDeclared: 0.06, yahooTicker: '^GDAXI', mt5Eligible: true },
+  { symbol: 'FTSEMIB', displayName: 'FTSE MIB Italia', assetClass: 'Indici', spreadPctDeclared: 0.08, yahooTicker: 'FTSEMIB.MI', mt5Eligible: true },
+
+  // Azioni / ETF
+  { symbol: 'AAPL', displayName: 'Apple Inc.', assetClass: 'Azioni/ETF', spreadPctDeclared: 0.08, yahooTicker: 'AAPL', mt5Eligible: true },
+  { symbol: 'MSFT', displayName: 'Microsoft Corp.', assetClass: 'Azioni/ETF', spreadPctDeclared: 0.08, yahooTicker: 'MSFT', mt5Eligible: true },
+  { symbol: 'NVDA', displayName: 'NVIDIA Corp.', assetClass: 'Azioni/ETF', spreadPctDeclared: 0.10, yahooTicker: 'NVDA', mt5Eligible: true },
+  { symbol: 'SPY', displayName: 'SPDR S&P 500 ETF', assetClass: 'Azioni/ETF', spreadPctDeclared: 0.05, yahooTicker: 'SPY', mt5Eligible: true },
+  { symbol: 'QQQ', displayName: 'Invesco QQQ ETF', assetClass: 'Azioni/ETF', spreadPctDeclared: 0.06, yahooTicker: 'QQQ', mt5Eligible: true },
+
+  // Materie Prime
+  { symbol: 'WTI', displayName: 'Petrolio WTI', assetClass: 'Materie Prime', spreadPctDeclared: 0.10, yahooTicker: 'CL=F', mt5Eligible: true },
+  { symbol: 'BRENT', displayName: 'Petrolio Brent', assetClass: 'Materie Prime', spreadPctDeclared: 0.10, yahooTicker: 'BZ=F', mt5Eligible: true },
+  { symbol: 'NATGAS', displayName: 'Gas Naturale', assetClass: 'Materie Prime', spreadPctDeclared: 0.18, yahooTicker: 'NG=F', mt5Eligible: true },
+];
+
+const FETCH_TIMEOUT_MS = 7000;
+
+async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; NPCTradingOffice/1.0)',
+        Accept: 'application/json, text/xml, application/rss+xml, */*',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchTextWithTimeout(url: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; NPCTradingOffice/1.0)',
+        Accept: 'application/rss+xml, application/xml, text/xml, */*',
+      },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function isTraditionalMarketWeekendClosed(date: Date, assetClass: MarketAssetClass): boolean {
+  if (assetClass === 'Crypto') return false;
+  const day = date.getUTCDay(); // 0 Sun, 6 Sat
+  const hour = date.getUTCHours();
+  if (day === 6) return true; // Saturday closed
+  if (day === 5 && hour >= 22) return true; // Friday after 22:00 UTC
+  if (day === 0 && hour < 22) return true; // Sunday before 22:00 UTC
+  return false;
+}
+
+export function isEquitySessionOpen(date: Date, symbol: string): boolean {
+  if (isTraditionalMarketWeekendClosed(date, 'Azioni/ETF')) return false;
+  const day = date.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const mins = date.getUTCHours() * 60 + date.getUTCMinutes();
+  if (symbol === 'DAX' || symbol === 'FTSEMIB') {
+    // Roughly 08:00 - 16:30 UTC
+    return mins >= 8 * 60 && mins <= 16 * 60 + 30;
+  }
+  // US Equities/Indices roughly 14:30 - 21:00 UTC
+  return mins >= 14 * 60 + 30 && mins <= 21 * 60;
+}
+
+async function fetchBinanceKlines(pair: string, interval: '15m' | '1h' | '4h' | '1d', limit = 120): Promise<Candle[]> {
+  const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`;
+  const raw = await fetchJsonWithTimeout<Array<[number, string, string, string, string, string]>>(url);
+  if (!Array.isArray(raw)) return [];
+  return raw.map((row) => ({
+    time: Number(row[0]),
+    open: Number(row[1]),
+    high: Number(row[2]),
+    low: Number(row[3]),
+    close: Number(row[4]),
+    volume: Number(row[5]),
+  })).filter((c) => Number.isFinite(c.close) && c.close > 0);
+}
+
+interface YahooChartResponse {
+  chart?: {
+    result?: Array<{
+      meta?: {
+        regularMarketPrice?: number;
+        chartPreviousClose?: number;
+        regularMarketDayHigh?: number;
+        regularMarketDayLow?: number;
+        regularMarketTime?: number;
+        currency?: string;
+      };
+      timestamp?: number[];
+      indicators?: {
+        quote?: Array<{
+          open?: Array<number | null>;
+          high?: Array<number | null>;
+          low?: Array<number | null>;
+          close?: Array<number | null>;
+          volume?: Array<number | null>;
+        }>;
+      };
+    }>;
+  };
+}
+
+async function fetchYahooCandles(ticker: string, interval: '15m' | '1h' | '1d', range: string): Promise<{
+  candles: Candle[];
+  meta?: NonNullable<NonNullable<YahooChartResponse['chart']>['result']>[number]['meta'];
+}> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`;
+  const data = await fetchJsonWithTimeout<YahooChartResponse>(url);
+  const result = data.chart?.result?.[0];
+  if (!result || !result.timestamp || !result.indicators?.quote?.[0]) {
+    return { candles: [], meta: result?.meta };
+  }
+  const q = result.indicators.quote[0];
+  const candles: Candle[] = [];
+  for (let i = 0; i < result.timestamp.length; i++) {
+    const c = q.close?.[i];
+    const o = q.open?.[i];
+    const h = q.high?.[i];
+    const l = q.low?.[i];
+    if (c == null || o == null || h == null || l == null) continue;
+    candles.push({
+      time: result.timestamp[i] * 1000,
+      open: o,
+      high: h,
+      low: l,
+      close: c,
+      volume: q.volume?.[i] ?? 0,
+    });
+  }
+  return { candles, meta: result.meta };
+}
+
+export async function fetchHistoricalCandlesForBacktest(
+  symbol: string,
+  timeframe: '1h' | '4h' | '1d' = '1h',
+): Promise<{ candles: Candle[]; source: string; spreadPct: number }> {
+  const def = WATCHLIST.find((w) => w.symbol === symbol);
+  if (!def) {
+    throw new Error(`Simbolo ${symbol} non presente in watchlist.`);
+  }
+
+  if (def.binancePair) {
+    try {
+      const candles = await fetchBinanceKlines(def.binancePair, timeframe, 300);
+      if (candles.length >= 100) {
+        return { candles, source: 'Binance Public REST API', spreadPct: def.spreadPctDeclared };
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  if (def.yahooTicker) {
+    const interval = timeframe === '4h' ? '1h' : timeframe;
+    const range = timeframe === '1d' ? '2y' : '60d';
+    const { candles } = await fetchYahooCandles(def.yahooTicker, interval, range);
+    if (candles.length >= 60) {
+      return { candles, source: `Yahoo Finance Chart API (${def.yahooTicker})`, spreadPct: def.spreadPctDeclared };
+    }
+  }
+
+  throw new Error(`Candele storiche reali non disponibili per ${symbol} (DATA UNAVAILABLE).`);
+}
+
+function mergeRecentPrices(prev: number[] | undefined, candleCloses: number[], latestPrice: number): number[] {
+  const base = prev && prev.length >= 6 ? [...prev] : candleCloses.slice(-24);
+  if (Number.isFinite(latestPrice) && latestPrice > 0) {
+    if (base.length === 0 || base[base.length - 1] !== latestPrice) {
+      base.push(latestPrice);
+    }
+  }
+  return base.slice(-28);
+}
+
+export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Promise<{
+  snapshots: MarketSnapshot[];
+  status: 'OK' | 'PARZIALE' | 'ERRORE';
+  errors: string[];
+}> {
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const errors: string[] = [];
+  const prevBySymbol = new Map(prevSnapshots.map((s) => [s.symbol, s]));
+
+  // Pre-fetch Binance 24h tickers in one call
+  let binanceMap = new Map<string, { lastPrice: number; priceChangePercent: number; highPrice: number; lowPrice: number }>();
+  try {
+    const pairs = WATCHLIST.filter((w) => w.binancePair).map((w) => `"${w.binancePair}"`).join(',');
+    const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=[${pairs}]`;
+    const rows = await fetchJsonWithTimeout<Array<{ symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string }>>(url);
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        binanceMap.set(r.symbol, {
+          lastPrice: Number(r.lastPrice),
+          priceChangePercent: Number(r.priceChangePercent),
+          highPrice: Number(r.highPrice),
+          lowPrice: Number(r.lowPrice),
+        });
+      }
+    }
+  } catch (err) {
+    errors.push(`Binance bulk ticker non raggiungibile: ${err instanceof Error ? err.message : 'errore'}`);
+  }
+
+  // Fallback CoinGecko map for crypto if Binance fails
+  let cgMap: Record<string, { usd?: number; usd_24h_change?: number }> = {};
+  if (binanceMap.size < 4) {
+    try {
+      const ids = WATCHLIST.filter((w) => w.coingeckoId).map((w) => w.coingeckoId).join(',');
+      const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true`;
+      cgMap = await fetchJsonWithTimeout<Record<string, { usd?: number; usd_24h_change?: number }>>(url);
+    } catch (err) {
+      errors.push(`CoinGecko fallback non raggiungibile: ${err instanceof Error ? err.message : 'errore'}`);
+    }
+  }
+
+  // Pre-fetch Frankfurter ECB rates for Forex fallback
+  let ecbRates: Record<string, number> = {};
+  try {
+    const data = await fetchJsonWithTimeout<{ rates?: Record<string, number> }>('https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,CHF,AUD');
+    ecbRates = data.rates ?? {};
+  } catch {
+    // Non-fatal fallback
+  }
+
+  const snapshots: MarketSnapshot[] = [];
+  const BATCH_SIZE = 5;
+  for (let i = 0; i < WATCHLIST.length; i += BATCH_SIZE) {
+    const batch = WATCHLIST.slice(i, i + BATCH_SIZE);
+    const batchResults = await Promise.all(
+      batch.map(async (def): Promise<MarketSnapshot> => {
+      const prevSnap = prevBySymbol.get(def.symbol);
+      // CRYPTO
+      if (def.assetClass === 'Crypto' && def.binancePair) {
+        const b = binanceMap.get(def.binancePair);
+        if (b && Number.isFinite(b.lastPrice) && b.lastPrice > 0) {
+          const mtf: TimeframeSummary[] = [];
+          let candleCloses: number[] = [];
+          try {
+            const [c1h, c4h, c1d] = await Promise.all([
+              fetchBinanceKlines(def.binancePair, '1h', 80),
+              fetchBinanceKlines(def.binancePair, '4h', 80),
+              fetchBinanceKlines(def.binancePair, '1d', 80),
+            ]);
+            candleCloses = c1h.map((c) => c.close);
+            mtf.push(summarizeTimeframe(c1h, '1h', 'Binance Public API'));
+            mtf.push(summarizeTimeframe(c4h, '4h', 'Binance Public API'));
+            mtf.push(summarizeTimeframe(c1d, '1d', 'Binance Public API'));
+          } catch {
+            // Price still valid even if klines rate-limited
+          }
+          return {
+            symbol: def.symbol,
+            displayName: def.displayName,
+            assetClass: def.assetClass,
+            price: b.lastPrice,
+            change24hPct: Number(b.priceChangePercent.toFixed(2)),
+            high24h: b.highPrice,
+            low24h: b.lowPrice,
+            spreadPctDeclared: def.spreadPctDeclared,
+            status: 'APERTO',
+            source: 'Binance Public REST API',
+            timestamp: nowIso,
+            mtf,
+            mt5Eligible: def.mt5Eligible,
+            recentPrices: mergeRecentPrices(prevSnap?.recentPrices, candleCloses, b.lastPrice),
+          };
+        }
+
+        const cg = def.coingeckoId ? cgMap[def.coingeckoId] : undefined;
+        if (cg?.usd && cg.usd > 0) {
+          return {
+            symbol: def.symbol,
+            displayName: def.displayName,
+            assetClass: def.assetClass,
+            price: cg.usd,
+            change24hPct: cg.usd_24h_change != null ? Number(cg.usd_24h_change.toFixed(2)) : null,
+            high24h: null,
+            low24h: null,
+            spreadPctDeclared: def.spreadPctDeclared,
+            status: 'APERTO',
+            source: 'CoinGecko Public API',
+            timestamp: nowIso,
+            mtf: [],
+            mt5Eligible: def.mt5Eligible,
+          };
+        }
+
+        return {
+          symbol: def.symbol,
+          displayName: def.displayName,
+          assetClass: def.assetClass,
+          price: null,
+          change24hPct: null,
+          high24h: null,
+          low24h: null,
+          spreadPctDeclared: def.spreadPctDeclared,
+          status: 'DATA UNAVAILABLE',
+          source: 'Nessuna fonte crypto disponibile',
+          timestamp: nowIso,
+          errorReason: 'Binance e CoinGecko non hanno risposto.',
+          mtf: [],
+          mt5Eligible: def.mt5Eligible,
+        };
+      }
+
+      // TRADITIONAL MARKETS (Forex, Metals, Indices, Stocks/ETF, Commodities)
+      const isWeekendClosed = isTraditionalMarketWeekendClosed(now, def.assetClass);
+      const isSessionOpen =
+        def.assetClass === 'Indici' || def.assetClass === 'Azioni/ETF'
+          ? isEquitySessionOpen(now, def.symbol)
+          : !isWeekendClosed;
+      const computedStatus: MarketStatus = isSessionOpen ? 'APERTO' : 'CHIUSO';
+
+      if (def.yahooTicker) {
+        try {
+          const { candles, meta } = await fetchYahooCandles(def.yahooTicker, '1h', '10d');
+          const price = meta?.regularMarketPrice ?? (candles.length ? candles[candles.length - 1].close : null);
+          const prevClose = meta?.chartPreviousClose ?? (candles.length > 1 ? candles[0].close : null);
+          if (price !== null && Number.isFinite(price) && price > 0) {
+            const change24hPct =
+              prevClose && prevClose > 0 ? Number((((price - prevClose) / prevClose) * 100).toFixed(2)) : null;
+            const mtf: TimeframeSummary[] = [];
+            if (candles.length >= 20) {
+              mtf.push(summarizeTimeframe(candles, '1h', `Yahoo Finance (${def.yahooTicker})`));
+            }
+            const ts = meta?.regularMarketTime
+              ? new Date(meta.regularMarketTime * 1000).toISOString()
+              : nowIso;
+            const cleanPrice = Number(price.toPrecision(6));
+            return {
+              symbol: def.symbol,
+              displayName: def.displayName,
+              assetClass: def.assetClass,
+              price: cleanPrice,
+              change24hPct,
+              high24h: meta?.regularMarketDayHigh ?? null,
+              low24h: meta?.regularMarketDayLow ?? null,
+              spreadPctDeclared: def.spreadPctDeclared,
+              status: computedStatus,
+              source: `Yahoo Finance Chart API (${def.yahooTicker})`,
+              timestamp: ts,
+              mtf,
+              mt5Eligible: def.mt5Eligible,
+              recentPrices: mergeRecentPrices(
+                prevSnap?.recentPrices,
+                candles.map((c) => Number(c.close.toPrecision(6))),
+                cleanPrice,
+              ),
+            };
+          }
+        } catch (err) {
+          errors.push(`${def.symbol} Yahoo error: ${err instanceof Error ? err.message : 'errore'}`);
+        }
+      }
+
+      // Forex fallback via Frankfurter ECB
+      if (def.assetClass === 'Forex' && def.frankfurterBase && def.frankfurterQuote) {
+        let rate: number | null = null;
+        if (def.frankfurterBase === 'USD' && ecbRates[def.frankfurterQuote]) {
+          rate = ecbRates[def.frankfurterQuote];
+        } else if (def.frankfurterQuote === 'USD' && ecbRates[def.frankfurterBase]) {
+          rate = 1 / ecbRates[def.frankfurterBase];
+        }
+        if (rate !== null && Number.isFinite(rate) && rate > 0) {
+          return {
+            symbol: def.symbol,
+            displayName: def.displayName,
+            assetClass: def.assetClass,
+            price: Number(rate.toFixed(5)),
+            change24hPct: null,
+            high24h: null,
+            low24h: null,
+            spreadPctDeclared: def.spreadPctDeclared,
+            status: computedStatus,
+            source: 'Frankfurter ECB (Tasso di riferimento)',
+            timestamp: nowIso,
+            mtf: [],
+            mt5Eligible: def.mt5Eligible,
+          };
+        }
+      }
+
+      return {
+        symbol: def.symbol,
+        displayName: def.displayName,
+        assetClass: def.assetClass,
+        price: null,
+        change24hPct: null,
+        high24h: null,
+        low24h: null,
+        spreadPctDeclared: def.spreadPctDeclared,
+        status: 'DATA UNAVAILABLE',
+        source: 'Fonte pubblica non disponibile',
+        timestamp: nowIso,
+        errorReason: 'Impossibile ottenere quotazione reale in questo scan.',
+        mtf: [],
+        mt5Eligible: def.mt5Eligible,
+      };
+      }),
+    );
+    snapshots.push(...batchResults);
+    if (i + BATCH_SIZE < WATCHLIST.length) {
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
+
+  const availableCount = snapshots.filter((s) => s.price !== null).length;
+  const status: 'OK' | 'PARZIALE' | 'ERRORE' =
+    availableCount === snapshots.length ? 'OK' : availableCount > 0 ? 'PARZIALE' : 'ERRORE';
+
+  return { snapshots, status, errors };
+}
+
+let yahooRotationCursor = 0;
+
+/**
+ * Lightweight 10s real-price ticker for live crypto & rotating open traditional assets.
+ * Preserves all existing MTF indicator objects while appending real live price ticks.
+ */
+export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise<{
+  snapshots: MarketSnapshot[];
+  updatedCount: number;
+}> {
+  if (existing.length === 0) return { snapshots: existing, updatedCount: 0 };
+
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const nextBySymbol = new Map<string, MarketSnapshot>(
+    existing.map((s) => [s.symbol, { ...s, recentPrices: s.recentPrices ? [...s.recentPrices] : [] }]),
+  );
+  let updatedCount = 0;
+
+  // 1) All 6 Crypto pairs in one single fast Binance 24hr ticker call
+  try {
+    const pairs = WATCHLIST.filter((w) => w.binancePair).map((w) => `"${w.binancePair}"`).join(',');
+    const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=[${pairs}]`;
+    const rows = await fetchJsonWithTimeout<
+      Array<{ symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string }>
+    >(url);
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        const def = WATCHLIST.find((w) => w.binancePair === r.symbol);
+        const snap = def ? nextBySymbol.get(def.symbol) : undefined;
+        const lastPrice = Number(r.lastPrice);
+        if (snap && Number.isFinite(lastPrice) && lastPrice > 0) {
+          snap.price = lastPrice;
+          snap.change24hPct = Number(Number(r.priceChangePercent).toFixed(2));
+          snap.high24h = Number(r.highPrice);
+          snap.low24h = Number(r.lowPrice);
+          snap.status = 'APERTO';
+          snap.timestamp = nowIso;
+          snap.source = 'Binance Public REST API (Live)';
+          snap.recentPrices = mergeRecentPrices(snap.recentPrices, [], lastPrice);
+          updatedCount += 1;
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: keep last verified snapshot
+  }
+
+  // 2) Rolling batch of 5 traditional open/featured Yahoo tickers (1m intraday latest price)
+  const tradDefs = WATCHLIST.filter((w) => w.yahooTicker);
+  const tradBatch: SymbolDefinition[] = [];
+  for (let i = 0; i < Math.min(5, tradDefs.length); i++) {
+    tradBatch.push(tradDefs[(yahooRotationCursor + i) % tradDefs.length]);
+  }
+  yahooRotationCursor = (yahooRotationCursor + 5) % Math.max(1, tradDefs.length);
+
+  await Promise.all(
+    tradBatch.map(async (def) => {
+      if (!def.yahooTicker) return;
+      const snap = nextBySymbol.get(def.symbol);
+      if (!snap) return;
+      const isWeekendClosed = isTraditionalMarketWeekendClosed(now, def.assetClass);
+      const isSessionOpen =
+        def.assetClass === 'Indici' || def.assetClass === 'Azioni/ETF'
+          ? isEquitySessionOpen(now, def.symbol)
+          : !isWeekendClosed;
+      snap.status = isSessionOpen ? 'APERTO' : 'CHIUSO';
+
+      if (!isSessionOpen) return;
+      try {
+        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(def.yahooTicker)}?interval=1m&range=1d`;
+        const data = await fetchJsonWithTimeout<YahooChartResponse>(url);
+        const res = data.chart?.result?.[0];
+        const meta = res?.meta;
+        const rawClose = res?.indicators?.quote?.[0]?.close?.filter((v): v is number => v != null) ?? [];
+        const price = meta?.regularMarketPrice ?? (rawClose.length ? rawClose[rawClose.length - 1] : null);
+        if (price !== null && Number.isFinite(price) && price > 0) {
+          const clean = Number(price.toPrecision(6));
+          snap.price = clean;
+          const prevClose = meta?.chartPreviousClose;
+          if (prevClose && prevClose > 0) {
+            snap.change24hPct = Number((((clean - prevClose) / prevClose) * 100).toFixed(2));
+          }
+          snap.timestamp = meta?.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : nowIso;
+          snap.recentPrices = mergeRecentPrices(
+            snap.recentPrices,
+            rawClose.slice(-24).map((v) => Number(v.toPrecision(6))),
+            clean,
+          );
+          updatedCount += 1;
+        }
+      } catch {
+        // Keep last verified price
+      }
+    }),
+  );
+
+  return {
+    snapshots: WATCHLIST.map((w) => nextBySymbol.get(w.symbol)!).filter(Boolean),
+    updatedCount,
+  };
+}
+
+export interface RealPublicStudySource {
+  title: string;
+  author: string;
+  summary: string;
+  url: string;
+  sourceLabel: string;
+}
+
+/**
+ * Fetches verifiable public quantitative finance preprints (arXiv q-fin) or Wikipedia financial reference
+ * so real study cycles always ground in live public literature even without paid search quota.
+ */
+export async function fetchRealPublicStudyContext(book: LibraryBook, customQuery?: string | null): Promise<RealPublicStudySource | null> {
+  const rawQuery = (customQuery && customQuery.trim().length > 2 ? customQuery.trim() : `${book.category} ${book.title}`).trim();
+  const qLower = rawQuery.toLowerCase();
+
+  // GitHub public repository search for MQL5 / EA / algorithmic strategy / quantitative code queries
+  if (
+    qLower.includes('mql5') ||
+    qLower.includes('mt5') ||
+    qLower.includes('expert advisor') ||
+    qLower.includes('github') ||
+    qLower.includes('scalping') ||
+    qLower.includes('smc') ||
+    qLower.includes('ict') ||
+    qLower.includes('volume profile')
+  ) {
+    try {
+      const ghQuery = encodeURIComponent(`${rawQuery.replace(/youtube|video|trascrizione/gi, '').trim()} trading`);
+      const ghUrl = `https://api.github.com/search/repositories?q=${ghQuery}&sort=stars&order=desc&per_page=3`;
+      const gh = await fetchJsonWithTimeout<{
+        items?: Array<{ full_name?: string; html_url?: string; description?: string; stargazers_count?: number; owner?: { login?: string } }>;
+      }>(ghUrl);
+      const repo = gh.items?.[0];
+      if (repo?.full_name && repo.html_url && isSafeHttpUrl(repo.html_url)) {
+        return {
+          title: `GitHub: ${repo.full_name} (${repo.stargazers_count ?? 0}★)`,
+          author: repo.owner?.login ?? 'GitHub Open Source',
+          summary: (repo.description || 'Repository open source verificabile di trading quantitativo / MQL5.').slice(0, 320),
+          url: repo.html_url,
+          sourceLabel: 'GitHub Public API (Codice verificabile)',
+        };
+      }
+    } catch {
+      // Fallback to arXiv / Wikipedia below
+    }
+  }
+
+  const terms = rawQuery
+    .replace(/[^\w\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2)
+    .slice(0, 3)
+    .map((w) => `all:${encodeURIComponent(w)}`);
+
+  if (terms.length > 0) {
+    try {
+      const arxivUrl = `https://export.arxiv.org/api/query?search_query=cat:q-fin*+AND+${terms.join('+AND+')}&max_results=3&sortBy=submittedDate&sortOrder=descending`;
+      const xml = await fetchTextWithTimeout(arxivUrl);
+      const entry = xml.split(/<entry>/i)[1];
+      if (entry) {
+        const title = extractXmlTag(entry, 'title').replace(/\s+/g, ' ');
+        const summary = extractXmlTag(entry, 'summary').replace(/\s+/g, ' ').slice(0, 320);
+        const author = extractXmlTag(entry, 'name') || 'arXiv q-fin';
+        const idUrl = extractXmlTag(entry, 'id').replace(/^http:\/\//i, 'https://');
+        if (title && isSafeHttpUrl(idUrl)) {
+          return {
+            title,
+            author,
+            summary,
+            url: idUrl,
+            sourceLabel: 'arXiv Quantitative Finance (API pubblica reale)',
+          };
+        }
+      }
+    } catch {
+      // Fallback to Wikipedia REST API below
+    }
+  }
+
+  const wikiTerms: Record<string, string> = {
+    'Quant & Backtest': 'Backtesting',
+    Rischio: 'Kelly_criterion',
+    'Market Microstructure': 'Market_microstructure',
+    Macro: 'Monetary_policy',
+    Forex: 'Foreign_exchange_market',
+    Crypto: 'Bitcoin',
+    Trading: 'Technical_analysis',
+    Statistica: 'Statistical_hypothesis_testing',
+    Psicologia: 'Behavioral_economics',
+    Opzioni: 'Black%E2%80%93Scholes_model',
+    Azioni: 'Modern_portfolio_theory',
+  };
+  const slug = wikiTerms[book.category] ?? 'Algorithmic_trading';
+  try {
+    const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`;
+    const wiki = await fetchJsonWithTimeout<{ title?: string; extract?: string; content_urls?: { desktop?: { page?: string } } }>(wikiUrl);
+    const pageUrl = wiki.content_urls?.desktop?.page;
+    if (wiki.extract && pageUrl && isSafeHttpUrl(pageUrl)) {
+      return {
+        title: wiki.title ?? book.title,
+        author: 'Wikipedia Financial Reference',
+        summary: wiki.extract.slice(0, 320),
+        url: pageUrl,
+        sourceLabel: 'Wikipedia REST API (Fonte pubblica)',
+      };
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+
+  return null;
+}
+
+function extractXmlTag(block: string, tag: string): string {
+  const regex = new RegExp(`<${tag}[^>]*>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?<\\/${tag}>`, 'i');
+  const match = block.match(regex);
+  return (match?.[1] ?? '').trim().replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchPublicNews(): Promise<{ items: NewsItem[]; errors: string[] }> {
+  const feeds = [
+    { name: 'CoinDesk RSS', url: 'https://www.coindesk.com/arc/outboundfeeds/rss/', category: 'Crypto' },
+    { name: 'BCE Press RSS', url: 'https://www.ecb.europa.eu/rss/press.html', category: 'Macro/BCE' },
+    { name: 'Federal Reserve RSS', url: 'https://www.federalreserve.gov/feeds/press_monetary.xml', category: 'Macro/FED' },
+    { name: 'Yahoo Finance News', url: 'https://finance.yahoo.com/news/rssindex', category: 'Mercati' },
+  ];
+
+  const items: NewsItem[] = [];
+  const errors: string[] = [];
+
+  await Promise.all(
+    feeds.map(async (feed) => {
+      try {
+        const xml = await fetchTextWithTimeout(feed.url);
+        const blocks = xml.split(/<item\b[^>]*>/i).slice(1, 6);
+        for (const block of blocks) {
+          const title = extractXmlTag(block, 'title');
+          const link = extractXmlTag(block, 'link');
+          const pubDate = extractXmlTag(block, 'pubDate');
+          if (!title || !isSafeHttpUrl(link)) continue;
+          const lower = title.toLowerCase();
+          const highRisk =
+            lower.includes('fomc') ||
+            lower.includes('rate decision') ||
+            lower.includes('interest rate') ||
+            lower.includes('inflation') ||
+            lower.includes('cpi') ||
+            lower.includes('nonfarm') ||
+            lower.includes('payroll') ||
+            lower.includes('monetary policy');
+          const parsedDate = Date.parse(pubDate);
+          items.push({
+            id: `news_${Math.abs(title.split('').reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 0))}`,
+            title,
+            source: feed.name,
+            url: link,
+            publishedAt: Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : new Date().toISOString(),
+            category: feed.category,
+            riskImpact: highRisk ? 'ALTO' : 'NORMALE',
+          });
+        }
+      } catch (err) {
+        errors.push(`${feed.name}: ${err instanceof Error ? err.message : 'non disponibile'}`);
+      }
+    }),
+  );
+
+  // Deduplicate by title & sort newest first
+  const seen = new Set<string>();
+  const unique = items
+    .filter((i) => {
+      const k = i.title.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))
+    .slice(0, 18);
+
+  return { items: unique, errors };
+}
