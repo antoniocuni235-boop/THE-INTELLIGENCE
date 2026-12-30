@@ -79,7 +79,7 @@ L'app risponde su `http://localhost:3000`.
 ### Verifica e test
 ```bash
 npm run lint
-npx tsx --test src/shared/*.test.ts server/db.test.ts
+npx tsx --test src/shared/*.test.ts server/db.test.ts server/apiAccess.test.ts
 npm run build
 ```
 
@@ -96,8 +96,8 @@ npm run build
 ## Sicurezza e backup
 
 - **Chiavi solo server-side**: `GEMINI_API_KEY`, `MT5_BRIDGE_TOKEN` e `OWNER_API_TOKEN` restano solo in variabili d'ambiente server (`process.env`).
-- **Protezione opzionale API mutanti**: impostando `OWNER_API_TOKEN`, tutte le chiamate `POST /api/*` richiedono `Authorization: Bearer <token>`.
-- **Rate limiting leggero**: massimo 60 richieste `POST` al minuto per IP su `/api/*`.
+- **Protezione Admin opzionale**: impostando `OWNER_API_TOKEN`, solo le POST Admin (config, azioni agente, rischio, kill switch, chiusura paper, test MT5) e le direttive Admin in chat (kill/resume/rischio/chiusura/licenziamento/...) richiedono `Authorization: Bearer <token>`. Chat, scan, studio, backtest, riunione, calcolatore lotti e confronto strategie restano pubblici senza token.
+- **Rate limiting leggero**: massimo 60 richieste `POST` al minuto per IP su `/api/*`, con limite più stretto per la chat (20/min per IP).
 - **Memoria permanente PostgreSQL**: impostando `DATABASE_URL` come secret server, lo stato completo (agenti, memorie, studi, decisioni, paper trade, chat, audit) vive in tabella `centramind_state`, colonna JSONB, con upsert transazionale e salvataggio debounced. Al primo avvio, se la tabella è vuota, migra automaticamente `DB_PATH`; se PostgreSQL è assente/non raggiungibile usa il file locale e `/api/health` dichiara `persistence.mode`. Il file resta mirror/fallback con backup rotanti.
 - **MT5 Demo isolation**: `realMoneyLocked = true` lato server e controllo `ACCOUNT_TRADE_MODE_DEMO` sia nel bridge Python sia nell'EA MQL5.
 
@@ -140,7 +140,7 @@ Consulta [`mt5/README.md`](mt5/README.md) per configurare `mt5_demo_bridge.py` e
 
 - Kill Switch API/chat chiama `POST ${MT5_BRIDGE_URL}/close-all` (timeout 10s, audit log, solo posizioni magic `240301` lato bridge, solo DEMO).
 - Heartbeat MT5 aggiornato/azzerato ad ogni scan periodico: `/api/health` e verification-report riflettono bridge reale.
-- `OWNER_API_TOKEN`: campo frontend in MT5 & Regole, token solo in memoria JS di sessione (mai localStorage), helper `src/api.ts` aggiunge `Authorization` alle POST `/api/*`.
+- `OWNER_API_TOKEN`: campo frontend nel pannello Admin (chiuso) in MT5 & Regole, token solo in memoria JS di sessione (mai localStorage), helper `src/api.ts` aggiunge `Authorization` alle POST `/api/*`.
 - Lotti Python allineati al web: `lossPerLot = ticks*tickValue + MT5_COMMISSION_PER_LOT` (default 7).
 - Snippet pagina MT5 importati `?raw` dai file completi `mt5/` (fonte unica).
 - Persistenza: montare volume persistente su `/app/data` e `DB_PATH=/app/data/office-db.json`, oppure migrare a PostgreSQL/Cloud SQL/Supabase. Senza volume su hosting stateless dati si azzerano ad ogni riavvio/deploy.

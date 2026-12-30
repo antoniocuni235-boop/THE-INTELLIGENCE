@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { sanitizeConfig } from './src/shared/riskEngine';
 import {
@@ -39,8 +38,16 @@ import type { BacktestStrategyKey } from './src/shared/indicators';
 import {
   applyDirectiveToAgents,
   buildAgentAckReply,
+  isAdminOnlyChatDirective,
   parseOwnerDirective,
 } from './src/shared/ownerDirectives';
+import {
+  CHAT_RATE_LIMIT_PER_MINUTE,
+  FixedWindowRateLimiter,
+  POST_RATE_LIMIT_PER_MINUTE,
+  classifyApiPost,
+  isOwnerAuthorized,
+} from './server/apiAccess';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -59,7 +66,8 @@ async function startServer() {
   const state = await initPersistence();
 
   const startedAtMs = Date.now();
-  const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const postRateLimiter = new FixedWindowRateLimiter(POST_RATE_LIMIT_PER_MINUTE);
+  const chatRateLimiter = new FixedWindowRateLimiter(CHAT_RATE_LIMIT_PER_MINUTE);
 
   // Basic security headers (compatible with AI Studio iframe embedding)
   app.use((_req, res, next) => {
@@ -69,38 +77,39 @@ async function startServer() {
     next();
   });
 
-  // Lightweight rate limiter (60 POST/min per IP) and optional Bearer token protection for mutating routes
+  // POST access policy (see server/apiAccess.ts): public chat/scan/study/
+  // backtest/meeting/lot/strategy work without a user token even when
+  // OWNER_API_TOKEN is set, rate-limited per IP (chat stricter). Sensitive
+  // admin POSTs require the token when one is configured.
   app.use('/api', (req, res, next) => {
-    if (req.method === 'POST') {
-      const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'local').split(',')[0].trim();
-      const now = Date.now();
-      let bucket = rateBuckets.get(ip);
-      if (!bucket || now > bucket.resetAt) {
-        bucket = { count: 0, resetAt: now + 60_000 };
-        rateBuckets.set(ip, bucket);
-      }
-      if (rateBuckets.size > 5000) {
-        for (const [key, value] of rateBuckets) {
-          if (now > value.resetAt) rateBuckets.delete(key);
-        }
-      }
-      bucket.count += 1;
-      if (bucket.count > 60) {
-        res.status(429).json({ ok: false, message: 'Troppe richieste ravvicinate. Riprova tra qualche secondo.' });
-        return;
-      }
+    if (req.method !== 'POST') {
+      next();
+      return;
+    }
+    const pathname = (req.originalUrl ?? req.url).split('?')[0];
+    const access = classifyApiPost(pathname);
+    const ip = String(req.headers['x-forwarded-for'] ?? req.socket.remoteAddress ?? 'local').split(',')[0].trim();
+    const now = Date.now();
+    const postDecision = postRateLimiter.check(ip, now);
+    const chatDecision = access === 'chat' ? chatRateLimiter.check(ip, now) : null;
+    const blocked = !postDecision.allowed ? postDecision : chatDecision && !chatDecision.allowed ? chatDecision : null;
+    if (blocked) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((blocked.resetAt - now) / 1000))));
+      res.status(429).json({ ok: false, message: 'Troppe richieste ravvicinate. Riprova tra qualche secondo.' });
+      return;
+    }
 
-      const ownerToken = process.env.OWNER_API_TOKEN?.trim();
-      if (ownerToken) {
-        const auth = String(req.headers.authorization ?? '');
-        const supplied = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-        const a = Buffer.from(supplied);
-        const b = Buffer.from(ownerToken);
-        if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-          res.status(401).json({ ok: false, message: 'Token proprietario mancante o non valido.' });
-          return;
-        }
-      }
+    const ownerAuthorized = isOwnerAuthorized(
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined,
+      process.env.OWNER_API_TOKEN,
+    );
+    res.locals.ownerAuthorized = ownerAuthorized;
+    if (access === 'admin' && !ownerAuthorized) {
+      res.status(401).json({
+        ok: false,
+        message: 'Azione Admin: autorizzala da Admin in MT5 & Regole, poi riprova.',
+      });
+      return;
     }
     next();
   });
@@ -372,7 +381,8 @@ async function startServer() {
     }
   });
 
-  // POST owner chat command (ALL or single NPC)
+  // POST chat command (ALL or single agent). Public without a token;
+  // admin-only directives execute only with a valid Admin token.
   app.post('/api/chat', async (req, res) => {
     const rawMsg = typeof req.body?.message === 'string' ? req.body.message.trim().slice(0, 1200) : '';
     const targetRaw = typeof req.body?.targetAgentId === 'string' ? req.body.targetAgentId.trim().slice(0, 64) : 'ALL';
@@ -383,36 +393,49 @@ async function startServer() {
 
     const targetAgent = targetRaw === 'ALL' ? null : state.agents.find((a) => a.id === targetRaw) ?? null;
     if (targetRaw !== 'ALL' && !targetAgent) {
-      res.status(404).json({ ok: false, message: 'Agente NPC selezionato non trovato.' });
+      res.status(404).json({ ok: false, message: 'Agente selezionato non trovato.' });
       return;
     }
+
+    const ownerAuthorized = res.locals.ownerAuthorized === true;
+    const directive = parseOwnerDirective(rawMsg);
+    // Dangerous directives (kill/resume/set risk/close/fire/...) never
+    // execute without a valid Admin token; the chat still replies normally.
+    const blockedAdminDirective =
+      !ownerAuthorized &&
+      isAdminOnlyChatDirective(directive, rawMsg, {
+        hasPendingRiskConfirmation: Boolean(state.pendingRiskConfirmation),
+      });
 
     const nowIso = new Date().toISOString();
     state.messages.push({
       id: `msg_u_${Date.now()}`,
       timestamp: nowIso,
       senderType: 'PROPRIETARIO',
-      senderId: 'owner',
-      senderName: 'Proprietario',
+      senderId: ownerAuthorized ? 'owner' : 'guest',
+      senderName: ownerAuthorized ? 'Proprietario' : 'Utente',
       targetAgentId: targetAgent ? targetAgent.id : 'ALL',
       text: rawMsg,
       groundedInDb: true,
     });
 
-    const directive = parseOwnerDirective(rawMsg);
-    const affected = applyDirectiveToAgents(
-      state.agents,
-      targetAgent ? targetAgent.id : 'ALL',
-      directive,
-      rawMsg,
-      nowIso,
-    );
+    const affected = blockedAdminDirective
+      ? []
+      : applyDirectiveToAgents(
+          state.agents,
+          targetAgent ? targetAgent.id : 'ALL',
+          directive,
+          rawMsg,
+          nowIso,
+        );
 
     appendAuditLog(state, {
       category: 'COMANDO',
       agentId: targetAgent?.id ?? null,
-      agentName: targetAgent ? `${targetAgent.name} (${targetAgent.role})` : `Tutti i ${state.agents.length} NPC`,
-      message: `Comando proprietario (${directive.summaryLabel}): "${rawMsg.slice(0, 120)}"`,
+      agentName: targetAgent ? `${targetAgent.name} (${targetAgent.role})` : `Tutti i ${state.agents.length} agenti`,
+      message: blockedAdminDirective
+        ? `Azione Admin richiesta in chat, non eseguita senza autorizzazione (${directive.summaryLabel}): "${rawMsg.slice(0, 120)}"`
+        : `Comando chat (${directive.summaryLabel}): "${rawMsg.slice(0, 120)}"`,
     });
 
     for (const ag of affected) {
@@ -423,9 +446,11 @@ async function startServer() {
       );
     }
 
-    // Execute real backend work requested by the owner
-    let executionReport = '';
-    if (!directive.unsafeRefusalReason) {
+    // Execute real backend work requested in chat (admin jobs gated above)
+    let executionReport = blockedAdminDirective
+      ? 'Ricevuto. Questa è un’azione Admin e non l’ho eseguita senza autorizzazione. Posso comunque lavorare subito su analisi, studio, backtest, riunioni e scan.'
+      : '';
+    if (!directive.unsafeRefusalReason && !blockedAdminDirective) {
       if (directive.triggerBackendJob === 'CLOSE_TRADES') {
         const resClose = closePaperTradesByDirective(state, directive.closeTicketId ?? 'ALL');
         executionReport = resClose.report;
@@ -618,10 +643,11 @@ async function startServer() {
       if (targetAgent) {
         return `${buildAgentAckReply(targetAgent, directive, rawMsg)} (${dbSnapshotLine})`;
       }
-      return `Ordine eseguito da tutti i ${affected.length} NPC attivi: ${directive.summaryLabel}. ${dbSnapshotLine}`;
+      return `Ordine eseguito da tutti i ${affected.length} agenti attivi: ${directive.summaryLabel}. ${dbSnapshotLine}`;
     };
 
     const isInstantDirectCommand =
+      blockedAdminDirective ||
       Boolean(directive.unsafeRefusalReason) ||
       ['SIT', 'STAND', 'MEETING', 'COFFEE', 'LOUNGE'].includes(directive.action ?? '') ||
       [
@@ -668,7 +694,7 @@ async function startServer() {
           state,
           targetAgent,
           rawMsg,
-          affected.length > 0 ? `${directive.summaryLabel} (${affected.length} NPC aggiornati)` : undefined,
+          affected.length > 0 ? `${directive.summaryLabel} (${affected.length} agenti aggiornati)` : undefined,
           executionReport || undefined,
         ),
         new Promise<never>((_, reject) =>
@@ -731,7 +757,7 @@ async function startServer() {
   app.post('/api/agents/:id/action', (req, res) => {
     const agent = state.agents.find((a) => a.id === req.params.id);
     if (!agent) {
-      res.status(404).json({ ok: false, message: 'Agente NPC non trovato.' });
+      res.status(404).json({ ok: false, message: 'Agente non trovato.' });
       return;
     }
 
@@ -1054,7 +1080,7 @@ async function startServer() {
 
     const rows = [
       {
-        component: 'Roster 30 Agenti AI / NPC',
+        component: 'Roster 30 AI Trading Agents',
         status: activeAgents.length > 0 && hasUniqueCodes && allHaveTools ? 'FUNZIONANTE' : 'PARZIALMENTE FUNZIONANTE',
         test: 'Controllo identità, codici 01-30 e mappatura postazione software',
         result: `${activeAgents.length}/${state.agents.length} attivi, codici unici=${hasUniqueCodes}, tool assegnati=${allHaveTools}`,
@@ -1210,7 +1236,7 @@ async function startServer() {
   }
 
   const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[NPC Trading Office] Server attivo su http://localhost:${PORT}`);
+    console.log(`[The Intelligence City] Server attivo su http://localhost:${PORT}`);
     // Trigger initial real market scan shortly after boot (without blocking startup)
     setTimeout(() => {
       if (!state.config.autoScanPaused) {
