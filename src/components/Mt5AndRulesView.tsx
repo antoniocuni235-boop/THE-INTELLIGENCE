@@ -16,6 +16,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { TransparencyTable } from './TransparencyTable';
+import { apiFetch, clearOwnerApiToken, hasOwnerApiToken, setOwnerApiToken } from '../api';
+import PYTHON_BRIDGE_SNIPPET from '../../mt5/mt5_demo_bridge.py?raw';
+import MQL5_EA_SNIPPET from '../../mt5/IntelligenceCity_DemoGuard.mq5?raw';
 import { PAPER_RISK_PRESETS } from '../shared/intelligenceCity';
 import type {
   Mt5BridgeStatus,
@@ -40,140 +43,6 @@ interface Mt5AndRulesViewProps {
   busy: boolean;
 }
 
-const PYTHON_BRIDGE_SNIPPET = `# mt5_demo_bridge.py — Avvia su Windows/VPS dove hai aperto MetaTrader 5 (RoboForex Demo)
-# Requisiti: pip install MetaTrader5 fastapi uvicorn
-import os
-import hmac
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
-import MetaTrader5 as mt5
-
-TOKEN = os.environ.get("MT5_BRIDGE_TOKEN", "")
-app = FastAPI()
-
-def check_auth(auth: str | None):
-    if not TOKEN or not auth or not auth.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Token mancante")
-    if not hmac.compare_digest(auth[7:], TOKEN):
-        raise HTTPException(status_code=403, detail="Token non valido")
-
-def ensure_demo_mt5():
-    if not mt5.initialize():
-        raise HTTPException(status_code=503, detail="Terminale MT5 non aperto")
-    acc = mt5.account_info()
-    if acc is None:
-        raise HTTPException(status_code=503, detail="Nessun account MT5 loggato")
-    if acc.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
-        raise HTTPException(status_code=403, detail="BLOCCATO: solo conti DEMO")
-    return acc
-
-class OrderReq(BaseModel):
-    symbol: str
-    direction: str
-    sl: float
-    tp: float
-    risk_pct: float = 1.0
-    comment: str = "INTELLIGENCE-CITY"
-
-@app.get("/status")
-def status(authorization: str | None = Header(default=None)):
-    check_auth(authorization)
-    acc = ensure_demo_mt5()
-    return {
-        "account_mode": "DEMO",
-        "broker": acc.company,
-        "server": acc.server,
-        "currency": acc.currency,
-        "balance": acc.balance,
-        "equity": acc.equity,
-        "margin_free": acc.margin_free,
-        "leverage": acc.leverage,
-        "account_masked": f"***{str(acc.login)[-3:]}",
-    }
-
-@app.get("/positions")
-def positions(authorization: str | None = Header(default=None)):
-    check_auth(authorization)
-    ensure_demo_mt5()
-    rows = mt5.positions_get() or []
-    return {
-        "positions": [
-            {
-                "ticket": p.ticket,
-                "symbol": p.symbol,
-                "direction": "BUY" if p.type == 0 else "SELL",
-                "volume": p.volume,
-                "open_price": p.price_open,
-                "current_price": p.price_current,
-                "sl": p.sl,
-                "tp": p.tp,
-                "profit": p.profit,
-                "comment": p.comment,
-            }
-            for p in rows
-        ]
-    }
-
-@app.post("/order")
-def place_order(req: OrderReq, authorization: str | None = Header(default=None)):
-    check_auth(authorization)
-    acc = ensure_demo_mt5()
-    if req.sl <= 0 or req.tp <= 0:
-        raise HTTPException(status_code=400, detail="SL e TP obbligatori")
-    tick = mt5.symbol_info_tick(req.symbol)
-    if tick is None:
-        return {"ok": False, "message": f"Simbolo {req.symbol} non trovato su MT5"}
-    order_type = mt5.ORDER_TYPE_BUY if req.direction == "BUY" else mt5.ORDER_TYPE_SELL
-    price = tick.ask if req.direction == "BUY" else tick.bid
-    lot = round(max(0.01, min(0.50, (acc.balance * min(req.risk_pct, 2.0) / 100.0) / 1000.0)), 2)
-    res = mt5.order_send({
-        "action": mt5.TRADE_ACTION_DEAL,
-        "symbol": req.symbol,
-        "volume": lot,
-        "type": order_type,
-        "price": price,
-        "sl": req.sl,
-        "tp": req.tp,
-        "deviation": 20,
-        "comment": req.comment[:31],
-        "type_filling": mt5.ORDER_FILLING_FOK,
-    })
-    if res and res.retcode == mt5.TRADE_RETCODE_DONE:
-        return {"ok": True, "ticket": res.order, "message": "Ordine Demo eseguito"}
-    return {"ok": False, "message": f"MT5 retcode={getattr(res, 'retcode', 'N/A')}"}
-
-# Avvio: set MT5_BRIDGE_TOKEN=... && uvicorn mt5_demo_bridge:app --host 127.0.0.1 --port 8787`;
-
-const MQL5_EA_SNIPPET = `//+------------------------------------------------------------------+
-//| IntelligenceCity_DemoGuard.mq5 — Verifica SOLO CONTO DEMO       |
-//+------------------------------------------------------------------+
-#property strict
-input double InpMaxRiskPct = 2.0;    // Limite massimo DEMO (bloccato <= 2%)
-input int    InpMaxPositions = 4;    // Numero massimo posizioni contemporanee
-input double InpMaxDailyLossPct = 6.0;
-
-int OnInit() {
-   if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) {
-      Print("BLOCCATO: IntelligenceCity_DemoGuard gira SOLO su conti DEMO!");
-      return(INIT_FAILED);
-   }
-   Print("DemoGuard attivo su server ", AccountInfoString(ACCOUNT_SERVER));
-   return(INIT_SUCCEEDED);
-}
-
-void OnTick() {
-   // Controllo automatico SL/TP presenti su ogni posizione aperta
-   for(int i = PositionsTotal() - 1; i >= 0; i--) {
-      ulong ticket = PositionGetTicket(i);
-      if(PositionSelectByTicket(ticket)) {
-         double sl = PositionGetDouble(POSITION_SL);
-         double tp = PositionGetDouble(POSITION_TP);
-         if(sl <= 0.0 || tp <= 0.0) {
-            Print("ALERTA SICUREZZA: ticket ", ticket, " privo di SL o TP!");
-         }
-      }
-   }
-}`;
 
 export function Mt5AndRulesView({
   mt5,
@@ -198,6 +67,8 @@ export function Mt5AndRulesView({
   const [showBridgeCode, setShowBridgeCode] = useState(false);
   const [showMql5Code, setShowMql5Code] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [ownerTokenInput, setOwnerTokenInput] = useState('');
+  const [ownerTokenSaved, setOwnerTokenSaved] = useState(hasOwnerApiToken());
 
   // Lot Size Calculator state
   const [lotEquity, setLotEquity] = useState('10000');
@@ -241,8 +112,8 @@ export function Mt5AndRulesView({
     setVerifyBusy(true);
     try {
       const [repRes, agRes] = await Promise.all([
-        fetch('/api/verification-report'),
-        fetch('/api/agents/verification'),
+        apiFetch('/api/verification-report'),
+        apiFetch('/api/agents/verification'),
       ]);
       const data = await repRes.json();
       if (repRes.ok && Array.isArray(data.rows)) {
@@ -285,7 +156,7 @@ export function Mt5AndRulesView({
     e.preventDefault();
     setLotBusy(true);
     try {
-      const res = await fetch('/api/mt5/lot-calc', {
+      const res = await apiFetch('/api/mt5/lot-calc', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -313,6 +184,15 @@ export function Mt5AndRulesView({
     <div className="space-y-6">
       {/* Owner Risk Control Center */}
       <section className="bg-white border border-[#E2E8F0] rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-end gap-2 rounded border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+          <label className="text-xs font-semibold text-[#334155]">
+            OWNER_API_TOKEN (solo memoria sessione, mai salvato)
+            <input type="password" autoComplete="off" value={ownerTokenInput} onChange={(e) => setOwnerTokenInput(e.target.value)} placeholder={ownerTokenSaved ? 'Token attivo in memoria' : 'Incolla token proprietario se impostato sul server'} className="mt-1 block w-72 max-w-full rounded border border-[#CBD5E1] bg-white px-2 py-1.5 font-mono text-xs" />
+          </label>
+          <button type="button" className="rounded bg-[#1E3A5F] px-3 py-1.5 text-xs font-semibold text-white" onClick={() => { setOwnerApiToken(ownerTokenInput); setOwnerTokenSaved(hasOwnerApiToken()); setOwnerTokenInput(''); }}>Usa token</button>
+          <button type="button" className="rounded border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold" onClick={() => { clearOwnerApiToken(); setOwnerTokenSaved(false); setOwnerTokenInput(''); }}>Cancella</button>
+          <span className="text-xs text-[#475569]">{ownerTokenSaved ? 'Header Authorization attivo per POST /api/*.' : 'Nessun token in memoria: POST ok solo se server senza OWNER_API_TOKEN.'}</span>
+        </div>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="text-xs font-mono font-semibold text-[#1E3A5F] flex items-center gap-1.5">
