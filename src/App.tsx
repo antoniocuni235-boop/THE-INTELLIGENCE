@@ -7,6 +7,7 @@ import {
 import { BottomChatBar } from './components/BottomChatBar';
 const Office3DScene = React.lazy(() => import('./components/Office3DScene').then((m) => ({ default: m.Office3DScene })));
 import { NpcDossierModal } from './components/NpcDossierModal';
+import { LiveFeedPanel } from './components/LiveFeedPanel';
 import { MarketsView } from './components/MarketsView';
 import { LibraryView } from './components/LibraryView';
 import { OperationsView } from './components/OperationsView';
@@ -664,6 +665,9 @@ export default function App() {
         </>
       )}
 
+      {/* Live feed SSE richiudibile (chiuso di default, non intasa l'ufficio) */}
+      <LiveFeedPanel />
+
       {/* NPC Full Dossier Modal */}
       {selectedAgent && state && (
         <NpcDossierModal
@@ -672,6 +676,7 @@ export default function App() {
           studies={state.studies}
           library={state.library}
           agentDialogues={state.agentDialogues}
+          decisions={state.decisions}
           structuredMemories={state.structuredMemories}
           onClose={() => setSelectedAgentId(null)}
           onFocusCamera={(id) => {
