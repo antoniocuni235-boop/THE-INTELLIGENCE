@@ -159,9 +159,14 @@ interface NpcRig {
   root: THREE.Group;
   body: THREE.Group;
   head: THREE.Group;
+  torso: THREE.Mesh;
   jaw: THREE.Mesh;
+  leftEye: THREE.Group;
+  rightEye: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftForearm: THREE.Group;
+  rightForearm: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   statusDot: THREE.Mesh;
@@ -254,7 +259,22 @@ function buildRealisticHumanRig(
   torso.castShadow = true;
   const shirtV = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.26, 0.05), shirtMat);
   shirtV.position.set(0, 1.24, 0.115);
+  torso.scale.set(0.94 + ((deskIdx * 11) % 5) * 0.035, 1, 0.82 + ((deskIdx * 7) % 4) * 0.045);
+  hips.scale.set(0.96 + ((deskIdx * 5) % 4) * 0.03, 1, 0.86);
   body.add(hips, torso, shirtV);
+  const lapelGeo = new THREE.BoxGeometry(0.055, 0.3, 0.018);
+  const leftLapel = new THREE.Mesh(lapelGeo, suitMat);
+  leftLapel.position.set(-0.082, 1.22, 0.132);
+  leftLapel.rotation.z = 0.24;
+  const rightLapel = leftLapel.clone();
+  rightLapel.position.x = 0.082;
+  rightLapel.rotation.z = -0.24;
+  const buttonMat = new THREE.MeshStandardMaterial({ color: '#d4af37', metalness: 0.65, roughness: 0.32 });
+  const button1 = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), buttonMat);
+  button1.position.set(0, 1.02, 0.151);
+  const button2 = button1.clone();
+  button2.position.y = 0.94;
+  body.add(leftLapel, rightLapel, button1, button2);
   if (agent.visual.tie) {
     const tie = new THREE.Mesh(
       new THREE.BoxGeometry(0.036, 0.24, 0.02),
@@ -269,19 +289,37 @@ function buildRealisticHumanRig(
   leftArm.position.set(-0.22, 1.32, 0);
   const lShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
   const lArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
-  lArmMesh.position.y = -0.24;
+  lArmMesh.position.y = -0.2;
+  lArmMesh.scale.y = 0.78;
+  const leftForearm = new THREE.Group();
+  leftForearm.position.y = -0.36;
+  const lForearmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), suitMat);
+  lForearmMesh.position.y = -0.13;
+  const lCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.048, 0.045, 8), shirtMat);
+  lCuff.position.y = -0.27;
   const lHand = new THREE.Mesh(shared.handGeo, skinMat);
-  lHand.position.y = -0.49;
-  leftArm.add(lShoulder, lArmMesh, lHand);
+  lHand.scale.set(0.82, 1.18, 0.62);
+  lHand.position.y = -0.34;
+  leftForearm.add(lForearmMesh, lCuff, lHand);
+  leftArm.add(lShoulder, lArmMesh, leftForearm);
 
   const rightArm = new THREE.Group();
   rightArm.position.set(0.22, 1.32, 0);
   const rShoulder = new THREE.Mesh(shared.shoulderGeo, suitMat);
   const rArmMesh = new THREE.Mesh(shared.armUpperGeo, suitMat);
-  rArmMesh.position.y = -0.24;
+  rArmMesh.position.y = -0.2;
+  rArmMesh.scale.y = 0.78;
+  const rightForearm = new THREE.Group();
+  rightForearm.position.y = -0.36;
+  const rForearmMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), suitMat);
+  rForearmMesh.position.y = -0.13;
+  const rCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.048, 0.045, 8), shirtMat);
+  rCuff.position.y = -0.27;
   const rHand = new THREE.Mesh(shared.handGeo, skinMat);
-  rHand.position.y = -0.49;
-  rightArm.add(rShoulder, rArmMesh, rHand);
+  rHand.scale.set(0.82, 1.18, 0.62);
+  rHand.position.y = -0.34;
+  rightForearm.add(rForearmMesh, rCuff, rHand);
+  rightArm.add(rShoulder, rArmMesh, rightForearm);
 
   // Neck, head, face features (eyes, eyebrows, animated jaw lip-sync), hair styles, optional glasses
   const neck = new THREE.Mesh(shared.neckGeo, skinMat);
@@ -289,8 +327,17 @@ function buildRealisticHumanRig(
   const head = new THREE.Group();
   head.position.set(0, 1.56, 0);
   const skull = new THREE.Mesh(shared.headGeo, skinMat);
+  skull.scale.set(0.9 + ((deskIdx * 13) % 5) * 0.025, 1.08, 0.94);
   skull.castShadow = true;
-  head.add(skull);
+  const jawShape = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), skinMat);
+  jawShape.scale.set(0.82, 0.72, 0.82);
+  jawShape.position.set(0, -0.072, 0.018);
+  const leftCheek = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 8), skinMat);
+  leftCheek.scale.set(1, 0.72, 0.55);
+  leftCheek.position.set(-0.068, -0.018, 0.098);
+  const rightCheek = leftCheek.clone();
+  rightCheek.position.x = 0.068;
+  head.add(skull, jawShape, leftCheek, rightCheek);
 
   // Eyes (sclera + iris + pupil catchlight), eyebrows, ears, subtle nose bridge & lip-sync jaw
   const scleraMat = new THREE.MeshBasicMaterial({ color: '#f1f5f9' });
@@ -317,7 +364,25 @@ function buildRealisticHumanRig(
   lEar.position.set(-0.132, 0.006, -0.005);
   const rEar = lEar.clone();
   rEar.position.x = 0.132;
-  head.add(lSclera, rSclera, lIris, rIris, lBrow, rBrow, nose, lEar, rEar);
+  const leftEye = new THREE.Group();
+  leftEye.position.set(-0.044, 0.022, 0.118);
+  lSclera.position.set(0, 0, 0);
+  lIris.position.set(0, 0, 0.014);
+  const lPupil = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 6), new THREE.MeshBasicMaterial({ color: '#020617' }));
+  lPupil.position.z = 0.021;
+  const lCatch = new THREE.Mesh(new THREE.SphereGeometry(0.003, 6, 6), new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+  lCatch.position.set(0.004, 0.005, 0.024);
+  leftEye.add(lSclera, lIris, lPupil, lCatch);
+  const rightEye = new THREE.Group();
+  rightEye.position.set(0.044, 0.022, 0.118);
+  rSclera.position.set(0, 0, 0);
+  rIris.position.set(0, 0, 0.014);
+  const rPupil = lPupil.clone();
+  const rCatch = lCatch.clone();
+  rightEye.add(rSclera, rIris, rPupil, rCatch);
+  const upperLip = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.008, 0.012), new THREE.MeshStandardMaterial({ color: '#8a4a42', roughness: 0.7 }));
+  upperLip.position.set(0, -0.045, 0.126);
+  head.add(leftEye, rightEye, lBrow, rBrow, nose, lEar, rEar, upperLip);
 
   // Animated lip-sync mouth
   const jaw = new THREE.Mesh(
@@ -349,6 +414,19 @@ function buildRealisticHumanRig(
     const cap = new THREE.Mesh(new THREE.SphereGeometry(0.142, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
     cap.position.y = 0.015;
     head.add(cap);
+  }
+
+  if (style !== 'buzz') {
+    const sideHairGeo = new THREE.SphereGeometry(0.055, 8, 8);
+    const leftSideHair = new THREE.Mesh(sideHairGeo, hairMat);
+    leftSideHair.scale.set(0.55, style === 'bob' ? 1.9 : 1.25, 0.9);
+    leftSideHair.position.set(-0.122, style === 'bob' ? -0.035 : 0.035, -0.018);
+    const rightSideHair = leftSideHair.clone();
+    rightSideHair.position.x = 0.122;
+    const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 10, 8), hairMat);
+    backHair.scale.set(0.92, style === 'bob' ? 1.25 : 0.92, 0.62);
+    backHair.position.set(0, style === 'bob' ? -0.015 : 0.045, -0.075);
+    head.add(leftSideHair, rightSideHair, backHair);
   }
 
   if (agent.visual.glasses) {
@@ -389,9 +467,14 @@ function buildRealisticHumanRig(
     root,
     body,
     head,
+    torso,
     jaw,
+    leftEye,
+    rightEye,
     leftArm,
     rightArm,
+    leftForearm,
+    rightForearm,
     leftLeg,
     rightLeg,
     statusDot,
@@ -1388,37 +1471,79 @@ export function Office3DScene({
           }
         }
 
-        // Realistic posture & kinematics (typing, breathing, walking, speaking lip-sync)
+        // Human-like posture: breathing, blink/gaze, typing forearms, weight shift, gait roll.
+        const breath = Math.sin(elapsed * 1.55 + rig.phase);
+        rig.torso.scale.y = 1 + breath * 0.012;
+        const blinkCycle = (elapsed * 0.42 + rig.phase) % 1;
+        const eyeScaleY = blinkCycle > 0.965 ? 0.12 : 1;
+        rig.leftEye.scale.y = eyeScaleY;
+        rig.rightEye.scale.y = eyeScaleY;
+        const gazeX = Math.sin(elapsed * 0.63 + rig.phase * 1.7) * 0.006;
+        rig.leftEye.position.x = -0.044 + gazeX;
+        rig.rightEye.position.x = 0.044 + gazeX;
         if (walking) {
           const stride = Math.sin(elapsed * 7.2 + rig.phase);
           rig.body.position.y = Math.abs(Math.cos(elapsed * 7.2 + rig.phase)) * 0.035;
-          rig.leftLeg.rotation.x = stride * 0.42;
-          rig.rightLeg.rotation.x = -stride * 0.42;
-          rig.leftArm.rotation.x = -stride * 0.34;
-          rig.rightArm.rotation.x = stride * 0.34;
+          rig.body.rotation.z = stride * 0.035;
+          rig.body.rotation.y = stride * 0.045;
+          rig.leftLeg.rotation.x = stride * 0.46;
+          rig.rightLeg.rotation.x = -stride * 0.46;
+          rig.leftLeg.rotation.z = 0.025;
+          rig.rightLeg.rotation.z = -0.025;
+          rig.leftArm.rotation.x = -stride * 0.36;
+          rig.rightArm.rotation.x = stride * 0.36;
+          rig.leftArm.rotation.z = 0.08;
+          rig.rightArm.rotation.z = -0.08;
+          rig.leftForearm.rotation.x = -0.28 - Math.max(0, stride) * 0.18;
+          rig.rightForearm.rotation.x = -0.28 - Math.max(0, -stride) * 0.18;
           rig.head.rotation.y = Math.sin(elapsed * 1.4 + rig.phase) * 0.08;
+          rig.head.rotation.x = 0.03 + Math.sin(elapsed * 3.6 + rig.phase) * 0.018;
+          rig.head.rotation.z = -stride * 0.018;
         } else {
           rig.root.rotation.y = dampAngle(rig.root.rotation.y, rig.targetRotY, 6, dt);
+          rig.body.rotation.y = Math.sin(elapsed * 0.55 + rig.phase) * 0.018;
           if (rig.seated) {
-            rig.body.position.y = -0.22 + Math.sin(elapsed * 2.0 + rig.phase) * 0.008;
+            rig.body.position.y = -0.22 + breath * 0.006;
+            rig.body.rotation.z = Math.sin(elapsed * 0.8 + rig.phase) * 0.012;
             rig.leftLeg.rotation.x = -Math.PI * 0.46;
-            rig.rightLeg.rotation.x = -Math.PI * 0.46;
-            rig.leftArm.rotation.x = -0.78 + Math.sin(elapsed * 5.2 + rig.phase) * 0.06;
-            rig.rightArm.rotation.x = -0.78 + Math.cos(elapsed * 5.6 + rig.phase) * 0.06;
+            rig.rightLeg.rotation.x = -Math.PI * 0.45;
+            rig.leftLeg.rotation.z = 0.055;
+            rig.rightLeg.rotation.z = -0.055;
+            rig.leftArm.rotation.x = -0.52 + Math.sin(elapsed * 5.2 + rig.phase) * 0.035;
+            rig.rightArm.rotation.x = -0.52 + Math.cos(elapsed * 5.6 + rig.phase) * 0.035;
+            rig.leftArm.rotation.z = 0.16;
+            rig.rightArm.rotation.z = -0.16;
+            rig.leftForearm.rotation.x = -0.72 + Math.sin(elapsed * 8.4 + rig.phase) * 0.09;
+            rig.rightForearm.rotation.x = -0.72 + Math.cos(elapsed * 8.9 + rig.phase) * 0.09;
+            rig.head.rotation.x = 0.1 + Math.sin(elapsed * 1.15 + rig.phase) * 0.025;
           } else {
-            rig.body.position.y = Math.sin(elapsed * 1.8 + rig.phase) * 0.008;
-            rig.leftLeg.rotation.x = 0;
-            rig.rightLeg.rotation.x = 0;
+            const weightShift = Math.sin(elapsed * 0.72 + rig.phase);
+            rig.body.position.y = breath * 0.006;
+            rig.body.position.x = weightShift * 0.012;
+            rig.body.rotation.z = weightShift * 0.018;
+            rig.leftLeg.rotation.x = weightShift * 0.025;
+            rig.rightLeg.rotation.x = -weightShift * 0.025;
+            rig.leftLeg.rotation.z = 0.035;
+            rig.rightLeg.rotation.z = -0.035;
             rig.leftArm.rotation.x = -0.08 + Math.sin(elapsed * 1.5 + rig.phase) * 0.04;
             rig.rightArm.rotation.x = -0.08 - Math.sin(elapsed * 1.5 + rig.phase) * 0.04;
+            rig.leftArm.rotation.z = 0.09;
+            rig.rightArm.rotation.z = -0.09;
+            rig.leftForearm.rotation.x = -0.18 + Math.sin(elapsed * 1.25 + rig.phase) * 0.035;
+            rig.rightForearm.rotation.x = -0.18 - Math.sin(elapsed * 1.25 + rig.phase) * 0.035;
+            rig.head.rotation.x = Math.sin(elapsed * 0.95 + rig.phase) * 0.035;
           }
           rig.head.rotation.y = Math.sin(elapsed * 0.9 + rig.phase) * 0.14;
+          rig.head.rotation.z = Math.sin(elapsed * 0.67 + rig.phase) * 0.025;
         }
+        if (walking || rig.seated) rig.body.position.x = 0;
 
         // Lip-sync jaw when agent is speaking
         if (activeSpeechId === rig.agentId) {
           rig.jaw.scale.y = 1 + Math.abs(Math.sin(elapsed * 16)) * 2.6;
-          rig.rightArm.rotation.x -= 0.18 + Math.sin(elapsed * 6) * 0.12;
+          rig.rightArm.rotation.x -= 0.14 + Math.sin(elapsed * 6) * 0.08;
+          rig.rightForearm.rotation.x -= 0.28 + Math.sin(elapsed * 7.2) * 0.12;
+          rig.head.rotation.x += Math.sin(elapsed * 5.4) * 0.025;
         } else {
           rig.jaw.scale.y = 1;
         }
@@ -1508,6 +1633,10 @@ export function Office3DScene({
         aria-label="Centramind Intelligence City 3D — 30 agenti AI/NPC realistici in ufficio finanziario di lusso"
       />
 
+      <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-3 py-1 text-[11px] font-bold tracking-wide text-[#bae6fd]">
+        30 NPC AI · persone simulate, non umani veri
+      </div>
+
       {/* Minimal uncrowded overlay tags (only hover / focused / live speaking agent) */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
         {labels.map((lb) => (
@@ -1523,8 +1652,7 @@ export function Office3DScene({
             }`}
           >
             <div className="font-semibold whitespace-nowrap">
-              {lb.code ? `${lb.code} ` : ''}
-              {lb.name}
+              {lb.code ? `${lb.code} ` : ''}AI NPC · {lb.name}
             </div>
             <div className="text-[10px] text-[#94a3b8] whitespace-nowrap">{lb.role}</div>
             {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug">{lb.text}</div>}
