@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialAgents } from './rosterAndLibrary';
-import { applyDirectiveToAgents, buildAgentAckReply, parseOwnerDirective } from './ownerDirectives';
+import {
+  applyDirectiveToAgents,
+  buildAgentAckReply,
+  isAdminOnlyChatDirective,
+  parseOwnerDirective,
+} from './ownerDirectives';
 
 test('parseOwnerDirective recognizes sit and lock vs stand up', () => {
   const sit = parseOwnerDirective('Sedetevi tutti e non vi alzate finché non vi dico io');
@@ -114,4 +119,55 @@ test('parseOwnerDirective extracts target symbols, close trades, backtest, MT5 c
   const topicStudy = parseOwnerDirective('Studia Lopez de Prado');
   assert.equal(topicStudy.triggerBackendJob, 'STUDY');
   assert.match(topicStudy.studyQuery ?? '', /lopez de prado/i);
+});
+
+test('isAdminOnlyChatDirective gates dangerous chat directives, keeps public chat open', () => {
+  const adminOnly = [
+    'Kill switch adesso',
+    'Riattiva trading',
+    'Imposta il rischio al 5%',
+    'Chiudi tutti i trade adesso',
+    'Chiudi PAPER-0003 subito',
+    'Close all positions now',
+    'Licenzia Lorenzo',
+    'Fire the chief agent',
+    'Riassumi Beatrice',
+    'Spegni Lorenzo',
+    'Spegni agente Lorenzo',
+    'Non aprite posizioni per ora',
+    'Entrate in modalità ricerca',
+    'Controlla stato MT5 e bridge',
+    'Conferma il rischio',
+    'Metti in pausa lo scan automatico',
+    'Imposta il capitale a 5000',
+  ];
+  for (const msg of adminOnly) {
+    assert.equal(isAdminOnlyChatDirective(parseOwnerDirective(msg), msg), true, msg);
+  }
+
+  const publicChat = [
+    'Ciao, come va il mercato?',
+    'Analizzate Bitcoin',
+    'Andate tutti a studiare in biblioteca',
+    'Fate una riunione tutti',
+    'Fai un backtest su ETHUSD',
+    'Confrontate tutte le strategie',
+    'Mostratemi le cinque migliori opportunità',
+    'Preparate un rapporto completo',
+    'Sedetevi tutti',
+    'Alzatevi e riprendete',
+    'Parlatevi e aiutatevi su XAUUSD',
+    'Pausa caffè per tutti',
+  ];
+  for (const msg of publicChat) {
+    assert.equal(isAdminOnlyChatDirective(parseOwnerDirective(msg), msg), false, msg);
+  }
+
+  // Bare confirm/cancel only becomes admin-only while a risk change is pending.
+  const confirm = parseOwnerDirective('Conferma');
+  assert.equal(isAdminOnlyChatDirective(confirm, 'Conferma'), false);
+  assert.equal(
+    isAdminOnlyChatDirective(confirm, 'Conferma', { hasPendingRiskConfirmation: true }),
+    true,
+  );
 });

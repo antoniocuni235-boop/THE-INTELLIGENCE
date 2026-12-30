@@ -330,7 +330,7 @@ export function buildMt5VerificationChecklist(
       id: 'chk_isolation',
       label: '10. Isolamento assoluto PAPER vs LIVE',
       passed: config.realMoneyLocked === true && mt5.accountMode !== 'REAL_BLOCCATO',
-      detail: 'realMoneyLocked = true indipendente dalle chat NPC',
+      detail: 'realMoneyLocked = true indipendente dalle chat agenti',
     },
   ];
 }

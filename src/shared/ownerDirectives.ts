@@ -388,6 +388,57 @@ export function parseOwnerDirective(message: string): ParsedOwnerDirective {
   });
 }
 
+/**
+ * Backend jobs that change trading/risk/agent state. Via public chat these
+ * must not execute without a valid Admin token (when one is configured);
+ * the chat still replies normally explaining that nothing was executed.
+ * Public jobs (scan/study/backtest/meeting/compare/reports/collaboration)
+ * stay available without a token.
+ */
+export const ADMIN_ONLY_BACKEND_JOBS: ReadonlySet<OwnerBackendJob> = new Set([
+  'SET_RISK',
+  'KILL_SWITCH',
+  'RESUME_TRADING',
+  'HOLD_NO_TRADES',
+  'RESEARCH_MODE',
+  'CLOSE_TRADES',
+  'CHECK_MT5',
+]);
+
+const ADMIN_ONLY_CHAT_PATTERNS: RegExp[] = [
+  // Fire / rehire / power an agent (not parsed as a backend job today).
+  /\b(licenzia|licenziate|licenziarlo|licenziarla|fire|riassumi|riassumete|rehire)\b/i,
+  /\b(spegni|spegnete|accendi|accendete|disattiva|riattiva)\b[^.]{0,30}\b(agente|agenti)\b/i,
+  /^\s*(spegni|accendi|riattiva|disattiva)\b/i,
+  /\bpower[ _-]?(off|on)\b/i,
+  // Kill / resume / hold phrasings the parser does not already route.
+  /\b(kill|blocca|ferma|sblocca|riattiva|resume|riprendi)\b[^.]{0,20}\b(trading|operazioni|operativit[aà])\b/i,
+  // Close trades/positions (English or ticket phrasing).
+  /\b(close|chiudi|chiudete)\b[^.]{0,30}\b(trades?|positions?|posizion[ei]|operazion[ei]|ticket|paper-\d+)\b/i,
+  // Risk confirmation / cancellation.
+  /\b(conferma|annulla|cancella|confirm|cancel)\b[^.]{0,25}\b(rischio|risk)\b/i,
+  // Config changes: pause/resume auto-scan, capital, limits, active strategy.
+  /\b(pausa|metti in pausa|riprendi|ferma|riavvia|stop|resume)\b[^.]{0,25}\b(scan|scansione|automatico)\b/i,
+  /\b(configura|imposta|modifica|cambia|set)\b[^.]{0,35}\b(configurazione|capitale|posizioni massime|daily stop|cooldown|auto ?scan|strategia attiva)\b/i,
+];
+
+export function isAdminOnlyChatDirective(
+  directive: ParsedOwnerDirective,
+  rawMessage: string,
+  options?: { hasPendingRiskConfirmation?: boolean },
+): boolean {
+  // Unsafe requests keep their dedicated refusal reply, token or not.
+  if (directive.unsafeRefusalReason) return false;
+  if (ADMIN_ONLY_BACKEND_JOBS.has(directive.triggerBackendJob)) return true;
+  if (
+    options?.hasPendingRiskConfirmation &&
+    /^\s*(conferma|annulla|cancella|confirm|cancel)\b/i.test(rawMessage)
+  ) {
+    return true;
+  }
+  return ADMIN_ONLY_CHAT_PATTERNS.some((pattern) => pattern.test(rawMessage));
+}
+
 export function applyDirectiveToAgents(
   agents: Agent[],
   targetAgentId: string | 'ALL',

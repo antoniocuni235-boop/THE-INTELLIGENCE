@@ -18,7 +18,7 @@ function makeAgent(
     name,
     role,
     department,
-    label: 'Agente AI / NPC',
+    label: 'AI Trading Agent',
     originGroup,
     specialties,
     personality,
@@ -36,7 +36,7 @@ function makeAgent(
     measuredTrades: 0,
     measuredPnl: 0,
     memoryNotes: [
-      `[${codeNumber}] Agente AI/NPC inizializzato come ${role} (${department}). Nessun risultato storico ancora misurato.`,
+      `[${codeNumber}] AI Trading Agent inizializzato come ${role} (${department}). Nessun risultato storico ancora misurato.`,
     ],
     visual,
     updatedAt: new Date().toISOString(),

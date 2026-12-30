@@ -151,7 +151,7 @@ export interface Agent {
   name: string;
   role: string;
   department: Department;
-  label: 'Agente AI / NPC';
+  label: 'AI Trading Agent';
   originGroup: 'Claude' | 'CentraMind';
   specialties: string[];
   personality?: AgentPersonality;
