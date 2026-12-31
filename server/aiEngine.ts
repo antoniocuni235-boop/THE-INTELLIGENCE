@@ -4,6 +4,7 @@ import { fetchRealPublicStudyContext } from './markets.js';
 import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types.js';
 import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
 import { CENTRAMIND_PHOTO_BRIEF, PROVIDER_ROLES } from '../src/shared/centramindPhotoBrief.js';
+import { apiTeamStatus, callApiProvider, configuredTeam, modelOf } from './apiTeam.js';
 import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine.js';
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -44,19 +45,25 @@ export function nvidiaStatus(): { configured: boolean; model: string; fallbackMo
   return { configured: isNvidiaConfigured(), model: models[0], fallbackModels: models.slice(1) };
 }
 
-export function activeAiProvider(): 'nvidia' | 'gemini' | 'none' {
+export function activeAiProvider(): 'nvidia' | 'gemini' | 'team' | 'none' {
   if (isNvidiaConfigured()) return 'nvidia';
+  if (configuredTeam().length) return 'team';
   if (isGeminiConfigured()) return 'gemini';
   return 'none';
 }
 
 export function aiProvidersStatus() {
   const models = getNvidiaModels();
-  return PROVIDER_ROLES.map((r, i) => ({
-    id: r.id, label: r.label, role: r.role,
-    model: r.id === 'gemini' ? 'gemini-helium' : (models[i] ?? models[0]),
-    configured: r.id === 'gemini' ? isGeminiConfigured() : isNvidiaConfigured(),
-  }));
+  return [
+    ...PROVIDER_ROLES.map((r, i) => ({
+      id: r.id as string, label: r.label, role: r.role,
+      model: r.id === 'gemini' ? 'gemini-helium' : (models[i] ?? models[0]),
+      configured: r.id === 'gemini' ? isGeminiConfigured() : isNvidiaConfigured(),
+      keyEnv: r.id === 'gemini' ? 'GEMINI_API_KEY' : 'NVIDIA_API_KEY',
+      freeNote: r.id === 'gemini' ? 'free tier Google AI Studio' : 'endpoint gratuiti NVIDIA Build',
+    })),
+    ...apiTeamStatus(),
+  ];
 }
 
 export interface OrchestratedResult {
@@ -80,20 +87,27 @@ export async function orchestrateAllApis(task: string, timeoutMs = 45_000): Prom
         .catch((e) => ({ provider: r.id, model, role: r.role, ok: false, text: e instanceof Error ? e.message : String(e) })));
     });
   }
+  for (const p of configuredTeam()) {
+    jobs.push(callApiProvider(p,
+      `${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: ${p.role}. Rispondi concreto, massimo 8 punti, niente invenzioni.`,
+      'Sei un agente Centramind. Italiano semplice, prove reali, MT5 solo DEMO, soldi reali bloccati.', deadline)
+      .then((text) => ({ provider: p.id, model: modelOf(p), role: p.role, ok: true, text }))
+      .catch((e) => ({ provider: p.id, model: modelOf(p), role: p.role, ok: false, text: e instanceof Error ? e.message : String(e) })));
+  }
   if (isGeminiConfigured()) {
     jobs.push(generateAiText(`${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: verifica web/fonti, limiti reali. Massimo 8 punti.`,
       'Sei un agente Centramind. Italiano semplice, fonti reali.', Math.max(5_000, deadline - Date.now()), { geminiWebSearch: true })
       .then((r) => ({ provider: 'gemini', model: r.model, role: PROVIDER_ROLES.find((r) => r.id === 'gemini')!.role, ok: r.provider === 'gemini', text: r.text }))
       .catch((e) => ({ provider: 'gemini', model: 'gemini-helium', role: PROVIDER_ROLES.find((r) => r.id === 'gemini')!.role, ok: false, text: e instanceof Error ? e.message : String(e) })));
   }
-  if (!jobs.length) throw new Error('Nessuna API configurata: imposta NVIDIA_API_KEY o GEMINI_API_KEY sul server.');
+  if (!jobs.length) throw new Error('Nessuna API configurata: imposta NVIDIA_API_KEY, GEMINI_API_KEY o una chiave della squadra API sul server.');
   const contributions = await Promise.all(jobs);
   const ok = contributions.filter((c) => c.ok);
   if (!ok.length) throw new Error(`Tutte le API fallite: ${contributions.map((c) => `${c.provider}: ${c.text}`).join(' | ')}`);
   const text = [
     `Tutte le API insieme: ${ok.length}/${contributions.length} provider hanno risposto in parallelo.`,
     ...contributions.map((c) => `\n[${c.provider} · ${c.model} · ${c.role}] ${c.ok ? '' : 'FALLITO: '}${c.text}`),
-    '\nSintesi: eseguire in ordine architettura/codice (Kimi), visuale (MiniMax), controlli (GLM), pianificazione/codice veloce (Nemotron), verifica fonti (Gemini); se un provider cade, gli altri continuano e il suo compito passa al fallback.',
+    '\nSintesi: tutta la squadra configurata lavora in parallelo coi suoi ruoli (NVIDIA, Microsoft, OpenRouter, Groq, Cerebras, Mistral, Cohere, Hugging Face, Together, DeepSeek, xAI, OpenAI, Claude, Gemini); chi non ha chiave non lavora e viene dichiarato, se un provider cade gli altri continuano.',
   ].join('\n');
   return { text, contributions };
 }
@@ -128,7 +142,7 @@ function releaseNvidiaSlot(): void {
 
 export interface AiTextResult {
   text: string;
-  provider: 'nvidia' | 'gemini';
+  provider: string;
   model: string;
   sources: GroundedSource[];
 }
@@ -223,6 +237,14 @@ export async function generateAiText(
     }
   }
 
+  for (const p of configuredTeam()) {
+    if (Date.now() > deadline - 500) break;
+    try {
+      const text = await callApiProvider(p, prompt, systemInstruction, deadline);
+      return { text, provider: p.id, model: modelOf(p), sources: [] };
+    } catch (err) { errors.push(err instanceof Error ? err.message : String(err)); }
+  }
+
   const ai = createGeminiClient();
   if (ai) {
     const remaining = Math.max(1_000, deadline - Date.now());
@@ -241,8 +263,8 @@ export async function generateAiText(
     return { text, provider: 'gemini', model: 'gemini-helium', sources: extractUrlCitations(interaction.steps) };
   }
 
-  if (!isNvidiaConfigured()) {
-    throw new Error('Nessun motore AI configurato sul server: imposta NVIDIA_API_KEY (gratis) o GEMINI_API_KEY nelle variabili del server.');
+  if (!isNvidiaConfigured() && !configuredTeam().length) {
+    throw new Error('Nessun motore AI configurato sul server: imposta NVIDIA_API_KEY (gratis), GEMINI_API_KEY o una chiave squadra API nelle variabili del server.');
   }
   throw new Error(`Motore AI non disponibile adesso: ${errors.join(' | ') || 'timeout'}. Riprova tra qualche secondo.`);
 }

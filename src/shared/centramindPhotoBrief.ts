@@ -10,8 +10,8 @@ export const CENTRAMIND_PHOTO_BRIEF = [
   'Regole: ogni agente lavora col suo ruolo, prove reali (screenshot/test/numeri), mobile fluido senza lag, testi puliti leggibili, MT5 solo DEMO verificato, soldi reali bloccati, niente profitti inventati.',
   'Tool gratis/web migliori: Three.js/WebGL con instancing (PC/colonne/piante ripetuti), LOD mobile, materiali PBR, HDRI/environment luce naturale, bloom leggero solo desktop, AO/contatto, planar reflection pavimento/acqua, ombre morbide, asset procedurali propri (niente asset pirata), texture generate/licenza libera verificate.',
   'Unreal/MetaHuman: pacchetto separato per PC Windows GPU del proprietario, non fingere che giri gratis nel browser telefono; web resta Three.js fluido.',
-  'Foto a tutti: questo brief va in memoria di ogni agente e a ogni API (Kimi/MiniMax/GLM/Gemini) a ogni comando costruzione.',
-  'API insieme: Kimi architettura/codice, MiniMax visuale/multimodale, GLM ragionamento/tool, Gemini verifica web/fonti; sintesi unica, fallback se un provider cade, limiti gratuiti rispettati.',
+  'Foto a tutti: questo brief va in memoria di ogni agente e a ogni API configurata a ogni comando costruzione. PDF completo: Centramind-Photo-Build-Brief.pdf (foto inclusa, italiano+inglese).',
+  'Squadra API insieme in parallelo, solo chiavi configurate sul server (mai inventate): NVIDIA Kimi/MiniMax/GLM/Nemotron, Gemini, Microsoft GitHub Models + Azure OpenAI, OpenRouter free, Groq, Cerebras, Mistral, Cohere, Hugging Face, Together, DeepSeek, xAI Grok, OpenAI, Anthropic Claude. Ognuna col suo ruolo, sintesi unica, fallback, limiti gratuiti rispettati, chiavi mancanti dichiarate in health.',
 ].join('\n');
 
 export const PROVIDER_ROLES = [

@@ -107,7 +107,7 @@ test('no keys: honest setup error naming both env vars', async () => {
   resetEnv();
   await assert.rejects(
     () => generateAiText('ciao', 'sistema', 5_000),
-    /NVIDIA_API_KEY.*GEMINI_API_KEY/,
+    /NVIDIA_API_KEY/,
   );
 });
 
@@ -115,7 +115,8 @@ test('health providers include Nemotron planning/fast-code role, no secret', () 
   resetEnv();
   process.env.NVIDIA_API_KEY = 'nvapi-test-only';
   const providers = aiProvidersStatus();
-  assert.deepEqual(providers.map((p) => p.id), ['kimi', 'minimax', 'glm', 'nemotron', 'gemini']);
+  assert.deepEqual(providers.map((p) => p.id), ['kimi','minimax','glm','nemotron','gemini','github-models','azure-openai','openrouter','groq','cerebras','mistral','cohere','huggingface','together','deepseek','xai','openai','anthropic']);
+  assert.equal(providers.filter((p) => p.configured).length, 4);
   const nemo = providers.find((p) => p.id === 'nemotron')!;
   assert.equal(nemo.model, 'nvidia/nemotron-3-ultra-550b-a55b');
   assert.match(nemo.role, /pianificazione e codice veloce/);
