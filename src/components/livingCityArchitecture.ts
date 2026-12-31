@@ -83,8 +83,6 @@ export function buildLivingCityCampus({ mobile }: LivingCityCampusOptions): THRE
     for (let z = -15; z <= 25; z += 8) {
       addPillar(x - 11.5, z, 4.4, 0.34);
       addPillar(x + 11.5, z, 4.4, 0.34);
-      addPillar(x - 11.5, z, 4.4, 0.34);
-      addPillar(x + 11.5, z, 4.4, 0.34);
     }
 
     // Open glass balustrades, gold rails and the upper balcony edge.
