@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCoinbaseCandles, parseCoinbaseStats, parseKrakenOhlc, parseKrakenTicker } from './markets';
+import { parseCoinbaseCandles, parseCoinbaseStats, parseKrakenOhlc, parseKrakenTicker } from './markets.js';
 
 test('Coinbase parser: candles newest-first -> chronological, stats change', () => {
   const candles = parseCoinbaseCandles([[7200, 9, 12, 10, 11, 5], [3600, 8, 11, 9, 10, 4], ['x', 0, 0, 0, 0, 0]]);

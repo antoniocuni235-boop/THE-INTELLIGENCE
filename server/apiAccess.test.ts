@@ -8,7 +8,7 @@ import {
   hasValidOwnerToken,
   isOwnerAuthorized,
   requiresOwnerToken,
-} from './apiAccess';
+} from './apiAccess.js';
 
 test('public POST routes need no token, chat is its own stricter class', () => {
   assert.equal(classifyApiPost('/api/chat'), 'chat');

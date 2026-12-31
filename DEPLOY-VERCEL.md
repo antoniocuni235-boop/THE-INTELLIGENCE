@@ -1,3 +1,7 @@
+# Deploy Vercel frontend + Render backend permanente
+
+Vercel serve solo frontend statico immediato. `vercel.json` riscrive `/api/*` verso Render `https://the-intelligence-centramind.onrender.com/api/*`: stessa memoria PostgreSQL/Neon, stessa coda agenti continua 6 task/10s, niente stato `/tmp` Vercel perso. Env segrete restano su Render. Se Render dorme, prima API può svegliarlo; keepalive GitHub ogni 10 minuti.
+
 # Deploy Vercel (gratis, senza Render loading) + Render fallback
 
 Frontend statico `dist/` servito da CDN Vercel (apertura immediata, niente

@@ -8,7 +8,7 @@ import {
   deserializeState,
   serializeState,
   trimState,
-} from './db';
+} from './db.js';
 
 test('serializzazione JSONB round-trip conserva agenti e memorie', () => {
   const state = createEmptyState();

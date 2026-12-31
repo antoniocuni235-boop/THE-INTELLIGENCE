@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeChatTask, parseChatTask } from './chatTasks';
-import { createEmptyState } from './db';
-import { parseYouTubeSearchHtml } from './markets';
-import { createInitialAgents } from '../src/shared/rosterAndLibrary';
+import { executeChatTask, parseChatTask } from './chatTasks.js';
+import { createEmptyState } from './db.js';
+import { parseYouTubeSearchHtml } from './markets.js';
+import { createInitialAgents } from '../src/shared/rosterAndLibrary.js';
 
 test('chat task routing: YouTube/backtest/MT5 status/markets distinct intents', () => {
   assert.equal(parseChatTask('Cerca su YouTube MQL5 Expert Advisor tutorial').intent, 'YOUTUBE');

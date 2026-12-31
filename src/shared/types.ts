@@ -619,6 +619,9 @@ export interface AgentWorkTask {
   priority:number; createdAt:string; startedAt:string|null; completedAt:string|null;
   output:string|null; proof:string[]; sources:Array<{title:string;url:string}>; error:string|null;
   approvalRequired:boolean; approvalReason:string|null;
+  progressPct?:number; phase?:string; updatedAt?:string; attempts?:number;
+  blockedReason?:string|null;
+  artifact?:{kind:'CODICE'|'REPORT'|'BACKTEST'|'RICERCA'|'MEMORIA'|'COLLABORAZIONE'|'MERCATI'|'MT5';title:string;content:string;url?:string|null}|null;
 }
 export interface OfficeStateResponse {
   serverTime: string;

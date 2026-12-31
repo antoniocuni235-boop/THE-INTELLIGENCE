@@ -9,6 +9,7 @@ import type {
   PerformanceStats,
   StrategyStatusRow,
   TradeReviewRecord,
+  AgentWorkTask,
 } from '../shared/types';
 
 interface OperationsViewProps {
@@ -20,6 +21,7 @@ interface OperationsViewProps {
   paperCapitalEur: number;
   strategyStats: StrategyStatusRow[];
   tradeReviews: TradeReviewRecord[];
+  workTasks?: AgentWorkTask[];
   onClosePaperTrade: (ticketId: string) => Promise<void>;
   onRefreshMt5: () => Promise<void>;
   adminUnlocked?: boolean;
@@ -35,6 +37,7 @@ export function OperationsView({
   paperCapitalEur,
   strategyStats,
   tradeReviews,
+  workTasks = [],
   onClosePaperTrade,
   onRefreshMt5,
   adminUnlocked = false,
@@ -110,6 +113,35 @@ export function OperationsView({
         <p className="text-xs text-[#64748B]">
           {performance.verdictNote} Realizzato lordo {performance.realizedGrossPnlEur.toFixed(2)} € + non realizzato lordo {performance.unrealizedGrossPnlEur.toFixed(2)} € − costi spread/slippage {performance.totalCostsEur.toFixed(2)} € = totale netto {performance.totalNetPnlEur.toFixed(2)} €.
         </p>
+      </section>
+
+
+      {/* Coda lavoro agenti visibile vera */}
+      <section className="bg-[#07111f] text-slate-100 border border-amber-500/30 rounded-lg overflow-hidden">
+        <div className="px-4 py-3 border-b border-white/10">
+          <h3 className="text-base font-bold">Lavoro agenti vero · coda persistente ({workTasks.length})</h3>
+          <p className="text-xs text-slate-300">
+            In corso {workTasks.filter(t=>t.status==='IN_CORSO').length} · In coda {workTasks.filter(t=>t.status==='IN_CODA').length} · Completati {workTasks.filter(t=>t.status==='COMPLETATO').length} · Artefatti {workTasks.filter(t=>t.artifact).length} · Bloccati/falliti {workTasks.filter(t=>t.status==='BLOCCATO_APPROVAZIONE'||t.status==='FALLITO').length}. Server Render continuo, stato salvato DB.
+          </p>
+        </div>
+        <div className="max-h-[70dvh] overflow-auto divide-y divide-white/5">
+          {workTasks.slice(0,120).map(t=>{const pct=t.progressPct??(t.status==='COMPLETATO'?100:t.status==='IN_CORSO'?50:5);return (
+            <article key={t.id} className="p-4 space-y-2">
+              <div className="flex flex-wrap justify-between gap-2">
+                <strong>{t.agentName} · {t.kind}</strong>
+                <span className="font-mono text-xs">{t.status} · {pct}%</span>
+              </div>
+              <div className="text-sm">{t.title}</div>
+              <div className="h-2 rounded bg-white/10 overflow-hidden"><div className="h-full bg-amber-400" style={{width:`${pct}%`}}/></div>
+              <div className="text-xs text-slate-300">{t.phase??t.status} · creato {t.createdAt.slice(0,16).replace('T',' ')} UTC{t.completedAt?` · finito ${t.completedAt.slice(0,16).replace('T',' ')} UTC`:''}</div>
+              {(t.blockedReason||t.error)&&<p className="text-xs text-red-300">Bloccato/motivo: {t.blockedReason||t.error}</p>}
+              {t.proof?.length>0&&<p className="text-xs text-emerald-300">Prove: {t.proof.join(' · ')}</p>}
+              {t.sources?.map(src=><div key={src.url}><a className="text-xs text-sky-300 underline" href={src.url} target="_blank" rel="noreferrer">{src.title}</a></div>)}
+              {t.artifact&&<details><summary className="cursor-pointer text-xs font-bold text-amber-300">Artefatto {t.artifact.kind}: {t.artifact.title}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.artifact.content}</pre>{t.artifact.url&&<a className="text-xs text-sky-300 underline" href={t.artifact.url} target="_blank" rel="noreferrer">Link artefatto/fonte</a>}</details>}
+              {!t.artifact&&t.output&&<details><summary className="cursor-pointer text-xs font-bold">Output</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.output}</pre></details>}
+            </article>)})}
+          {workTasks.length===0&&<p className="p-4 text-sm">Nessun task salvato: scrivi comando in chat, niente Admin per lavoro interno.</p>}
+        </div>
       </section>
 
       {/* Live MT5 Demo Positions (real terminal sync only when verified DEMO) */}

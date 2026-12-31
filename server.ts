@@ -34,7 +34,7 @@ import {
 } from './server/tradingEngine.js';
 import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity.js';
 import { executeChatTask, parseChatTask } from './server/chatTasks.js';
-import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue.js';
+import { enqueueWorkTask, processWorkQueue, seedWorkQueue, workQueueSummary } from './server/workQueue.js';
 import type { BacktestStrategyKey } from './src/shared/indicators.js';
 import {
   applyDirectiveToAgents,
@@ -140,6 +140,8 @@ async function createApp() {
       killSwitchActive: state.killSwitchActive,
       ownerAuthEnabled: Boolean(process.env.OWNER_API_TOKEN?.trim()),
       persistence: getPersistenceStatus(),
+      workQueue: workQueueSummary(state),
+      backend: isServerless?'vercel-serverless':'render-permanent',
     });
   });
 
@@ -151,7 +153,7 @@ async function createApp() {
     if (isServerless && !state.config.autoScanPaused && Date.now() - lastOnRequestWorkAt > 25_000) {
       lastOnRequestWorkAt = Date.now();
       seedWorkQueue(state);
-      await Promise.race([processWorkQueue(state, 1), new Promise((r) => setTimeout(r, 8000))]).catch(() => undefined);
+      await Promise.race([processWorkQueue(state, 6), new Promise((r) => setTimeout(r, 8000))]).catch(() => undefined);
     }
     res.json(serializeOfficeState(state));
   });
@@ -161,7 +163,7 @@ async function createApp() {
     if (secret && req.headers.authorization !== `Bearer ${secret}`) { res.status(401).json({ ok: false }); return; }
     if (state.config.autoScanPaused) { res.json({ ok: true, paused: true }); return; }
     seedWorkQueue(state);
-    const work = await Promise.race([processWorkQueue(state, 2), new Promise((r) => setTimeout(() => r('timeout'), 20000))]).catch(() => 'error');
+    const work = await Promise.race([processWorkQueue(state, 6), new Promise((r) => setTimeout(() => r('timeout'), 20000))]).catch(() => 'error');
     await Promise.race([runFastMarketTick(state), new Promise((r) => setTimeout(r, 10000))]).catch(() => undefined);
     saveDb(state);
     res.json({ ok: true, work, agents: state.agents.length, mt5Connected: false, realMoneyLocked: state.config.realMoneyLocked });
@@ -473,6 +475,20 @@ async function createApp() {
       );
     }
 
+    // Comando padrone = lavoro vero in coda persistente, niente Admin per
+    // task interni. Solo azioni esterne/admin restano bloccate con motivo.
+    let queuedWork = 0;
+    if (!blockedAdminDirective && !directive.unsafeRefusalReason) {
+      const targets = targetAgent ? [targetAgent] : state.agents.filter((a)=>!a.fired&&!a.poweredOff);
+      const kindByIntent: Record<string, 'CODICE'|'REPORT'|'YOUTUBE'|'WEB'|'BACKTEST'|'MERCATI'|'MEMORIA'|'COLLABORAZIONE'|'MT5_DEMO'> = {
+        YOUTUBE:'YOUTUBE', WEB:'WEB', BACKTEST:'BACKTEST', COMPARE:'BACKTEST', STUDY:'WEB', MARKETS:'MERCATI', MT5_STATUS:'MT5_DEMO', CENTRAMIND_BUILD:'REPORT', AGENT_STATUS:'REPORT', GENERAL:'REPORT'};
+      for (const ag of targets) {
+        const dup = state.workTasks.some((t)=>t.agentId===ag.id&&t.input===rawMsg&&(t.status==='IN_CODA'||t.status==='IN_CORSO'));
+        if (!dup) { enqueueWorkTask(state, ag, kindByIntent[parseChatTask(rawMsg).intent] ?? 'REPORT', rawMsg, 10); queuedWork++; }
+      }
+      if (queuedWork) { saveDb(state); void processWorkQueue(state, 6); }
+    }
+
     // Execute real backend work requested in chat (admin jobs gated above)
     const chatTask = parseChatTask(rawMsg);
     let taskSources: Array<{ title: string; url: string }> = [];
@@ -669,7 +685,7 @@ async function createApp() {
     const openMarketsCount = state.markets.filter((m) => m.status === 'APERTO' && m.price !== null).length;
     const openTradesCount = state.paperTrades.filter((t) => t.status === 'APERTO').length;
     const mt5StatusLabel = serializeOfficeState(state).mt5.statusLabel;
-    const dbSnapshotLine = `Mercati reali aperti: ${openMarketsCount}/${state.markets.length} · Studi in DB: ${state.studies.length} · Trade PAPER aperti: ${openTradesCount} · MT5: ${mt5StatusLabel}.`;
+    const dbSnapshotLine = `Lavoro agenti: ${queuedWork} task difficili in coda persistente (Operazioni/Tabella: stato, %, artefatti) · Mercati reali aperti: ${openMarketsCount}/${state.markets.length} · Studi in DB: ${state.studies.length} · Trade PAPER aperti: ${openTradesCount} · MT5: ${mt5StatusLabel}.`;
 
     const buildFallbackText = () => {
       if (directive.unsafeRefusalReason) return directive.unsafeRefusalReason;
@@ -796,7 +812,7 @@ async function createApp() {
     const kind = ['CODICE','REPORT','YOUTUBE','WEB','BACKTEST','MERCATI','MEMORIA','COLLABORAZIONE','MT5_DEMO','ESTERNO'].includes(req.body?.kind) ? req.body.kind : 'REPORT';
     const task = enqueueWorkTask(state, agent, kind, typeof req.body?.input==='string'?req.body.input:undefined, 10);
     saveDb(state);
-    if (!task.approvalRequired) void processWorkQueue(state, 1);
+    if (!task.approvalRequired) void processWorkQueue(state, 6);
     return res.json({ok:true,task,state:serializeOfficeState(state)});
   });
 
@@ -1357,10 +1373,10 @@ async function createApp() {
       });
     };
     setInterval(runAutoMeeting, state.config.autoMeetingIntervalSeconds * 1000);
-    // PC veri: coda autonoma server, 2 task ogni 25s, output/prova persistenti.
+    // Lavoro vero continuo Render: 6 task paralleli ogni 10s, %/artefatti persistenti.
     seedWorkQueue(state); saveDb(state);
-    setTimeout(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 4000);
-    setInterval(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 25_000);
+    setTimeout(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,6); }, 3000);
+    setInterval(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,6); }, 10_000);
   };
   const closeLiveFeed = () => {
     if (liveFeedTimer) { clearInterval(liveFeedTimer); liveFeedTimer = null; }

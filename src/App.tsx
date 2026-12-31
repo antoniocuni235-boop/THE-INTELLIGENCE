@@ -649,6 +649,7 @@ export default function App() {
                     paperCapitalEur={state.config.paperCapitalEur}
                     strategyStats={state.strategyStats}
                     tradeReviews={state.tradeReviews}
+                    workTasks={state.workTasks}
                     onClosePaperTrade={handleClosePaperTrade}
                     onRefreshMt5={handleTestMt5}
                     adminUnlocked={adminUnlocked}

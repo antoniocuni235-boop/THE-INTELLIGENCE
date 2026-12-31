@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { API_TEAM, apiTeamStatus, callApiProvider, configuredTeam } from './apiTeam';
+import { API_TEAM, apiTeamStatus, callApiProvider, configuredTeam } from './apiTeam.js';
 
 const KEYS = API_TEAM.flatMap((p) => [...p.keyEnvs, p.modelEnv, 'AZURE_OPENAI_ENDPOINT']);
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
