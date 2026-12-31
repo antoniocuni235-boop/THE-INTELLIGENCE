@@ -1538,10 +1538,13 @@ export function Office3DScene({
     const ownerSpeed = isMobile ? 3.2 : 4.2;
     const ownerMove = (dx: number, dz: number) => {
       const length = Math.hypot(dx, dz) || 1;
-      ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + (dx / length) * 1.15, -43, 43);
-      ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + (dz / length) * 1.15, -28, 48);
+      const stepX = (dx / length) * 1.15;
+      const stepZ = (dz / length) * 1.15;
+      ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + stepX, -43, 43);
+      ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + stepZ, -28, 48);
+      camera.position.x += stepX;
+      camera.position.z += stepZ;
       controls.target.set(ownerAvatar.position.x, 1.25, ownerAvatar.position.z);
-      camera.position.add(new THREE.Vector3(ownerAvatar.position.x - controls.target.x, 0, ownerAvatar.position.z - controls.target.z));
       controls.update();
     };
     ownerMoveRef.current = ownerMove;
