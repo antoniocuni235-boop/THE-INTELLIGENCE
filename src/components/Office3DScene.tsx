@@ -1009,6 +1009,7 @@ export function Office3DScene({
   fullHeight = false,
 }: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const ownerMoveRef = useRef<((dx: number, dz: number) => void) | null>(null);
   const agentsRef = useRef(agents);
   const marketsRef = useRef(markets);
   const tradesRef = useRef(paperTrades);
@@ -1504,6 +1505,56 @@ export function Office3DScene({
     // Existing agent desks and backend-linked monitors remain in their original coordinates.
     const livingCityCampus = buildLivingCityCampus({ mobile: isMobile });
     scene.add(livingCityCampus);
+    // Owner avatar: a distinct, controllable executive character in the
+    // existing Three.js world. Production MetaHuman assets can replace this
+    // lightweight rig later without changing movement or interaction hooks.
+    const ownerAvatar = new THREE.Group();
+    ownerAvatar.name = 'CENTRAMIND_OWNER_AVATAR';
+    ownerAvatar.position.set(0, 0, 8.5);
+    const suitMat = new THREE.MeshStandardMaterial({ color: '#17283d', roughness: 0.62 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: '#e8edf2', roughness: 0.72 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#bd896b', roughness: 0.78 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.5 });
+    const goldMatAvatar = new THREE.MeshStandardMaterial({ color: '#c9a23b', metalness: 0.8, roughness: 0.25 });
+    const avatarPart = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      ownerAvatar.add(mesh);
+      return mesh;
+    };
+    avatarPart(new THREE.CapsuleGeometry(0.34, 0.76, 4, 8), suitMat, 0, 1.15, 0);
+    avatarPart(new THREE.BoxGeometry(0.34, 0.48, 0.16), shirtMat, 0, 1.35, -0.22);
+    avatarPart(new THREE.SphereGeometry(0.27, 16, 12), skinMat, 0, 1.92, 0);
+    avatarPart(new THREE.BoxGeometry(0.58, 0.12, 0.42), shoeMat, -0.19, 0.16, 0.05);
+    avatarPart(new THREE.BoxGeometry(0.58, 0.12, 0.42), shoeMat, 0.19, 0.16, 0.05);
+    avatarPart(new THREE.BoxGeometry(0.08, 0.22, 0.035), goldMatAvatar, 0.19, 1.28, -0.31);
+    const ownerRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 6, 32), goldMatAvatar);
+    ownerRing.rotation.x = -Math.PI / 2;
+    ownerRing.position.y = 0.08;
+    ownerAvatar.add(ownerRing);
+    scene.add(ownerAvatar);
+    const ownerKeys = new Set<string>();
+    const ownerSpeed = isMobile ? 3.2 : 4.2;
+    const ownerMove = (dx: number, dz: number) => {
+      const length = Math.hypot(dx, dz) || 1;
+      ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + (dx / length) * 1.15, -43, 43);
+      ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + (dz / length) * 1.15, -28, 48);
+      controls.target.set(ownerAvatar.position.x, 1.25, ownerAvatar.position.z);
+      camera.position.add(new THREE.Vector3(ownerAvatar.position.x - controls.target.x, 0, ownerAvatar.position.z - controls.target.z));
+      controls.update();
+    };
+    ownerMoveRef.current = ownerMove;
+    const onOwnerKeyDown = (event: KeyboardEvent) => {
+      if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(event.key.toLowerCase())) {
+        if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+        ownerKeys.add(event.key.toLowerCase());
+      }
+    };
+    const onOwnerKeyUp = (event: KeyboardEvent) => ownerKeys.delete(event.key.toLowerCase());
+    window.addEventListener('keydown', onOwnerKeyDown);
+    window.addEventListener('keyup', onOwnerKeyUp);
+
 
     // Glowing gold recessed floor inlay strips matching reference photo
     const ledPositions: Array<[number, number, number, number]> = [
@@ -2318,6 +2369,20 @@ export function Office3DScene({
       const now = performance.now();
       const rawDt = (now - prevTime) / 1000;
       const dt = Math.min(0.08, rawDt);
+      let moveX = 0;
+      let moveZ = 0;
+      if (ownerKeys.has('a') || ownerKeys.has('arrowleft')) moveX -= 1;
+      if (ownerKeys.has('d') || ownerKeys.has('arrowright')) moveX += 1;
+      if (ownerKeys.has('w') || ownerKeys.has('arrowup')) moveZ -= 1;
+      if (ownerKeys.has('s') || ownerKeys.has('arrowdown')) moveZ += 1;
+      if (moveX || moveZ) {
+        const length = Math.hypot(moveX, moveZ) || 1;
+        ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + (moveX / length) * ownerSpeed * dt, -43, 43);
+        ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + (moveZ / length) * ownerSpeed * dt, -28, 48);
+        controls.target.set(ownerAvatar.position.x, 1.25, ownerAvatar.position.z);
+        camera.position.x += (ownerAvatar.position.x - camera.position.x) * Math.min(1, dt * 2.4);
+        camera.position.z += (ownerAvatar.position.z + 7 - camera.position.z) * Math.min(1, dt * 2.4);
+      }
       prevTime = now;
       // Adaptive resolution: step pixel ratio down if FPS sags, back up when
       // there is headroom (never on software GL pacing). Mobile reacts
@@ -2873,6 +2938,9 @@ export function Office3DScene({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       controls.removeEventListener('start', onControlStart);
+      window.removeEventListener('keydown', onOwnerKeyDown);
+      window.removeEventListener('keyup', onOwnerKeyUp);
+      ownerMoveRef.current = null;
       controls.dispose();
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
@@ -2989,6 +3057,17 @@ export function Office3DScene({
         ))}
       </div>
 
+
+      {/* Owner movement controls: keyboard on desktop, touch pad on phones. */}
+      <div className="absolute left-3 bottom-3 z-20 flex flex-col items-center gap-1 sm:left-4 sm:bottom-4" aria-label="Controlli movimento proprietario">
+        <button type="button" onClick={() => ownerMoveRef.current?.(0, -1)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Avanti">▲</button>
+        <div className="flex gap-1">
+          <button type="button" onClick={() => ownerMoveRef.current?.(-1, 0)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Sinistra">◀</button>
+          <button type="button" onClick={() => ownerMoveRef.current?.(0, 1)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Indietro">▼</button>
+          <button type="button" onClick={() => ownerMoveRef.current?.(1, 0)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Destra">▶</button>
+        </div>
+        <span className="rounded bg-[#0b1322]/80 px-2 py-0.5 text-[9px] text-[#cbd5e1]">WASD / frecce · Proprietario</span>
+      </div>
       {/* Collapsible bottom camera & audio dock (zero side clutter) */}
       <div className="absolute right-2 bottom-2 z-10 flex flex-col items-end gap-1.5 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:items-center">
         <button
