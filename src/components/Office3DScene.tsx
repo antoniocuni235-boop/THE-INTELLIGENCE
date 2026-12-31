@@ -1568,23 +1568,7 @@ export function Office3DScene({
       });
     }
 
-    // Outer architectural penthouse walls (low cutaway height for crisp isometric view)
-    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.18), glassMat);
-    wallNorth.position.set(0, 2.7, -12.0);
-    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
-    wallWest.position.set(-18.0, 2.6, 0);
-    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
-    wallEast.position.set(18.0, 2.6, 0);
-    scene.add(wallNorth, wallWest, wallEast);
-
-    // Warm gold LED cove trims along top of outer walls
-    const coveN = new THREE.Mesh(new THREE.BoxGeometry(36.5, 0.12, 0.18), trimGoldMat);
-    coveN.position.set(0, 5.45, -11.9);
-    const coveW = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 24.4), trimGoldMat);
-    coveW.position.set(-17.9, 5.25, 0);
-    const coveE = coveW.clone();
-    coveE.position.x = 17.9;
-    scene.add(coveN, coveW, coveE);
+    // Legacy penthouse outer shell removed; the Living City glass campus now defines the perimeter.
 
     // Structural south divider separating Trading Floor from Profit Lounge & Research Academy
     const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallPlainMat);
@@ -1597,37 +1581,7 @@ export function Office3DScene({
     divRightTop.position.x = 9.9;
     scene.add(divLeft, divRight, divLeftTop, divRightTop);
 
-    // Rounded cinematic corner posts with warm LED seams (reference silhouette)
-    [[-17.9, -11.9], [17.9, -11.9], [-17.9, 11.9], [17.9, 11.9]].forEach(([cx, cz]) => {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 5.3, 18), wallDarkMat);
-      post.position.set(cx, 2.65, cz);
-      const seam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 5.3, 8), goldLedMat);
-      seam.position.set(cx * 0.982, 2.65, cz * 0.982);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.1, 18), trimGoldMat);
-      cap.position.set(cx, 5.35, cz);
-      scene.add(post, seam, cap);
-    });
-
-    // Brass wall battens + warm skirting LED along the outer walls (reference trim)
-    const battenGeo = new THREE.BoxGeometry(0.045, 5.0, 0.045);
-    for (let bx = -16.2; bx <= 16.21; bx += 3.6) {
-      const batten = new THREE.Mesh(battenGeo, trimGoldMat);
-      batten.position.set(bx, 2.55, -11.78);
-      scene.add(batten);
-    }
-    [-17.78, 17.78].forEach((wx) => {
-      for (let bz = -9; bz <= 9.01; bz += 3.6) {
-        const batten = new THREE.Mesh(battenGeo, trimGoldMat);
-        batten.position.set(wx, 2.5, bz);
-        scene.add(batten);
-      }
-      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 23.6), goldLedMat);
-      skirt.position.set(wx, 0.07, 0);
-      scene.add(skirt);
-    });
-    const skirtN = new THREE.Mesh(new THREE.BoxGeometry(35.6, 0.045, 0.04), goldLedMat);
-    skirtN.position.set(0, 0.07, -11.78);
-    scene.add(skirtN);
+    // Legacy perimeter posts and wall battens removed to avoid duplicate geometry.
     // Glass balustrade with brass handrail on top of the south divider
     [-9.9, 9.9].forEach((cx) => {
       const balGlass = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.72, 0.035), glassMat);
