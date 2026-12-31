@@ -128,15 +128,17 @@ export function buildLivingCityCampus({ mobile }: LivingCityCampusOptions): THRE
   }
   addBox(100, 0.22, 0.24, 0, 17.2, 60, gold);
 
-  // Signature central atrium terraces: three stepped galleries and glass rails.
+  // Signature stepped galleries flank (rather than cover) the central
+  // command atrium, preserving the original operational floor sightlines.
   for (let level = 0; level < 3; level += 1) {
     const y = 4.1 + level * 4.25;
-    const width = 55 - level * 7;
-    const depth = 46 - level * 5;
-    addBox(width, 0.38, depth, 0, y, 4, marble);
-    addBox(width - 0.4, 0.08, depth - 0.4, 0, y + 0.22, 4, darkStone);
-    addBox(width, 0.08, 0.12, 0, y + 1.05, 4 + depth / 2, gold);
-    addBox(width - 0.3, 0.95, 0.055, 0, y + 0.55, 4 + depth / 2, glass);
+    for (const side of [-1, 1]) {
+      const x = side * (24 + level * 1.8);
+      addBox(12.5, 0.38, 35 - level * 3, x, y, 3, marble);
+      addBox(12.2, 0.08, 34.7 - level * 3, x, y + 0.22, 3, darkStone);
+      addBox(12.5, 0.08, 0.12, x, y + 1.05, 20 - level * 1.5, gold);
+      addBox(12.2, 0.95, 0.055, x, y + 0.55, 20 - level * 1.5, glass);
+    }
   }
 
   // Twin cascading water gardens in the west and east courtyards.
