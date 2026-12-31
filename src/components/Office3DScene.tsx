@@ -16,10 +16,10 @@ interface Office3DSceneProps {
 function marbleTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 1024;
   const x = c.getContext('2d')!;
-  x.fillStyle = '#eef0ee'; x.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 90; i++) {
-    x.strokeStyle = `rgba(120,130,140,${0.05 + Math.random() * 0.16})`;
-    x.lineWidth = 1 + Math.random() * 2;
+  x.fillStyle = '#d9d5cc'; x.fillRect(0, 0, 1024, 1024);
+  for (let i = 0; i < 240; i++) {
+    x.strokeStyle = `rgba(${70+Math.random()*50},${72+Math.random()*45},${78+Math.random()*40},${0.08 + Math.random() * 0.28})`;
+    x.lineWidth = 0.6 + Math.random() * 2.6;
     x.beginPath();
     let px = Math.random() * 1024, py = Math.random() * 1024;
     x.moveTo(px, py);
@@ -32,26 +32,11 @@ function marbleTexture() {
     x.beginPath(); x.moveTo(0, i * 256); x.lineTo(1024, i * 256); x.stroke();
   }
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 5);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(45, 50); // piastrella reale 2x2 m su 90x100 m
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
   return t;
 }
 
-function seaTexture() {
-  const c = document.createElement('canvas'); c.width = 2048; c.height = 1024;
-  const x = c.getContext('2d')!;
-  const sky = x.createLinearGradient(0, 0, 0, 560);
-  sky.addColorStop(0, '#8fd3f4'); sky.addColorStop(0.65, '#dff4fb'); sky.addColorStop(1, '#fff2d8');
-  x.fillStyle = sky; x.fillRect(0, 0, 2048, 560);
-  const sea = x.createLinearGradient(0, 560, 0, 1024);
-  sea.addColorStop(0, '#35b6d9'); sea.addColorStop(1, '#0877a8');
-  x.fillStyle = sea; x.fillRect(0, 560, 2048, 464);
-  x.fillStyle = 'rgba(255,255,255,.75)';
-  for (let i = 0; i < 260; i++) x.fillRect(Math.random() * 2048, 575 + Math.random() * 420, 20 + Math.random() * 90, 2);
-  x.fillStyle = '#f7e3ae'; x.fillRect(0, 545, 2048, 24);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
 
 export function Office3DScene(_props: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -62,9 +47,10 @@ export function Office3DScene(_props: Office3DSceneProps) {
     const { width: W, depth: D, height: H } = FLAT_SHELL;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xbfe6f7);
-    const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
+    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     const portrait = mount.clientHeight > mount.clientWidth;
-    camera.position.set(0, portrait ? 5 : 4.2, portrait ? 16 : 14);
+    camera.fov = portrait ? 74 : 58; camera.updateProjectionMatrix();
+    camera.position.set(0, FLAT_SHELL.cameraEyeHeight, 38); // 88 m dalla vetrata, muro dietro 12 m alle spalle
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.5 : 1.85));
@@ -77,7 +63,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.
     // WASD/frecce muovono piano dentro la struttura, sempre restando dentro.
     let yaw = 0; // 0 = vetrata davanti (-Z); PI = muro dietro (+Z)
-    let pitch = 0.06;
+    let pitch = 0.10;
     const keys = new Set<string>();
     let dragging = false; let lastX = 0; let lastY = 0;
     const el = renderer.domElement;
@@ -99,22 +85,17 @@ export function Office3DScene(_props: Office3DSceneProps) {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c8d0, 2.2));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 3.2);
-    sun.position.set(35, 70, -90); sun.castShadow = true;
+    scene.add(new THREE.HemisphereLight(0xffe8c8, 0x8a7a68, 1.25));
+    const sun = new THREE.DirectionalLight(0xffb36b, 4.2);
+    sun.position.set(18, 26, -160); sun.target.position.set(0, 2, 45); scene.add(sun.target); sun.castShadow = true;
     sun.shadow.mapSize.set(portrait ? 1024 : 2048, portrait ? 1024 : 2048);
-    sun.shadow.camera.left = -75; sun.shadow.camera.right = 75;
-    sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
+    sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
+    sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55; sun.shadow.camera.far = 320;
     scene.add(sun);
 
     // Fuori vetrata: foto originale padrone, grande, pulita, non deformata
     // (aspect 736x1313 rispettato). Animazione leggera shader: acqua/riflessi
     // sotto, palme/cielo sopra, centro stabile. Distorsione UV minima.
-    const backdrop = new THREE.Mesh(
-      new THREE.PlaneGeometry(340, 130),
-      new THREE.MeshBasicMaterial({ map: seaTexture() }),
-    );
-    backdrop.position.set(0, 38, -118); scene.add(backdrop);
     const photoTex = new THREE.TextureLoader().load(windowPhotoUrl);
     photoTex.colorSpace = THREE.SRGBColorSpace; photoTex.anisotropy = 8;
     const photoUniforms = { uMap: { value: photoTex }, uTime: { value: 0 } };
@@ -124,27 +105,34 @@ export function Office3DScene(_props: Office3DSceneProps) {
       fragmentShader: `
         uniform sampler2D uMap; uniform float uTime; varying vec2 vUv;
         void main(){
+          // Cover crop: foto originale riempie tutta la vetrata, niente pannelli blu, niente stretch.
+          float planeAspect = 90.0 / 36.0;
+          float photoAspect = 736.0 / 1313.0;
           vec2 uv = vUv;
-          float water = smoothstep(0.52, 0.05, uv.y);
-          uv.x += sin(uv.y*90.0 + uTime*1.4) * 0.0016 * water;
-          uv.y += sin(uv.x*70.0 + uTime*0.9) * 0.0009 * water;
-          float breeze = smoothstep(0.55, 1.0, uv.y);
-          uv.x += sin(uTime*0.55 + uv.y*7.0) * 0.0011 * breeze;
-          float shimmer = 1.0 + sin(uv.x*160.0 + uv.y*120.0 + uTime*2.0) * 0.018 * water;
-          vec4 c = texture2D(uMap, uv);
+          uv.y = (uv.y - 0.5) * (photoAspect / planeAspect) + 0.60;
+          float water = smoothstep(0.52, 0.08, uv.y);
+          uv.x += sin(uv.y*110.0 + uTime*1.25) * 0.0018 * water;
+          uv.y += sin(uv.x*80.0 + uTime*0.8) * 0.0010 * water;
+          float palms = smoothstep(0.58, 0.92, uv.y);
+          uv.x += sin(uTime*0.65 + uv.y*9.0 + uv.x*4.0) * 0.0016 * palms;
+          float sky = smoothstep(0.72, 1.0, uv.y);
+          uv.x += uTime * 0.00035 * sky;
+          float shimmer = 1.0 + sin(uv.x*190.0 + uv.y*140.0 + uTime*2.2) * 0.022 * water;
+          vec4 c = texture2D(uMap, clamp(uv, 0.001, 0.999));
           gl_FragColor = vec4(c.rgb * shimmer, 1.0);
         }`,
     });
-    const photoH = 150; const photoW = photoH * (736 / 1313);
-    const photo = new THREE.Mesh(new THREE.PlaneGeometry(photoW, photoH), photoMat);
-    photo.position.set(0, 42, -104); scene.add(photo);
+    const photo = new THREE.Mesh(new THREE.PlaneGeometry(W, H), photoMat);
+    photo.position.set(0, H / 2, -D / 2 - 0.8); // copre intera vetrata davanti scene.add(photo);
 
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(W, 0.35, D),
-      new THREE.MeshPhysicalMaterial({ map: marbleTexture(), roughness: 0.16, metalness: 0.02, clearcoat: 0.65, clearcoatRoughness: 0.18 }),
+      new THREE.MeshPhysicalMaterial({ map: marbleTexture(), color: 0xcfc9bd, roughness: 0.22, metalness: 0.03, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 0.7 }),
     );
     floor.position.y = -0.175; floor.receiveShadow = true; scene.add(floor);
+    const sunsetGlow = new THREE.Mesh(new THREE.PlaneGeometry(22, D * 0.92), new THREE.MeshBasicMaterial({ color: 0xff9a3d, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false }));
+    sunsetGlow.rotation.x = -Math.PI / 2; sunsetGlow.position.set(3, 0.03, -2); scene.add(sunsetGlow);
 
     // Tetto/soffitto tutto chiuso, piatto e dritto.
     const ceiling = new THREE.Mesh(
@@ -160,14 +148,18 @@ export function Office3DScene(_props: Office3DSceneProps) {
 
     // Luci soffitto dritte e pulite.
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
-    for (let ix = -5; ix <= 5; ix++) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, D - 5), lightMat);
+    for (let ix = -4; ix <= 4; ix++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, D - 6), lightMat);
       strip.position.set(ix * 10, H - 0.08, 0); scene.add(strip);
+    }
+    for (let iz = -4; iz <= 4; iz++) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.55, 0.55), new THREE.MeshStandardMaterial({ color: 0xe8e2d6, roughness: 0.6 }));
+      beam.position.set(0, H - 0.35, iz * 11); scene.add(beam);
     }
 
     // Vetrate dritte su tutti i lati + montanti puliti.
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xcfefff, transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0,
+      color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.05, metalness: 0,
       transmission: 0.35, side: THREE.DoubleSide,
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x2f3b44, roughness: 0.35, metalness: 0.65 });
@@ -177,12 +169,12 @@ export function Office3DScene(_props: Office3DSceneProps) {
       glass.position.y = H / 2; g.add(glass);
       const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); top.position.y = H; g.add(top);
       const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); bottom.position.y = 0.14; g.add(bottom);
-      const count = Math.round(w / 4);
+      const count = Math.round(w / 6);
       for (let i = 0; i <= count; i++) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(0.18, H, 0.18), frameMat);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, H, 0.12), frameMat);
         m.position.set(-w / 2 + (i * w) / count, H / 2, 0); m.castShadow = true; g.add(m);
       }
-      const mid = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.12), frameMat); mid.position.y = H * 0.55; g.add(mid);
+      const mid = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.08), frameMat); mid.position.y = H * 0.55; g.add(mid);
       g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
     };
     // Solo davanti vetro. Dietro e lati: muri solidi puliti.
@@ -207,6 +199,11 @@ export function Office3DScene(_props: Office3DSceneProps) {
     addSolidWall(W, 0, D / 2, 0);
     addSolidWall(D, -W / 2, 0, -Math.PI / 2);
     addSolidWall(D, W / 2, 0, Math.PI / 2);
+    const columnMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd2, roughness: 0.45 });
+    for (let iz = -4; iz <= 4; iz++) for (const sx of [-1, 1]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, H, 0.9), columnMat);
+      col.position.set(sx * (W / 2 - 0.8), H / 2, iz * 11); col.castShadow = true; col.receiveShadow = true; scene.add(col);
+    }
     // Parete dietro completa, enorme e pulita come la vetrata davanti:
     // grande pannello centrale a tutta altezza con cornice oro sottile.
     const backPanel = new THREE.Mesh(
@@ -235,7 +232,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     let raf = 0; let lastT = performance.now();
     const tick = () => {
       const now = performance.now(); photoUniforms.uTime.value = now / 1000; const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-      const speed = 14 * dt;
+      const speed = 9 * dt;
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
       if (keys.has('KeyW') || keys.has('ArrowUp')) camera.position.addScaledVector(fwd, speed);
@@ -243,7 +240,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
       if (keys.has('KeyA') || keys.has('ArrowLeft')) camera.position.addScaledVector(right, -speed);
       if (keys.has('KeyD') || keys.has('ArrowRight')) camera.position.addScaledVector(right, speed);
       camera.position.x = THREE.MathUtils.clamp(camera.position.x, -W / 2 + 4, W / 2 - 4);
-      camera.position.y = portrait ? 5 : 4.2;
+      camera.position.y = FLAT_SHELL.cameraEyeHeight;
       camera.position.z = THREE.MathUtils.clamp(camera.position.z, -D / 2 + 4, D / 2 - 4);
       const look = new THREE.Vector3(
         camera.position.x - Math.sin(yaw) * Math.cos(pitch),
