@@ -12,5 +12,7 @@ export const FLAT_SHELL = {
   backWallHeight: 28,
   glassSides: ['front'] as const,
   solidSides: ['back', 'left', 'right'] as const,
+  windowPhotoOriginal: true,
+  windowPhotoAnimated: true,
   contents: [] as const,
 } as const;

@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, ProfitLoungeStatus, StudyRecord, AgentWorkTask } from '../shared/types';
 import { FLAT_SHELL } from '../shared/flatShell';
+import windowPhotoUrl from '../assets/window-photo.webp';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -106,12 +107,37 @@ export function Office3DScene(_props: Office3DSceneProps) {
     sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
     scene.add(sun);
 
-    // Panorama mare solo davanti, oltre la parete vetrata.
+    // Fuori vetrata: foto originale padrone, grande, pulita, non deformata
+    // (aspect 736x1313 rispettato). Animazione leggera shader: acqua/riflessi
+    // sotto, palme/cielo sopra, centro stabile. Distorsione UV minima.
     const backdrop = new THREE.Mesh(
       new THREE.PlaneGeometry(340, 130),
       new THREE.MeshBasicMaterial({ map: seaTexture() }),
     );
-    backdrop.position.set(0, 38, -105); scene.add(backdrop);
+    backdrop.position.set(0, 38, -118); scene.add(backdrop);
+    const photoTex = new THREE.TextureLoader().load(windowPhotoUrl);
+    photoTex.colorSpace = THREE.SRGBColorSpace; photoTex.anisotropy = 8;
+    const photoUniforms = { uMap: { value: photoTex }, uTime: { value: 0 } };
+    const photoMat = new THREE.ShaderMaterial({
+      uniforms: photoUniforms,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: `
+        uniform sampler2D uMap; uniform float uTime; varying vec2 vUv;
+        void main(){
+          vec2 uv = vUv;
+          float water = smoothstep(0.52, 0.05, uv.y);
+          uv.x += sin(uv.y*90.0 + uTime*1.4) * 0.0016 * water;
+          uv.y += sin(uv.x*70.0 + uTime*0.9) * 0.0009 * water;
+          float breeze = smoothstep(0.55, 1.0, uv.y);
+          uv.x += sin(uTime*0.55 + uv.y*7.0) * 0.0011 * breeze;
+          float shimmer = 1.0 + sin(uv.x*160.0 + uv.y*120.0 + uTime*2.0) * 0.018 * water;
+          vec4 c = texture2D(uMap, uv);
+          gl_FragColor = vec4(c.rgb * shimmer, 1.0);
+        }`,
+    });
+    const photoH = 150; const photoW = photoH * (736 / 1313);
+    const photo = new THREE.Mesh(new THREE.PlaneGeometry(photoW, photoH), photoMat);
+    photo.position.set(0, 42, -104); scene.add(photo);
 
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
@@ -208,7 +234,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     const ro = new ResizeObserver(resize); ro.observe(mount);
     let raf = 0; let lastT = performance.now();
     const tick = () => {
-      const now = performance.now(); const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+      const now = performance.now(); photoUniforms.uTime.value = now / 1000; const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
       const speed = 14 * dt;
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -242,7 +268,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
         if (Array.isArray(mat)) mat.forEach((m) => m.dispose()); else mat?.dispose?.();
       });
-      renderer.dispose(); mount.removeChild(renderer.domElement);
+      photoTex.dispose(); renderer.dispose(); mount.removeChild(renderer.domElement);
     };
   }, []);
 

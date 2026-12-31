@@ -16,5 +16,7 @@ test('huge shell is empty, tall, camera inside, glass front only and solid other
   assert.equal(FLAT_SHELL.backWallHeight, FLAT_SHELL.height);
   assert.deepEqual(FLAT_SHELL.glassSides, ['front']);
   assert.deepEqual(FLAT_SHELL.solidSides, ['back', 'left', 'right']);
+  assert.equal(FLAT_SHELL.windowPhotoOriginal, true);
+  assert.equal(FLAT_SHELL.windowPhotoAnimated, true);
   assert.equal(FLAT_SHELL.contents.length, 0);
 });
