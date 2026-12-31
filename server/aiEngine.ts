@@ -22,10 +22,10 @@ export function isGeminiConfigured(): boolean {
 // --- NVIDIA Build (free endpoints, OpenAI-compatible) ---------------------
 // Server-side only: NVIDIA_API_KEY never reaches the browser. Default model
 // Kimi K3.1 Pro (coding/agents), fallbacks MiniMax M3.1 Flash and GLM 5.3
-// Flash; all configurable via env because NVIDIA rotates free endpoints.
+// Flash, Nemotron 3 Ultra 550B (1M context, planning/fast code); all configurable via env because NVIDIA rotates free endpoints.
 // Gemini stays as final fallback when its key is present.
 export const NVIDIA_DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
-export const NVIDIA_DEFAULT_FALLBACKS = ['minimaxai/minimax-m3.1-flash', 'z-ai/glm-5.3-flash'];
+export const NVIDIA_DEFAULT_FALLBACKS = ['minimaxai/minimax-m3.1-flash', 'z-ai/glm-5.3-flash', 'nvidia/nemotron-3-ultra-550b-a55b'];
 
 export function getNvidiaModels(): string[] {
   const primary = process.env.NVIDIA_MODEL?.trim() || NVIDIA_DEFAULT_MODEL;
@@ -71,7 +71,7 @@ export async function orchestrateAllApis(task: string, timeoutMs = 45_000): Prom
   const models = getNvidiaModels();
   const jobs: Array<Promise<OrchestratedResult['contributions'][number]>> = [];
   if (isNvidiaConfigured()) {
-    PROVIDER_ROLES.slice(0, 3).forEach((r, i) => {
+    PROVIDER_ROLES.filter((r) => r.id !== 'gemini').forEach((r, i) => {
       const model = models[i] ?? models[0];
       jobs.push(callNvidiaModel(model,
         `${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: ${r.role}. Rispondi concreto, massimo 8 punti, niente invenzioni.`,
@@ -83,8 +83,8 @@ export async function orchestrateAllApis(task: string, timeoutMs = 45_000): Prom
   if (isGeminiConfigured()) {
     jobs.push(generateAiText(`${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: verifica web/fonti, limiti reali. Massimo 8 punti.`,
       'Sei un agente Centramind. Italiano semplice, fonti reali.', Math.max(5_000, deadline - Date.now()), { geminiWebSearch: true })
-      .then((r) => ({ provider: 'gemini', model: r.model, role: PROVIDER_ROLES[3].role, ok: r.provider === 'gemini', text: r.text }))
-      .catch((e) => ({ provider: 'gemini', model: 'gemini-helium', role: PROVIDER_ROLES[3].role, ok: false, text: e instanceof Error ? e.message : String(e) })));
+      .then((r) => ({ provider: 'gemini', model: r.model, role: PROVIDER_ROLES.find((r) => r.id === 'gemini')!.role, ok: r.provider === 'gemini', text: r.text }))
+      .catch((e) => ({ provider: 'gemini', model: 'gemini-helium', role: PROVIDER_ROLES.find((r) => r.id === 'gemini')!.role, ok: false, text: e instanceof Error ? e.message : String(e) })));
   }
   if (!jobs.length) throw new Error('Nessuna API configurata: imposta NVIDIA_API_KEY o GEMINI_API_KEY sul server.');
   const contributions = await Promise.all(jobs);
@@ -93,7 +93,7 @@ export async function orchestrateAllApis(task: string, timeoutMs = 45_000): Prom
   const text = [
     `Tutte le API insieme: ${ok.length}/${contributions.length} provider hanno risposto in parallelo.`,
     ...contributions.map((c) => `\n[${c.provider} · ${c.model} · ${c.role}] ${c.ok ? '' : 'FALLITO: '}${c.text}`),
-    '\nSintesi: eseguire in ordine architettura/codice (Kimi), visuale (MiniMax), controlli (GLM), verifica fonti (Gemini); se un provider cade, gli altri continuano e il suo compito passa al fallback.',
+    '\nSintesi: eseguire in ordine architettura/codice (Kimi), visuale (MiniMax), controlli (GLM), pianificazione/codice veloce (Nemotron), verifica fonti (Gemini); se un provider cade, gli altri continuano e il suo compito passa al fallback.',
   ].join('\n');
   return { text, contributions };
 }

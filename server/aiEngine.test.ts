@@ -6,6 +6,7 @@ import {
   getNvidiaModels,
   isNvidiaConfigured,
   nvidiaStatus,
+  aiProvidersStatus,
 } from './aiEngine';
 
 const ENV_KEYS = ['NVIDIA_API_KEY', 'NVIDIA_MODEL', 'NVIDIA_FALLBACK_MODELS', 'NVIDIA_BASE_URL', 'NVIDIA_MAX_RPM', 'GEMINI_API_KEY'] as const;
@@ -25,12 +26,13 @@ test.after(() => {
   globalThis.fetch = realFetch;
 });
 
-test('default NVIDIA model chain: Kimi, MiniMax, GLM', () => {
+test('default NVIDIA model chain: Kimi, MiniMax, GLM, Nemotron', () => {
   resetEnv();
   assert.deepEqual(getNvidiaModels(), [
     'moonshotai/kimi-k3.1-pro',
     'minimaxai/minimax-m3.1-flash',
     'z-ai/glm-5.3-flash',
+    'nvidia/nemotron-3-ultra-550b-a55b',
   ]);
   assert.equal(isNvidiaConfigured(), false);
   assert.equal(activeAiProvider(), 'none');
@@ -107,4 +109,16 @@ test('no keys: honest setup error naming both env vars', async () => {
     () => generateAiText('ciao', 'sistema', 5_000),
     /NVIDIA_API_KEY.*GEMINI_API_KEY/,
   );
+});
+
+test('health providers include Nemotron planning/fast-code role, no secret', () => {
+  resetEnv();
+  process.env.NVIDIA_API_KEY = 'nvapi-test-only';
+  const providers = aiProvidersStatus();
+  assert.deepEqual(providers.map((p) => p.id), ['kimi', 'minimax', 'glm', 'nemotron', 'gemini']);
+  const nemo = providers.find((p) => p.id === 'nemotron')!;
+  assert.equal(nemo.model, 'nvidia/nemotron-3-ultra-550b-a55b');
+  assert.match(nemo.role, /pianificazione e codice veloce/);
+  assert.equal(nemo.configured, true);
+  assert.equal(JSON.stringify(providers).includes('nvapi'), false);
 });

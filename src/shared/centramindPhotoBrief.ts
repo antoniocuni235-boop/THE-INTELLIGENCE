@@ -18,6 +18,7 @@ export const PROVIDER_ROLES = [
   { id: 'kimi', label: 'Kimi K3.1 Pro (NVIDIA)', role: 'architettura e codice: struttura, componenti, piano tecnico' },
   { id: 'minimax', label: 'MiniMax M3.1 Flash (NVIDIA)', role: 'visuale e multimodale: luce, materiali, composizione come foto' },
   { id: 'glm', label: 'GLM 5.3 Flash (NVIDIA)', role: 'ragionamento e tool: rischi, ordine lavori, controlli' },
+  { id: 'nemotron', label: 'Nemotron 3 Ultra 550B (NVIDIA)', role: 'pianificazione e codice veloce: piano lavori, passi rapidi, bozze codice' },
   { id: 'gemini', label: 'Gemini', role: 'verifica web e fonti: tecniche reali, limiti, alternative gratuite' },
 ] as const;
 
