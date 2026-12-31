@@ -23,6 +23,11 @@ export const PROVIDER_ROLES = [
 ] as const;
 
 export function isCentramindBuildCommand(message: string): boolean {
-  return /(centramind|intelligence city|foto|struttura|cupola|tutte le api|api insieme)/i.test(message)
-    && /(costru|fai|fare|crea|metti|lavora|insieme|come|api)/i.test(message);
+  const m = message.toLowerCase();
+  if (/(centramind|intelligence city|cupola|cascat|balcon|pod vetro|globo)/.test(m)) return true;
+  if (/(foto|struttura|sala|ufficio)/.test(m) && /(costru|fai|fare|crea|metti|sistema|uguale|come|tutto|loro|agenti|api)/.test(m)) return true;
+  if (/(tutte le api|api insieme|squadra api|microsoft|nvidia|kimi|nemotron)/.test(m) && /(lavora|insieme|crea|costru|foto|tutto|metti|collega)/.test(m)) return true;
+  // Owner follow-ups about the photo brief already given to the agents.
+  if (/(mandal[oa] a loro|devono (farlo|sistemare)|fate tutto|fai tutto|sistemate tutto|uguale alla foto|come la foto)/.test(m)) return true;
+  return false;
 }

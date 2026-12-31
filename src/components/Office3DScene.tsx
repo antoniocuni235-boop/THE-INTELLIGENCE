@@ -4,6 +4,7 @@ import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, Profit
 import { FLAT_SHELL } from '../shared/flatShell';
 import windowPhotoUrl from '../assets/window-photo.webp';
 import { buildOwnerCharacter } from './ownerWalkCity';
+import { buildPhotoScene } from './photoScene';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -39,7 +40,7 @@ function marbleTexture() {
 }
 
 
-export function Office3DScene(_props: Office3DSceneProps) {
+export function Office3DScene(props: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const joyRef = useRef({ x: 0, y: 0 });
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -165,15 +166,15 @@ export function Office3DScene(_props: Office3DSceneProps) {
 
     // Tetto/soffitto tutto chiuso, piatto e dritto.
     const ceiling = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 1.2, 0.55, D + 1.2),
+      new THREE.BoxGeometry(W + 1.2, 0.55, 34),
       new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.55 }),
     );
-    ceiling.position.y = H + 0.275; ceiling.castShadow = true; scene.add(ceiling);
+    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; scene.add(ceiling);
     const ceilingInner = new THREE.Mesh(
-      new THREE.PlaneGeometry(W, D),
+      new THREE.PlaneGeometry(W, 34),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }),
     );
-    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.y = H - 0.02; scene.add(ceilingInner);
+    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17); scene.add(ceilingInner);
 
     // Luci soffitto dritte e pulite.
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
@@ -251,6 +252,9 @@ export function Office3DScene(_props: Office3DSceneProps) {
       seam.position.set(i * bw / 5, by, bz); scene.add(seam);
     }
 
+    const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents });
+    scene.add(photoScene.group);
+
     // Personaggio padrone: capelli scuri ondulati, barba, felpa nera con
     // cappuccio, orologio oro polso sinistro, scarpe bianche (sue foto).
     const owner = buildOwnerCharacter();
@@ -294,6 +298,11 @@ export function Office3DScene(_props: Office3DSceneProps) {
           const d = Math.hypot(dx, dz);
           if (d < 1.1 && d > 0.001) { owner.group.position.x = cx + (dx / d) * 1.1; owner.group.position.z = cz + (dz / d) * 1.1; }
         }
+        for (const c of photoScene.colliders) {
+          const dx = owner.group.position.x - c.x, dz = owner.group.position.z - c.z;
+          const d = Math.hypot(dx, dz);
+          if (d < c.r && d > 0.001) { owner.group.position.x = c.x + (dx / d) * c.r; owner.group.position.z = c.z + (dz / d) * c.r; }
+        }
         const targetHeading = Math.atan2(move.x, move.z);
         let dh = targetHeading - ownerHeading;
         while (dh > Math.PI) dh -= Math.PI * 2;
@@ -317,6 +326,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
       camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 22);
       camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
       camera.lookAt(owner.group.position.x, 1.55 + pitch * 2.2, owner.group.position.z);
+      photoScene.update(now / 1000);
       renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
     tick();
@@ -350,7 +360,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
   const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Struttura enorme vista da dentro: il padrone cammina ovunque con WASD o joystick, camera segue dietro e gira a 360 gradi, vetrata davanti, pavimento in marmo" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Centramind come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"

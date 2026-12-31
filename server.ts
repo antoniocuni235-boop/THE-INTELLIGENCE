@@ -482,7 +482,17 @@ async function createApp() {
       ? 'Ricevuto. Questa è un’azione Admin e non l’ho eseguita senza autorizzazione. Posso comunque lavorare subito su analisi, studio, backtest, riunioni e scan.'
       : '';
     if (!directive.unsafeRefusalReason && !blockedAdminDirective) {
-      if (directive.triggerBackendJob === 'CLOSE_TRADES') {
+      if (chatTask.intent === 'CENTRAMIND_BUILD') {
+        try {
+          const taskResult = await executeChatTask({ state, message: rawMsg, targetAgent, task: chatTask });
+          executionReport = taskResult.report;
+          taskSources = taskResult.sources;
+          taskAgentResponses = taskResult.agentResponses;
+          taskSpeakerId = taskResult.speakerId;
+        } catch (err) {
+          executionReport = `Comando foto non completato: ${err instanceof Error ? err.message : 'errore reale'}. Nessun risultato inventato.`;
+        }
+      } else if (directive.triggerBackendJob === 'CLOSE_TRADES') {
         const resClose = closePaperTradesByDirective(state, directive.closeTicketId ?? 'ALL');
         executionReport = resClose.report;
       } else if (directive.triggerBackendJob === 'CHECK_MT5') {
@@ -1361,11 +1371,25 @@ async function createApp() {
 }
 
 async function startServer() {
-  const { app, startBackground, closeLiveFeed } = await getApp();
-  const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[The Intelligence City] Server attivo su http://localhost:${PORT}`);
-    startBackground();
+  // Render: open the port FIRST (health answers immediately), load DB/app
+  // async behind it. Requests wait for the real app, health never blocks.
+  const bootAt = Date.now();
+  let ready: Awaited<ReturnType<typeof getApp>> | null = null;
+  const outer = express();
+  outer.get('/api/health', (_req, res, next) => {
+    if (ready) { next(); return; }
+    res.json({ status: 'starting', uptimeSec: Math.round((Date.now() - bootAt) / 1000), agentsCount: 30, mt5Connected: false, realMoneyLocked: true, persistence: getPersistenceStatus() });
   });
+  outer.use((req, res, next) => {
+    void getApp().then(({ app }) => app(req, res, next)).catch(next);
+  });
+  const httpServer = outer.listen(PORT, '0.0.0.0', () => {
+    console.log(`[The Intelligence City] Porta aperta su http://localhost:${PORT} (DB in caricamento async)`);
+  });
+  const { startBackground, closeLiveFeed } = await getApp();
+  ready = await getApp();
+  console.log('[The Intelligence City] App pronta, avvio background.');
+  startBackground();
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;

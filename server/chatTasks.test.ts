@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseChatTask } from './chatTasks';
+import { executeChatTask, parseChatTask } from './chatTasks';
+import { createEmptyState } from './db';
 import { parseYouTubeSearchHtml } from './markets';
 import { createInitialAgents } from '../src/shared/rosterAndLibrary';
 
@@ -34,4 +35,19 @@ test('roster presentation matches names and female agents have no tie', () => {
   assert.equal(agents.filter((a) => a.visual.presentation === 'female').length, 13);
   assert.ok(agents.filter((a) => a.visual.presentation === 'female').every((a) => !a.visual.tie));
   assert.ok(agents.every((a) => a.visual.presentation === 'female' || a.visual.presentation === 'male'));
+});
+
+test('photo command creates 30 visible tasks, collaborations, 30 responses', async () => {
+  assert.equal(parseChatTask('Mandalo a loro, devono sistemare tutto e farlo tutto uguale alla foto').intent, 'CENTRAMIND_BUILD');
+  assert.equal(parseChatTask('Tutte le API insieme devono creare questa foto').intent, 'CENTRAMIND_BUILD');
+  const state = createEmptyState();
+  const before = state.agentDialogues.length;
+  const res = await executeChatTask({ state, message: 'Costruite Centramind uguale alla foto, tutte le API insieme', targetAgent: null });
+  assert.equal(state.agents.length, 30);
+  assert.equal(state.workTasks.filter((t) => t.input.includes('CENTRAMIND FOTO')).length, 30);
+  assert.equal(state.agentDialogues.length - before, 15);
+  assert.equal(res.agentResponses?.length, 30);
+  assert.match(res.report, /COMANDO FOTO ESEGUITO/);
+  assert.match(res.report, /Collaborazioni visibili salvate: 15/);
+  assert.doesNotMatch(res.report, /BTCUSD|segnale|setup trading/i);
 });

@@ -27,5 +27,8 @@ export const FLAT_SHELL = {
   ownerCameraFollowBehind: true,
   ownerRunShift: true,
   ownerCollisionsWallsGlass: true,
-  contents: ['owner-character'] as const,
+  photoScene: true,
+  photoSceneContents: ['glass-dome-sea','curved-balconies-levels','stairs-escalators','waterfalls-koi-ponds','glass-pods','pool-lounge','earth-globe-center','curved-desks-pc-30-agents','lounge','owner-walks','chat-below'] as const,
+  photoSceneMobileLod: true,
+  contents: ['owner-character','photo-scene-30-agents'] as const,
 } as const;

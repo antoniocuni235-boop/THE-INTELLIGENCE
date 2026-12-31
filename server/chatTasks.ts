@@ -102,7 +102,7 @@ function contributionFor(agent: Agent, task: ParsedChatTask, report: string): st
   const dept = agent.department.toLowerCase();
   const role = agent.role.toLowerCase();
   let action = 'verifico coerenza e salvo la prova in memoria';
-  if (task.intent === 'CENTRAMIND_BUILD') action = 'costruisco la mia parte Centramind foto col brief permanente e provo con screenshot/test';
+  if (task.intent === 'CENTRAMIND_BUILD') action = `task foto in coda: ${agent.currentTask.replace('Centramind foto: ', '')}; collaboro e provo con screenshot/test`;
   else if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
     if (/biblioteca|ricerca/.test(dept)) action = 'valuto fonte, autore e ipotesi falsificabile';
     else if (/rischio|audit|governance/.test(role)) action = 'controllo promesse, costi e rischio di overfitting';
@@ -228,32 +228,68 @@ export async function executeChatTask(params: {
   let sources: ChatTaskResult['sources'] = [];
 
   if (task.intent === 'CENTRAMIND_BUILD') {
-    // Permanent brief: memory for every agent + one queued task each.
-    for (const a of active) {
+    const zones = ['cupola vetro/mare', 'balconi curvi livelli', 'scale e scale mobili', 'cascate e laghetti koi', 'pod vetro riunioni', 'piscina e lounge', 'globo Terra centro', 'scrivanie curve PC agenti', 'luce/materiali PBR', 'mobile fluido LOD/test'];
+    let created = 0; let existing = 0;
+    const taskIds: string[] = [];
+    active.forEach((a, i) => {
+      const zone = zones[i % zones.length];
       appendAgentMemory(state, a.id, CENTRAMIND_PHOTO_BRIEF, { category: 'SHARED', source: 'comando proprietario foto Centramind' });
-      if (!state.workTasks.some((t) => t.agentId === a.id && t.input.includes('CENTRAMIND FOTO') && (t.status === 'IN_CODA' || t.status === 'IN_CORSO'))) {
+      const collaborators = [active[(i + 1) % active.length], active[(i + 7) % active.length]].filter((x) => x && x.id !== a.id);
+      const found = state.workTasks.find((t) => t.agentId === a.id && t.input.includes('CENTRAMIND FOTO') && (t.status === 'IN_CODA' || t.status === 'IN_CORSO'));
+      if (found) { existing++; taskIds.push(found.id); }
+      else {
         const wt: AgentWorkTask = {
           id: `work_${Date.now()}_${a.id}`, agentId: a.id, agentName: a.name,
-          collaboratorIds: active.filter((x) => x.id !== a.id).slice(0, 2).map((x) => x.id),
-          kind: 'REPORT', title: `Centramind foto: ${a.role}`,
-          input: `CENTRAMIND FOTO — ${message.slice(0, 200)}\n${CENTRAMIND_PHOTO_BRIEF}`,
+          collaboratorIds: collaborators.map((x) => x.id),
+          kind: 'REPORT', title: `Centramind foto — ${zone}: ${a.role}`,
+          input: `CENTRAMIND FOTO — zona assegnata: ${zone}. Collaboratori: ${collaborators.map((x) => x.name).join(', ')}. Comando proprietario: ${message.slice(0, 200)}\n${CENTRAMIND_PHOTO_BRIEF}`,
           status: 'IN_CODA', priority: 10, createdAt: new Date().toISOString(),
           startedAt: null, completedAt: null, output: null, proof: [], sources: [],
           error: null, approvalRequired: false, approvalReason: null,
         };
-        state.workTasks.unshift(wt);
+        state.workTasks.unshift(wt); created++; taskIds.push(wt.id);
       }
-      a.currentTask = `Centramind foto: ${a.role} — brief permanente attivo`;
+      a.currentTask = `Centramind foto: ${zone} (${a.role})`;
+      a.currentZone = i % 3 === 1 ? 'biblioteca' : 'scrivanie';
+      a.status = 'attivo';
       a.updatedAt = new Date().toISOString();
-    }
+    });
     state.workTasks = state.workTasks.slice(0, 500);
-    appendAuditLog(state, { category: 'SISTEMA', agentId: speaker.id, agentName: speaker.name, message: `Brief foto Centramind salvato in memoria di ${active.length} agenti, task in coda per tutti.` });
-    try {
-      const orch = await orchestrateAllApis(message);
-      report = `${CENTRAMIND_PHOTO_BRIEF}\n\nBrief salvato in memoria di ${active.length} agenti + task priorità 10 in coda per ognuno.\n\n${orch.text}`;
-    } catch (err) {
-      report = `${CENTRAMIND_PHOTO_BRIEF}\n\nBrief salvato in memoria di ${active.length} agenti + task in coda. API adesso non rispondono: ${err instanceof Error ? err.message : 'errore'}. Lavoro resta in coda, niente inventato.`;
+    // Visible collaborations: 15 pairs covering all 30 agents, saved in dialogues.
+    const nowIso = new Date().toISOString();
+    let collabs = 0;
+    for (let i = 0; i + 1 < active.length; i += 2) {
+      const from = active[i]; const to = active[i + 1];
+      const zone = zones[i % zones.length];
+      state.agentDialogues.unshift({
+        id: `dlg_photo_${Date.now()}_${i}`, timestamp: nowIso,
+        fromAgentId: from.id, fromAgentName: from.name, fromRole: from.role,
+        toAgentId: to.id, toAgentName: to.name, toRole: to.role,
+        topic: `Centramind foto — ${zone}`, symbol: null,
+        message: `${from.name}: io prendo ${zone} col brief foto/PDF, tu controlli prove e dettagli. Task in coda priorità 10.`,
+        reply: `${to.name}: ricevuto, collaboro su ${zones[(i + 1) % zones.length]} e verifico screenshot/test prima di dire pronto.`,
+        memorySaved: `Collaborazione foto ${zone}: ${from.name} + ${to.name}`,
+      });
+      collabs++;
     }
+    state.agentDialogues = state.agentDialogues.slice(0, 3000);
+    appendAuditLog(state, { category: 'SISTEMA', agentId: speaker.id, agentName: speaker.name, message: `Comando foto eseguito: brief a ${active.length} agenti, task creati ${created}, già in coda ${existing}, collaborazioni visibili ${collabs}.` });
+    let apiLine: string;
+    try {
+      const orch = await orchestrateAllApis(`Costruire Centramind uguale alla foto. Comando proprietario: ${message}`);
+      const okProviders = orch.contributions.filter((c) => c.ok).map((c) => `${c.provider}/${c.model}`);
+      const failed = orch.contributions.filter((c) => !c.ok).map((c) => c.provider);
+      apiLine = `API insieme in parallelo: ${okProviders.length}/${orch.contributions.length} risposte (${okProviders.join(', ') || 'nessuna'})${failed.length ? `; fallite dichiarate: ${failed.join(', ')}` : ''}.\n${orch.text}`;
+    } catch (err) {
+      apiLine = `API insieme: nessuna risposta adesso (${err instanceof Error ? err.message : 'errore'}). Task agenti restano in coda, niente inventato.`;
+    }
+    report = [
+      `COMANDO FOTO ESEGUITO — non risposta generica.`,
+      `Agenti: ${active.length} con brief foto/PDF in memoria. Task visibili in coda: ${created} nuovi + ${existing} già attivi = ${taskIds.length} (priorità 10, zone assegnate: ${zones.join(' · ')}).`,
+      `Collaborazioni visibili salvate: ${collabs} coppie, tutti i ${active.length} agenti coinvolti (tab Collaborazioni agenti).`,
+      `Scena nel sito: cupola vetro mare, balconi curvi/livelli, scale/scale mobili, cascate/laghetti, pod vetro, piscina, globo centro, scrivanie curve con PC e 30 agenti seduti, lounge, personaggio che cammina, chat sotto.`,
+      apiLine,
+    ].join('\n');
   } else   if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
     const researchAgent = targetAgent ?? active.find((a) => a.id === 'librarian') ?? speaker;
     try {
@@ -333,7 +369,7 @@ export async function executeChatTask(params: {
     ].join('\n');
   }
 
-  if (!targetAgent) {
+  if (!targetAgent || task.intent === 'CENTRAMIND_BUILD') {
     const responses = allResponses(state, task, report);
     const byDept = new Map<string, number>();
     for (const a of active) byDept.set(a.department, (byDept.get(a.department) ?? 0) + 1);

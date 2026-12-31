@@ -449,7 +449,8 @@ function createPool(connectionString: string, sslEnv: string | undefined, label:
   const created = new Pool({
     connectionString,
     max: 3,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 4_000,
+    query_timeout: 6_000,
     idleTimeoutMillis: 30_000,
     ...(sslSetting === 'true' || sslSetting === 'require'
       ? { ssl: { rejectUnauthorized: false } }
@@ -750,26 +751,21 @@ export async function initPersistence(): Promise<PersistentDbState> {
   let primaryReadOk = false;
   let backupReadOk = false;
 
+  const withTimeout = <T,>(job: Promise<T>, ms: number): Promise<T> =>
+    Promise.race([job, new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout DB')), ms))]);
+  const [primaryRes, backupRes] = await Promise.allSettled([
+    pool ? withTimeout(readPostgresCandidate(pool, 'postgres'), 5_000) : Promise.reject(new Error('no primary')),
+    backupPool ? withTimeout(readPostgresCandidate(backupPool, 'backup'), 5_000) : Promise.reject(new Error('no backup')),
+  ]);
   if (pool) {
-    try {
-      primaryCandidate = await readPostgresCandidate(pool, 'postgres');
-      primaryReadOk = true;
-      persistenceStatus.healthy = true;
-    } catch {
-      persistenceStatus.healthy = false;
-      console.error('[DB] PostgreSQL primario non raggiungibile/non valido; provo backup permanente.');
-    }
+    if (primaryRes.status === 'fulfilled') { primaryCandidate = primaryRes.value; primaryReadOk = true; persistenceStatus.healthy = true; }
+    else { persistenceStatus.healthy = false; console.error('[DB] PostgreSQL primario lento/non raggiungibile; uso backup/file senza bloccare avvio.'); }
   }
   if (backupPool) {
-    try {
-      backupCandidate = await readPostgresCandidate(backupPool, 'backup');
-      backupReadOk = true;
-      persistenceStatus.backupHealthy = true;
+    if (backupRes.status === 'fulfilled') {
+      backupCandidate = backupRes.value; backupReadOk = true; persistenceStatus.backupHealthy = true;
       if (backupCandidate) persistenceStatus.backupLastLoadedAt = new Date().toISOString();
-    } catch {
-      persistenceStatus.backupHealthy = false;
-      console.error('[DB] PostgreSQL backup non raggiungibile/non valido; primario/file restano attivi.');
-    }
+    } else { persistenceStatus.backupHealthy = false; console.error('[DB] PostgreSQL backup lento/non raggiungibile; primario/file restano attivi.'); }
   }
 
   const fileState = !primaryCandidate && !backupCandidate ? loadFileState() : null;
@@ -788,7 +784,7 @@ export async function initPersistence(): Promise<PersistentDbState> {
   if (chosen.source === 'postgres') persistenceStatus.lastSavedAt = chosen.updatedAt;
   if (chosen.source === 'backup') persistenceStatus.backupLastSavedAt = chosen.updatedAt;
 
-  await runMemoryArchiveMaintenance(true).catch(() => console.error('[DB] Backfill archivio memoria incompleto; memoria attiva caricata, ritento ai prossimi save.'));
+  void runMemoryArchiveMaintenance(true).catch(() => console.error('[DB] Backfill archivio memoria incompleto; memoria attiva caricata, ritento ai prossimi save.'));
   // Reconcile/mirror at startup: backup rescues empty/stale primary; primary fills empty/stale backup.
   const needsMirror =
     chosen.source !== 'postgres' ||
@@ -796,7 +792,7 @@ export async function initPersistence(): Promise<PersistentDbState> {
     Boolean(pool && !primaryCandidate);
   if (needsMirror && (pool || backupPool)) {
     saveDirty = true;
-    await flushPersistence().catch(() => {
+    void flushPersistence().catch(() => {
       console.error('[DB] Mirror iniziale incompleto; stato caricato conservato, health segnala destinazione fallita.');
     });
   }

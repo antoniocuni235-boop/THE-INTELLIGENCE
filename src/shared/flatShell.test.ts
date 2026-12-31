@@ -30,5 +30,9 @@ test('huge shell tall, owner walks inside, glass front only and solid other wall
   assert.equal(FLAT_SHELL.ownerCameraFollowBehind, true);
   assert.equal(FLAT_SHELL.ownerRunShift, true);
   assert.equal(FLAT_SHELL.ownerCollisionsWallsGlass, true);
-  assert.deepEqual(FLAT_SHELL.contents, ['owner-character']);
+  assert.equal(FLAT_SHELL.photoScene, true);
+  assert.equal(FLAT_SHELL.photoSceneMobileLod, true);
+  assert.ok(FLAT_SHELL.photoSceneContents.includes('earth-globe-center'));
+  assert.ok(FLAT_SHELL.photoSceneContents.includes('curved-desks-pc-30-agents'));
+  assert.deepEqual(FLAT_SHELL.contents, ['owner-character', 'photo-scene-30-agents']);
 });
