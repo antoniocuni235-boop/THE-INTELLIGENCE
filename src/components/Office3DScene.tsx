@@ -7,7 +7,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RotateCcw, Eye, EyeOff, Volume2, VolumeX, Crosshair } from 'lucide-react';
+import { Footprints, Globe2 } from 'lucide-react';
 import type {
   Agent,
   AgentDialogue,
@@ -29,7 +29,6 @@ import {
   buildExecutiveChair,
   buildGoldCrownMesh,
   buildHolographicEarthGlobe,
-  buildNightCitySkyline,
   buildPanoramicAquarium,
   buildPottedTropicalPlant,
   drawCandlestickWall,
@@ -50,9 +49,10 @@ import {
   type MonitorAppKind,
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
-import { buildGrandHallPanorama, drawAgentWorkScreen } from './grandHallScene';
+import { drawAgentWorkScreen } from './grandHallScene';
+import { buildOwnerWalkCity } from './ownerWalkCity';
+import { stepOwner, type OwnerKeys, type Vec2 } from '../shared/ownerWalk';
 import { officeAudio } from './officeAudio';
-import { buildLivingCityCampus } from './livingCityArchitecture';
 import { clampTooltip, estimateTooltipHeight, findOfficePath, isPointBlocked, separateAgents } from '../shared/liveRealism';
 import { cinematicQualityProfile } from '../shared/cinematicQuality';
 import {
@@ -98,7 +98,7 @@ interface CameraPreset {
 }
 
 const CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
-  overview: { label: 'Grand Hall Panorama', pos: [7.5, 27, 43], target: [0, 0.2, 1.5] },
+  overview: { label: 'Panoramica Città', pos: [19, 19, 39], target: [0, 2.2, 1] },
   trading_floor: { label: 'Trading Floor', pos: [0.0, 10.6, 8.8], target: [0.0, 1.4, -6.2] },
   workstation: { label: 'Postazione', pos: [-5.8, 2.35, -2.0], target: [-8.2, 1.15, -4.4] },
   profit_lounge: { label: 'Profit Lounge', pos: [-9.2, 8.2, 17.6], target: [-9.4, 0.9, 6.6] },
@@ -113,7 +113,7 @@ const CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
  * skyline, cut signs and the large black band underneath.
  */
 const MOBILE_CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
-  overview: { label: 'Grand Hall Panorama', pos: [0, 24, 41], target: [0, 0.2, 2.2], fov: 56 },
+  overview: { label: 'Panoramica Città', pos: [0, 23, 43], target: [0, 2.0, 1.5], fov: 57 },
   trading_floor: { label: 'Trading Floor', pos: [0, 11.8, 11.8], target: [0, 1.15, -5.4], fov: 50 },
   workstation: { label: 'Postazione', pos: [-4.9, 2.7, -1.2], target: [-8.0, 1.15, -4.5], fov: 48 },
   profit_lounge: { label: 'Profit Lounge', pos: [-8.9, 8.8, 18.2], target: [-9.3, 0.75, 6.3], fov: 50 },
@@ -1009,7 +1009,6 @@ export function Office3DScene({
   fullHeight = false,
 }: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const ownerMoveRef = useRef<((dx: number, dz: number) => void) | null>(null);
   const agentsRef = useRef(agents);
   const marketsRef = useRef(markets);
   const tradesRef = useRef(paperTrades);
@@ -1036,10 +1035,13 @@ export function Office3DScene({
   focusedRef.current = focusedAgentId;
   onSelectRef.current = onSelectAgent;
 
-  const [dockOpen, setDockOpen] = useState(false);
-  const [activePreset, setActivePreset] = useState<CameraPresetKey>('overview');
-  const [audioOn, setAudioOn] = useState(false);
-  const [labels, setLabels] = useState<OverlayLabel[]>([]);
+  const [walkMode, setWalkMode] = useState<'panorama' | 'follow'>('panorama');
+  const walkModeRef = useRef(walkMode); walkModeRef.current = walkMode;
+  const ownerKeysRef = useRef<OwnerKeys>({});
+  const joystickRef = useRef<Vec2>({ x: 0, z: 0 });
+  const [joyKnob, setJoyKnob] = useState<Vec2>({ x: 0, z: 0 });
+  const [, setActivePreset] = useState<CameraPresetKey>('overview');
+    const [, setLabels] = useState<OverlayLabel[]>([]);
   const desiredPresetRef = useRef<CameraFlight | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
   /** Agent whose HTML label is hovered/keyboard-focused (expanded detail). */
@@ -1147,6 +1149,23 @@ export function Office3DScene({
   };
 
   useEffect(() => {
+    const map: Record<string, keyof OwnerKeys> = {
+      KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back',
+      KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+      ShiftLeft: 'run', ShiftRight: 'run',
+    };
+    const typing = () => { const el = document.activeElement as HTMLElement | null;
+      return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable); };
+    const down = (e: KeyboardEvent) => { const k = map[e.code]; if (!k || typing()) return;
+      ownerKeysRef.current[k] = true; if (e.code.startsWith('Arrow')) e.preventDefault();
+      if (walkModeRef.current !== 'follow') setWalkMode('follow'); };
+    const up = (e: KeyboardEvent) => { const k = map[e.code]; if (k) ownerKeysRef.current[k] = false; };
+    const blur = () => { ownerKeysRef.current = {}; };
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up); window.addEventListener('blur', blur);
+    return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); window.removeEventListener('blur', blur); };
+  }, []);
+
+  useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
@@ -1166,10 +1185,9 @@ export function Office3DScene({
     const scene = new THREE.Scene();
     // Deep navy, not a black void: the clean glass backdrop and south terrace
     // below fill the portrait frame even before the office walls begin.
-    scene.background = new THREE.Color('#0a1220');
-    scene.fog = new THREE.FogExp2('#0a1424', 0.0062);
-    const skyDome = buildSkyDome();
-    scene.add(skyDome);
+    scene.background = new THREE.Color('#bfe6f7');
+    scene.fog = new THREE.FogExp2('#d8f0fa', 0.0032);
+    const skyDome = buildSkyDome(); skyDome.visible = false; scene.add(skyDome);
 
     // Adaptive quality tiers first: they drive camera intro, pixel ratio,
     // shadows, light count, label cap and whether bloom may ever run.
@@ -1220,7 +1238,7 @@ export function Office3DScene({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // Fixed exposure: no auto-exposure/flicker, same look direct or bloomed
     // (OutputPass reads these same renderer settings).
-    renderer.toneMappingExposure = portraitMobile ? 1.16 : 1.1;
+    renderer.toneMappingExposure = 1.04;
     // Portrait phones get a sharper 1.5 cap; the FPS guard below steps down
     // in small increments before lag becomes visible. Software GL stays at 1.
     const pixelCap = isSoftwareGl ? 1 : portraitMobile ? 1.5 : isMobile ? 1.35 : lowPower ? 1.35 : 1.75;
@@ -1252,7 +1270,7 @@ export function Office3DScene({
     controls.maxPolarAngle = Math.PI * 0.47;
     controls.minPolarAngle = Math.PI * 0.08;
     controls.minDistance = 3.2;
-    controls.maxDistance = portraitMobile ? 42 : 54;
+    controls.maxDistance = portraitMobile ? 58 : 66;
     controls.enablePan = true;
     controls.screenSpacePanning = false;
     controls.panSpeed = 0.85;
@@ -1407,7 +1425,7 @@ export function Office3DScene({
     // Desktop keeps the night skyline. Portrait phones use the clean glass
     // backdrop built with the architecture below: towers were covering the
     // top third of the screenshot and making the office look dirty/small.
-    if (!portraitMobile) scene.add(buildNightCitySkyline());
+    /* night skyline removed: bright ocean dome city */
 
     // ---------- CORE PENTHOUSE ARCHITECTURE ----------
     const darkMarbleTex = makeDarkMarbleTexture(maxAniso, 6, 4);
@@ -1499,65 +1517,9 @@ export function Office3DScene({
     floorSlab.position.set(0, -0.2, 0);
     floorSlab.receiveShadow = true;
     scene.add(floorSlab);
-    const grandHall = buildGrandHallPanorama({mobile:isMobile,floorMat,goldMat:trimGoldMat,glassMat,darkMat:wallPlainMat});
-    scene.add(grandHall.group);
-    // Expand the original headquarters into the oceanfront Living Intelligence City.
-    // Existing agent desks and backend-linked monitors remain in their original coordinates.
-    const livingCityCampus = buildLivingCityCampus({ mobile: isMobile });
-    scene.add(livingCityCampus);
-    // Owner avatar: a distinct, controllable executive character in the
-    // existing Three.js world. Production MetaHuman assets can replace this
-    // lightweight rig later without changing movement or interaction hooks.
-    const ownerAvatar = new THREE.Group();
-    ownerAvatar.name = 'CENTRAMIND_OWNER_AVATAR';
-    ownerAvatar.position.set(0, 0, 8.5);
-    const suitMat = new THREE.MeshStandardMaterial({ color: '#17283d', roughness: 0.62 });
-    const shirtMat = new THREE.MeshStandardMaterial({ color: '#e8edf2', roughness: 0.72 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#bd896b', roughness: 0.78 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.5 });
-    const goldMatAvatar = new THREE.MeshStandardMaterial({ color: '#c9a23b', metalness: 0.8, roughness: 0.25 });
-    const avatarPart = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      ownerAvatar.add(mesh);
-      return mesh;
-    };
-    avatarPart(new THREE.CapsuleGeometry(0.34, 0.76, 4, 8), suitMat, 0, 1.15, 0);
-    avatarPart(new THREE.BoxGeometry(0.34, 0.48, 0.16), shirtMat, 0, 1.35, -0.22);
-    avatarPart(new THREE.SphereGeometry(0.27, 16, 12), skinMat, 0, 1.92, 0);
-    avatarPart(new THREE.BoxGeometry(0.58, 0.12, 0.42), shoeMat, -0.19, 0.16, 0.05);
-    avatarPart(new THREE.BoxGeometry(0.58, 0.12, 0.42), shoeMat, 0.19, 0.16, 0.05);
-    avatarPart(new THREE.BoxGeometry(0.08, 0.22, 0.035), goldMatAvatar, 0.19, 1.28, -0.31);
-    const ownerRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.025, 6, 32), goldMatAvatar);
-    ownerRing.rotation.x = -Math.PI / 2;
-    ownerRing.position.y = 0.08;
-    ownerAvatar.add(ownerRing);
-    scene.add(ownerAvatar);
-    const ownerKeys = new Set<string>();
-    const ownerSpeed = isMobile ? 3.2 : 4.2;
-    const ownerMove = (dx: number, dz: number) => {
-      const length = Math.hypot(dx, dz) || 1;
-      const stepX = (dx / length) * 1.15;
-      const stepZ = (dz / length) * 1.15;
-      ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + stepX, -43, 43);
-      ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + stepZ, -28, 48);
-      camera.position.x += stepX;
-      camera.position.z += stepZ;
-      controls.target.set(ownerAvatar.position.x, 1.25, ownerAvatar.position.z);
-      controls.update();
-    };
-    ownerMoveRef.current = ownerMove;
-    const onOwnerKeyDown = (event: KeyboardEvent) => {
-      if (['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(event.key.toLowerCase())) {
-        if (!(event.target instanceof HTMLInputElement) && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
-        ownerKeys.add(event.key.toLowerCase());
-      }
-    };
-    const onOwnerKeyUp = (event: KeyboardEvent) => ownerKeys.delete(event.key.toLowerCase());
-    window.addEventListener('keydown', onOwnerKeyDown);
-    window.addEventListener('keyup', onOwnerKeyUp);
-
+    const ownerCity = buildOwnerWalkCity({ mobile: isMobile });
+    scene.add(ownerCity.group);
+    let ownerHeading = Math.PI; let ownerSpeed = 0;
 
     // Glowing gold recessed floor inlay strips matching reference photo
     const ledPositions: Array<[number, number, number, number]> = [
@@ -1622,7 +1584,23 @@ export function Office3DScene({
       });
     }
 
-    // Legacy penthouse outer shell removed; the Living City glass campus now defines the perimeter.
+    // Outer architectural penthouse walls (low cutaway height for crisp isometric view)
+    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.18), glassMat);
+    wallNorth.position.set(0, 2.7, -12.0);
+    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
+    wallWest.position.set(-18.0, 2.6, 0);
+    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
+    wallEast.position.set(18.0, 2.6, 0);
+    scene.add(wallNorth, wallWest, wallEast);
+
+    // Warm gold LED cove trims along top of outer walls
+    const coveN = new THREE.Mesh(new THREE.BoxGeometry(36.5, 0.12, 0.18), trimGoldMat);
+    coveN.position.set(0, 5.45, -11.9);
+    const coveW = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 24.4), trimGoldMat);
+    coveW.position.set(-17.9, 5.25, 0);
+    const coveE = coveW.clone();
+    coveE.position.x = 17.9;
+    scene.add(coveN, coveW, coveE);
 
     // Structural south divider separating Trading Floor from Profit Lounge & Research Academy
     const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallPlainMat);
@@ -1635,7 +1613,37 @@ export function Office3DScene({
     divRightTop.position.x = 9.9;
     scene.add(divLeft, divRight, divLeftTop, divRightTop);
 
-    // Legacy perimeter posts and wall battens removed to avoid duplicate geometry.
+    // Rounded cinematic corner posts with warm LED seams (reference silhouette)
+    [[-17.9, -11.9], [17.9, -11.9], [-17.9, 11.9], [17.9, 11.9]].forEach(([cx, cz]) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 5.3, 18), wallDarkMat);
+      post.position.set(cx, 2.65, cz);
+      const seam = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 5.3, 8), goldLedMat);
+      seam.position.set(cx * 0.982, 2.65, cz * 0.982);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.1, 18), trimGoldMat);
+      cap.position.set(cx, 5.35, cz);
+      scene.add(post, seam, cap);
+    });
+
+    // Brass wall battens + warm skirting LED along the outer walls (reference trim)
+    const battenGeo = new THREE.BoxGeometry(0.045, 5.0, 0.045);
+    for (let bx = -16.2; bx <= 16.21; bx += 3.6) {
+      const batten = new THREE.Mesh(battenGeo, trimGoldMat);
+      batten.position.set(bx, 2.55, -11.78);
+      scene.add(batten);
+    }
+    [-17.78, 17.78].forEach((wx) => {
+      for (let bz = -9; bz <= 9.01; bz += 3.6) {
+        const batten = new THREE.Mesh(battenGeo, trimGoldMat);
+        batten.position.set(wx, 2.5, bz);
+        scene.add(batten);
+      }
+      const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.045, 23.6), goldLedMat);
+      skirt.position.set(wx, 0.07, 0);
+      scene.add(skirt);
+    });
+    const skirtN = new THREE.Mesh(new THREE.BoxGeometry(35.6, 0.045, 0.04), goldLedMat);
+    skirtN.position.set(0, 0.07, -11.78);
+    scene.add(skirtN);
     // Glass balustrade with brass handrail on top of the south divider
     [-9.9, 9.9].forEach((cx) => {
       const balGlass = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.72, 0.035), glassMat);
@@ -2372,20 +2380,6 @@ export function Office3DScene({
       const now = performance.now();
       const rawDt = (now - prevTime) / 1000;
       const dt = Math.min(0.08, rawDt);
-      let moveX = 0;
-      let moveZ = 0;
-      if (ownerKeys.has('a') || ownerKeys.has('arrowleft')) moveX -= 1;
-      if (ownerKeys.has('d') || ownerKeys.has('arrowright')) moveX += 1;
-      if (ownerKeys.has('w') || ownerKeys.has('arrowup')) moveZ -= 1;
-      if (ownerKeys.has('s') || ownerKeys.has('arrowdown')) moveZ += 1;
-      if (moveX || moveZ) {
-        const length = Math.hypot(moveX, moveZ) || 1;
-        ownerAvatar.position.x = THREE.MathUtils.clamp(ownerAvatar.position.x + (moveX / length) * ownerSpeed * dt, -43, 43);
-        ownerAvatar.position.z = THREE.MathUtils.clamp(ownerAvatar.position.z + (moveZ / length) * ownerSpeed * dt, -28, 48);
-        controls.target.set(ownerAvatar.position.x, 1.25, ownerAvatar.position.z);
-        camera.position.x += (ownerAvatar.position.x - camera.position.x) * Math.min(1, dt * 2.4);
-        camera.position.z += (ownerAvatar.position.z + 7 - camera.position.z) * Math.min(1, dt * 2.4);
-      }
       prevTime = now;
       // Adaptive resolution: step pixel ratio down if FPS sags, back up when
       // there is headroom (never on software GL pacing). Mobile reacts
@@ -2540,6 +2534,27 @@ export function Office3DScene({
           camera.fov = toFov;
           camera.updateProjectionMatrix();
           desiredPresetRef.current = null;
+        }
+      }
+      // Owner character walk (WASD/arrows/joystick) + follow camera
+      {
+        const op = ownerCity.owner.group.position;
+        const stepped = stepOwner({ x: op.x, z: op.z }, ownerKeysRef.current, joystickRef.current, Math.min(dt, 0.05));
+        op.x = stepped.pos.x; op.z = stepped.pos.z; ownerSpeed = stepped.speed;
+        if (stepped.heading !== null) {
+          let diff = stepped.heading - ownerHeading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          ownerHeading += diff * Math.min(1, dt * 10);
+          ownerCity.owner.group.rotation.y = ownerHeading;
+        }
+        if (walkModeRef.current === 'follow' && !focusId) {
+          desiredPresetRef.current = null;
+          const back = isMobile ? 7.5 : 6.2;
+          _v1.set(op.x - Math.sin(ownerHeading) * back, 3.4, op.z - Math.cos(ownerHeading) * back);
+          camera.position.lerp(_v1, 1 - Math.exp(-3.4 * dt));
+          _v2.set(op.x, 1.45, op.z);
+          controls.target.lerp(_v2, 1 - Math.exp(-5 * dt));
         }
       }
       controls.update();
@@ -2800,7 +2815,7 @@ export function Office3DScene({
         if (m.uniforms?.uTime) m.uniforms.uTime.value = elapsed;
       });
       if (dust && dust.points.visible && !pausedRef.current) dust.update(elapsed);
-      grandHall.update(elapsed);
+      ownerCity.update(elapsed, ownerSpeed);
       if (gradePass) gradePass.uniforms.uTime.value = elapsed;
 
       // Composer (grade + gated bloom) on full desktop; direct ACES render
@@ -2827,7 +2842,7 @@ export function Office3DScene({
         const w = renderer.domElement.clientWidth;
         const h = renderer.domElement.clientHeight;
         const mobileLayout = isMobile || isSoftwareGl || w < 820;
-        const labelCap = mobileLayout ? 2 : 6;
+        const labelCap = 0; // clean city: no agent labels clutter
         const maxLabelDist = mobileLayout ? 42 : 46;
         const agentById = new Map(curAgents.map((a) => [a.id, a]));
         interface Candidate {
@@ -2941,9 +2956,6 @@ export function Office3DScene({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       controls.removeEventListener('start', onControlStart);
-      window.removeEventListener('keydown', onOwnerKeyDown);
-      window.removeEventListener('keyup', onOwnerKeyUp);
-      ownerMoveRef.current = null;
       controls.dispose();
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
@@ -2970,16 +2982,9 @@ export function Office3DScene({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const toggleAudio = () => {
-    const next = !audioOn;
-    setAudioOn(next);
-    officeAudio.setEnabled(next);
-    if (next) officeAudio.playCue('confirm');
-  };
-
   return (
     <div
-      className={`relative w-full overflow-hidden bg-[#090d16] ${
+      className={`relative w-full overflow-hidden bg-[#bfe6f7] ${
         fullHeight ? 'h-full' : 'h-[560px] rounded-xl border border-[#1e293b]'
       }`}
     >
@@ -2987,148 +2992,42 @@ export function Office3DScene({
         ref={mountRef}
         className="w-full h-full"
         role="img"
-        aria-label="Centramind Intelligence City 3D — 30 AI Trading Agents in ufficio finanziario di lusso"
+        aria-label="Centramind The Intelligence City: cupola vetro oceano cascate balconi globo, padrone camminabile"
       />
 
-      {/* Mobile cinematic grade: CSS vignette/split-tone wash over the
-          canvas (desktop uses the shader grade pass). Labels stay above. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 90% 78% at 50% 44%, transparent 58%, rgba(2,8,18,0.42) 100%), linear-gradient(180deg, rgba(56,130,190,0.05), transparent 34%, transparent 72%, rgba(190,138,52,0.06))',
-        }}
-      />
-
-      <div className="pointer-events-none absolute top-2 left-2 z-10 hidden rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#bae6fd] sm:block">
-        30 AI TRADING AGENTS
-      </div>
-
-      {/* Agent labels: nearest visible only (max 12 desktop / 4 mobile).
-          Hover or keyboard-focus a label to expand details; click selects. */}
-      <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        {labels.map((lb) => (
-          <button
-            key={lb.id}
-            type="button"
-            aria-label={`${lb.name}, ${lb.role}. ${lb.task}. ${lb.pnlLabel}`}
-            onMouseEnter={() => { labelHoverIdRef.current = lb.id; }}
-            onMouseLeave={() => { if (labelHoverIdRef.current === lb.id) labelHoverIdRef.current = null; }}
-            onFocus={() => { labelHoverIdRef.current = lb.id; }}
-            onBlur={() => { if (labelHoverIdRef.current === lb.id) labelHoverIdRef.current = null; }}
-            onClick={() => {
-              const found = agentsRef.current.find((a) => a.id === lb.id);
-              if (found) onSelectRef.current(found);
-            }}
-            style={{
-              width: lb.width,
-              minHeight: lb.height,
-              opacity: lb.opacity,
-              transform: `translate(${Math.round(lb.x)}px, ${Math.round(lb.y)}px) translate(-50%, -100%)`,
-              transition: 'transform 120ms linear, opacity 160ms linear',
-            }}
-            className={`pointer-events-auto absolute top-0 left-0 px-2.5 py-1 rounded border text-left text-[11px] leading-tight shadow-lg max-w-[calc(100vw-16px)] overflow-hidden [overflow-wrap:anywhere] focus:outline-none focus:ring-2 focus:ring-[#d4af37] ${
-              lb.kind === 'speech'
-                ? 'bg-[#0b192c]/95 border-[#38bdf8] text-[#e0f2fe]'
-                : lb.kind === 'focus'
-                  ? 'bg-[#1a150b]/95 border-[#d4af37] text-[#fef3c7]'
-                  : lb.kind === 'hover'
-                    ? 'bg-[#0f172a]/95 border-[#d4af37] text-white'
-                    : 'bg-[#0f172a]/88 border-[#475569] text-white'
-            }`}
-          >
-            <div className="font-semibold break-words">
-              {lb.code ? `${lb.code} ` : ''}{lb.name}
-            </div>
-            <div className="text-[10px] text-[#94a3b8] break-words">{lb.role}</div>
-            <div className="text-[10px] text-[#cbd5e1] break-words">{lb.task}</div>
-            <div className={`text-[10px] font-semibold leading-snug ${
-              lb.pnlTone === 'pos' ? 'text-[#4ade80]' : lb.pnlTone === 'neg' ? 'text-[#f87171]' : 'text-[#fbbf24]'
-            }`}>
-              {lb.pnlLabel}
-            </div>
-            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug break-words [overflow-wrap:anywhere]">{lb.text}</div>}
-            {lb.details && (
-              <div className="mt-1 border-t border-white/15 pt-1 space-y-0.5">
-                {lb.details.map((line) => (
-                  <div key={line} className="text-[10px] text-[#e2e8f0] leading-snug break-words [overflow-wrap:anywhere]">{line}</div>
-                ))}
-              </div>
-            )}
-          </button>
-        ))}
-      </div>
-
-
-      {/* Owner movement controls: keyboard on desktop, touch pad on phones. */}
-      <div className="absolute left-3 bottom-3 z-20 flex flex-col items-center gap-1 sm:left-4 sm:bottom-4" aria-label="Controlli movimento proprietario">
-        <button type="button" onClick={() => ownerMoveRef.current?.(0, -1)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Avanti">▲</button>
-        <div className="flex gap-1">
-          <button type="button" onClick={() => ownerMoveRef.current?.(-1, 0)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Sinistra">◀</button>
-          <button type="button" onClick={() => ownerMoveRef.current?.(0, 1)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Indietro">▼</button>
-          <button type="button" onClick={() => ownerMoveRef.current?.(1, 0)} className="h-10 w-10 rounded-lg border border-[#c9a23b]/70 bg-[#0b1322]/90 text-[#f5d477] text-lg shadow-lg" aria-label="Destra">▶</button>
-        </div>
-        <span className="rounded bg-[#0b1322]/80 px-2 py-0.5 text-[9px] text-[#cbd5e1]">WASD / frecce · Proprietario</span>
-      </div>
-      {/* Collapsible bottom camera & audio dock (zero side clutter) */}
-      <div className="absolute right-2 bottom-2 z-10 flex flex-col items-end gap-1.5 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 sm:items-center">
-        <button
-          type="button"
-          onClick={() => setDockOpen((v) => !v)}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0b1322]/95 border border-[#334155] text-[10px] font-semibold text-[#e2e8f0] hover:border-[#d4af37] transition-colors"
-        >
-          {dockOpen ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          {dockOpen ? 'Nascondi viste' : 'Zone 3D'}
+      {/* Clean city: only panorama/follow toggle + mobile joystick.
+          No side panels, tables or agent labels over the scene. */}
+      <div className="absolute top-2 right-2 z-10 flex gap-1.5">
+        <button type="button" onClick={() => { setWalkMode('panorama'); applyPreset('overview'); }}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold shadow ${walkMode === 'panorama' ? 'bg-[#0e7490] text-white' : 'bg-white/90 text-[#164e63]'}`}>
+          <Globe2 className="w-3.5 h-3.5" /> Panoramica
         </button>
-
-        {dockOpen && (
-          <div className="flex w-[min(92vw,360px)] flex-wrap items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0b1322] border border-[#2a3b55] shadow-2xl sm:w-auto sm:max-w-[92vw]">
-            {(Object.keys(CAMERA_PRESETS) as CameraPresetKey[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => applyPreset(key)}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
-                  activePreset === key && !focusedAgentId
-                    ? 'bg-[#d4af37] text-[#090d16]'
-                    : 'bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]'
-                }`}
-              >
-                {CAMERA_PRESETS[key].label}
-              </button>
-            ))}
-            {focusedAgentId && onClearFocusAgent && (
-              <button
-                type="button"
-                onClick={onClearFocusAgent}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-[#7c2d12] text-[#ffedd5] hover:bg-[#9a3412]"
-              >
-                <Crosshair className="w-3.5 h-3.5" />
-                Esci Cam
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={toggleAudio}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold ${
-                audioOn ? 'bg-[#0369a1] text-white' : 'bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]'
-              }`}
-              aria-label="Attiva o disattiva audio ambientale"
-            >
-              {audioOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              Audio
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('overview', true)}
-              className="p-1.5 rounded-md bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]"
-              aria-label="Reimposta camera 3D"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+        <button type="button" onClick={() => setWalkMode('follow')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold shadow ${walkMode === 'follow' ? 'bg-[#0e7490] text-white' : 'bg-white/90 text-[#164e63]'}`}>
+          <Footprints className="w-3.5 h-3.5" /> Cammina
+        </button>
+      </div>
+      <div className="absolute left-3 bottom-3 z-10 hidden sm:block rounded-full bg-white/85 px-2.5 py-1 text-[10px] font-semibold text-[#164e63] shadow">
+        WASD / frecce per camminare · Shift corre
+      </div>
+      <div
+        role="application" aria-label="Joystick camminata padrone"
+        className="absolute left-3 bottom-3 z-10 h-24 w-24 rounded-full border border-white/70 bg-white/25 shadow-lg backdrop-blur-sm touch-none sm:hidden"
+        onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); }}
+        onPointerMove={(e) => {
+          if (!e.buttons) return;
+          const r = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+          let x = ((e.clientX - r.left) / r.width) * 2 - 1;
+          let z = ((e.clientY - r.top) / r.height) * 2 - 1;
+          const len = Math.hypot(x, z); if (len > 1) { x /= len; z /= len; }
+          joystickRef.current = { x, z }; setJoyKnob({ x, z });
+          if (Math.hypot(x, z) > 0.15 && walkModeRef.current !== 'follow') setWalkMode('follow');
+        }}
+        onPointerUp={() => { joystickRef.current = { x: 0, z: 0 }; setJoyKnob({ x: 0, z: 0 }); }}
+        onPointerCancel={() => { joystickRef.current = { x: 0, z: 0 }; setJoyKnob({ x: 0, z: 0 }); }}
+      >
+        <div className="absolute left-1/2 top-1/2 h-10 w-10 rounded-full bg-white/90 shadow"
+          style={{ transform: `translate(calc(-50% + ${joyKnob.x * 26}px), calc(-50% + ${joyKnob.z * 26}px))` }} />
       </div>
     </div>
   );
