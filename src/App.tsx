@@ -5,7 +5,6 @@ import {
   Play,
 } from 'lucide-react';
 import { BottomChatBar } from './components/BottomChatBar';
-import { AgentOfficePanels } from './components/AgentOfficePanels';
 const Office3DScene = React.lazy(() => import('./components/Office3DScene').then((m) => ({ default: m.Office3DScene })));
 import { NpcDossierModal } from './components/NpcDossierModal';
 import { LiveFeedPanel } from './components/LiveFeedPanel';
@@ -366,31 +365,7 @@ export default function App() {
             The Intelligence City
           </a>
 
-          <nav
-            aria-label="Navigazione principale"
-            className={`hidden md:flex items-center gap-5 text-xs sm:text-sm font-medium ${
-              isOfficeFullScreen ? 'text-[#94A3B8]' : 'text-[#475569]'
-            }`}
-          >
-            {NAV_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === t.key
-                    ? isOfficeFullScreen
-                      ? 'border-[#D4AF37] text-white font-semibold'
-                      : 'border-[#1E3A5F] text-[#0F172A] font-semibold'
-                    : isOfficeFullScreen
-                      ? 'border-transparent hover:text-white'
-                      : 'border-transparent hover:text-[#0F172A]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </nav>
+          {/* Immersive world mode: legacy tab navigation removed. */}
 
           {isOfficeFullScreen ? (
             <div className="flex items-center gap-2.5 text-xs shrink-0">
@@ -428,31 +403,7 @@ export default function App() {
           )}
         </div>
 
-        {/* Compact mobile tab strip (< md) */}
-        <div
-          className={`md:hidden border-t flex items-center justify-between px-1.5 ${
-            isOfficeFullScreen ? 'border-[#1E3356] bg-[#0B1424]' : 'border-[#F1F5F9] bg-white'
-          }`}
-        >
-          {NAV_TABS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setActiveTab(t.key)}
-              className={`px-1 py-1.5 text-[10.5px] font-semibold border-b-2 whitespace-nowrap shrink-0 ${
-                activeTab === t.key
-                  ? isOfficeFullScreen
-                    ? 'border-[#D4AF37] text-white'
-                    : 'border-[#1E3A5F] text-[#0F172A]'
-                  : isOfficeFullScreen
-                    ? 'border-transparent text-[#94A3B8]'
-                    : 'border-transparent text-[#64748B]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        {/* Mobile navigation intentionally hidden in immersive world mode. */}
       </header>
 
       {/* Main Content */}
@@ -500,17 +451,7 @@ export default function App() {
               /></React.Suspense>
             )}
 
-            {/* Overlay pannelli ufficio: sinistro progetti/prove/task, destro
-                comunicazioni/operazioni/PnL. Desktop visibili, mobile a toggle.
-                La chat sotto (BottomChatBar) resta invariata. */}
-            {state && (
-              <AgentOfficePanels
-                state={state}
-                focusedAgentId={focusedAgentId}
-                chatTargetId={bottomChatTarget}
-                onAgentClick={handlePanelAgentClick}
-              />
-            )}
+            {/* Legacy floating dashboards removed: select an agent directly in the 3D world. */}
           </main>
 
           {state && (
