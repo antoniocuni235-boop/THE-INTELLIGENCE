@@ -52,6 +52,7 @@ import {
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
 import { buildGrandHallPanorama, drawAgentWorkScreen } from './grandHallScene';
 import { officeAudio } from './officeAudio';
+import { buildLivingCityCampus } from './livingCityArchitecture';
 import { clampTooltip, estimateTooltipHeight, findOfficePath, isPointBlocked, separateAgents } from '../shared/liveRealism';
 import { cinematicQualityProfile } from '../shared/cinematicQuality';
 import {
@@ -1499,6 +1500,10 @@ export function Office3DScene({
     scene.add(floorSlab);
     const grandHall = buildGrandHallPanorama({mobile:isMobile,floorMat,goldMat:trimGoldMat,glassMat,darkMat:wallPlainMat});
     scene.add(grandHall.group);
+    // Expand the original headquarters into the oceanfront Living Intelligence City.
+    // Existing agent desks and backend-linked monitors remain in their original coordinates.
+    const livingCityCampus = buildLivingCityCampus({ mobile: isMobile });
+    scene.add(livingCityCampus);
 
     // Glowing gold recessed floor inlay strips matching reference photo
     const ledPositions: Array<[number, number, number, number]> = [
