@@ -1,5 +1,5 @@
-import type { BacktestMetrics, Candle, TimeframeSummary } from './types';
-import { computeExtendedBacktestStats } from './intelligenceCity';
+import type { BacktestMetrics, Candle, TimeframeSummary } from './types.js';
+import { computeExtendedBacktestStats } from './intelligenceCity.js';
 
 export function calculateEMA(values: number[], period: number): Array<number | null> {
   const result: Array<number | null> = new Array(values.length).fill(null);

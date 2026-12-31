@@ -1,4 +1,4 @@
-import type { OfficeStateResponse } from './types';
+import type { OfficeStateResponse } from './types.js';
 
 export interface GrandAgentRow {
   agentId: string; codeNumber: string; name: string; role: string; department: string;

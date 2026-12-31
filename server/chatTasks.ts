@@ -1,15 +1,15 @@
-import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db';
-import { searchWebPublic, searchYouTubePublic, type WebResearchResult } from './markets';
+import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db.js';
+import { searchWebPublic, searchYouTubePublic, type WebResearchResult } from './markets.js';
 import {
   compareAllStrategies,
   runFullMarketScan,
   runStandaloneBacktest,
   runStudyCycle,
   serializeOfficeState,
-} from './tradingEngine';
-import { extractFocusSymbol } from '../src/shared/ownerDirectives';
-import type { BacktestStrategyKey } from '../src/shared/indicators';
-import type { Agent, StudyRecord } from '../src/shared/types';
+} from './tradingEngine.js';
+import { extractFocusSymbol } from '../src/shared/ownerDirectives.js';
+import type { BacktestStrategyKey } from '../src/shared/indicators.js';
+import type { Agent, StudyRecord } from '../src/shared/types.js';
 
 export type ChatIntent =
   | 'YOUTUBE'

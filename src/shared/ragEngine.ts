@@ -1,4 +1,4 @@
-import type { Agent, AgentDialogue, LibraryBook, StructuredMemoryEntry, StudyRecord } from './types';
+import type { Agent, AgentDialogue, LibraryBook, StructuredMemoryEntry, StudyRecord } from './types.js';
 
 export interface RagDocument {
   id: string;

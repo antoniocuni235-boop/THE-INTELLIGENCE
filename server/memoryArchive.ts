@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import zlib from 'zlib';
 import type { Pool } from 'pg';
-import { tokenizeForRag, type RagDocument } from '../src/shared/ragEngine';
-import type { StructuredMemoryEntry } from '../src/shared/types';
+import { tokenizeForRag, type RagDocument } from '../src/shared/ragEngine.js';
+import type { StructuredMemoryEntry } from '../src/shared/types.js';
 
 export interface ArchivedEventInput {
   id: string;

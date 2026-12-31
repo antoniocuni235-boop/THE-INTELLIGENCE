@@ -1,4 +1,4 @@
-import type { Agent, AgentPersonality, LibraryBook } from './types';
+import type { Agent, AgentPersonality, LibraryBook } from './types.js';
 
 const FEMALE_PRESENTATION_NAMES = new Set([
   'Beatrice Fontana', 'Francesca Villa', 'Sara Lombardo', 'Martina Serra',

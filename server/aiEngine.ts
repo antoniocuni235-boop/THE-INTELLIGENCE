@@ -1,9 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
-import { searchArchivedMemory, type PersistentDbState } from './db';
-import { fetchRealPublicStudyContext } from './markets';
-import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types';
-import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary';
-import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine';
+import { searchArchivedMemory, type PersistentDbState } from './db.js';
+import { fetchRealPublicStudyContext } from './markets.js';
+import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types.js';
+import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
+import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine.js';
 
 function createGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();

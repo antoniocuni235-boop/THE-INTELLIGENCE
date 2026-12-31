@@ -1,6 +1,6 @@
-import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db';
-import { executeChatTask } from './chatTasks';
-import type { Agent, AgentWorkKind, AgentWorkTask } from '../src/shared/types';
+import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db.js';
+import { executeChatTask } from './chatTasks.js';
+import type { Agent, AgentWorkKind, AgentWorkTask } from '../src/shared/types.js';
 
 const EXTERNAL = /\b(invia email|manda email|pubblica|push github|deploy|compra|paga|ordina|mt5.*(apri|chiudi|ordine)|conto live|soldi reali)\b/i;
 let processing = false;

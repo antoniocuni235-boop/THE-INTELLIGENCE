@@ -1,5 +1,5 @@
-import type { BacktestStrategyKey } from './indicators';
-import type { PaperTrade, StudyRecord, TradeReviewRecord } from './types';
+import type { BacktestStrategyKey } from './indicators.js';
+import type { PaperTrade, StudyRecord, TradeReviewRecord } from './types.js';
 
 export interface StrategyProfile {
   key: BacktestStrategyKey;

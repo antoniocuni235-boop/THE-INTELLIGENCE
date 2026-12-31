@@ -1,4 +1,4 @@
-import { summarizeTimeframe } from '../src/shared/indicators';
+import { summarizeTimeframe } from '../src/shared/indicators.js';
 import type {
   Candle,
   LibraryBook,
@@ -7,7 +7,7 @@ import type {
   MarketStatus,
   NewsItem,
   TimeframeSummary,
-} from '../src/shared/types';
+} from '../src/shared/types.js';
 
 export interface SymbolDefinition {
   symbol: string;

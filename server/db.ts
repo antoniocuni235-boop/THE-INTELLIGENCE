@@ -1,10 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { Pool, type PoolClient } from 'pg';
-import { DEFAULT_CONFIG } from '../src/shared/riskEngine';
-import { createInitialAgents } from '../src/shared/rosterAndLibrary';
-import { INITIAL_KNOWLEDGE_BASE } from '../src/shared/initialKnowledge';
-import { createStructuredMemoryEntry } from '../src/shared/intelligenceCity';
+import { DEFAULT_CONFIG } from '../src/shared/riskEngine.js';
+import { createInitialAgents } from '../src/shared/rosterAndLibrary.js';
+import { INITIAL_KNOWLEDGE_BASE } from '../src/shared/initialKnowledge.js';
+import { createStructuredMemoryEntry } from '../src/shared/intelligenceCity.js';
 import type {
   Agent,
   AgentDialogue,
@@ -22,15 +22,15 @@ import type {
   StudyRecord,
   TradeReviewRecord,
   AgentWorkTask,
-} from '../src/shared/types';
-import type { BacktestStrategyKey } from '../src/shared/indicators';
+} from '../src/shared/types.js';
+import type { BacktestStrategyKey } from '../src/shared/indicators.js';
 import {
   archiveEvents, archiveSummaries, buildExtractiveSummary, getMemoryArchiveStats,
   searchMemoryArchive, structuredMemoryToArchiveEvent,
   type ArchivedEventInput, type MemoryArchiveStats,
-} from './memoryArchive';
-import type { RagDocument } from '../src/shared/ragEngine';
-import { computeAgentMotivation } from '../src/shared/liveRealism';
+} from './memoryArchive.js';
+import type { RagDocument } from '../src/shared/ragEngine.js';
+import { computeAgentMotivation } from '../src/shared/liveRealism.js';
 
 export const ACTIVE_MEMORY_CAP = 12000;
 export const ACTIVE_AGENT_NOTES_CAP = 1000;

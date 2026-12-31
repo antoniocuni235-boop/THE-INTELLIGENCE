@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { sanitizeConfig } from './src/shared/riskEngine';
+import { sanitizeConfig } from './src/shared/riskEngine.js';
 import {
   appendAgentMemory,
   appendAuditLog,
@@ -10,10 +10,10 @@ import {
   getPersistenceStatus,
   initPersistence,
   saveDb,
-} from './server/db';
-import { isGeminiConfigured, runOwnerChatReply } from './server/aiEngine';
-import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary';
-import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine';
+} from './server/db.js';
+import { isGeminiConfigured, runOwnerChatReply } from './server/aiEngine.js';
+import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary.js';
+import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine.js';
 import {
   buildErrorAudit30dReport,
   buildFullIntelligenceReport,
@@ -31,24 +31,24 @@ import {
   serializeOfficeState,
   testMt5BridgeConnection,
   closeAllMt5BridgePositions,
-} from './server/tradingEngine';
-import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
-import { executeChatTask, parseChatTask } from './server/chatTasks';
-import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue';
-import type { BacktestStrategyKey } from './src/shared/indicators';
+} from './server/tradingEngine.js';
+import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity.js';
+import { executeChatTask, parseChatTask } from './server/chatTasks.js';
+import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue.js';
+import type { BacktestStrategyKey } from './src/shared/indicators.js';
 import {
   applyDirectiveToAgents,
   buildAgentAckReply,
   isAdminOnlyChatDirective,
   parseOwnerDirective,
-} from './src/shared/ownerDirectives';
+} from './src/shared/ownerDirectives.js';
 import {
   CHAT_RATE_LIMIT_PER_MINUTE,
   FixedWindowRateLimiter,
   POST_RATE_LIMIT_PER_MINUTE,
   classifyApiPost,
   isOwnerAuthorized,
-} from './server/apiAccess';
+} from './server/apiAccess.js';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === 'production';

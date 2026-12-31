@@ -17,8 +17,8 @@ import type {
   StudyRecord,
   TradeReviewRecord,
   WalkForwardSegment,
-} from './types';
-import { calculateDailyPnlEur, HARD_MAX_RISK_PCT } from './riskEngine';
+} from './types.js';
+import { calculateDailyPnlEur, HARD_MAX_RISK_PCT } from './riskEngine.js';
 
 export const PAPER_RISK_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 

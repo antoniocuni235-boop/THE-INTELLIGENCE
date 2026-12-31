@@ -4,7 +4,7 @@ import type {
   PaperTrade,
   PerformanceStats,
   TradeProposal,
-} from './types';
+} from './types.js';
 
 export const HARD_MAX_RISK_PCT = 2.0;
 export const HARD_MIN_RISK_PCT = 0.25;
