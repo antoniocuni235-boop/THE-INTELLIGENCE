@@ -11,6 +11,11 @@ Render resta fallback invariato: `npm start` avvia server + timer 24/7.
 - `BACKUP_DATABASE_URL` = secondo Postgres mirror (es. Render wayfi-db o altro Neon)
 - `BACKUP_DATABASE_SSL=true` se serve
 - `GEMINI_API_KEY`, `OWNER_API_TOKEN` (Admin), `CRON_SECRET` (lungo, casuale)
+- `NVIDIA_API_KEY` (gratis da build.nvidia.com, secret server-side): se presente
+  gli agenti usano NVIDIA Build per primo (default `moonshotai/kimi-k3.1-pro`,
+  fallback MiniMax/GLM via `NVIDIA_MODEL`/`NVIDIA_FALLBACK_MODELS`), Gemini
+  resta fallback. Stessa variabile va anche su Render. Mai in chat/GitHub.
+  Verifica: `/api/health` → `nvidiaConfigured:true`, `aiProvider:"nvidia"`.
 - `DB_PATH=/tmp/office-db.json` (solo fallback effimero)
 - Opzionali MT5: `MT5_BRIDGE_URL`, `MT5_BRIDGE_TOKEN` (solo DEMO)
 

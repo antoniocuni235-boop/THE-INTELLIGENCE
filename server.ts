@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { sanitizeConfig } from './src/shared/riskEngine.js';
+import { sanitizeConfig } from './src/shared/riskEngine';
 import {
   appendAgentMemory,
   appendAuditLog,
@@ -10,10 +10,10 @@ import {
   getPersistenceStatus,
   initPersistence,
   saveDb,
-} from './server/db.js';
-import { isGeminiConfigured, runOwnerChatReply } from './server/aiEngine.js';
-import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary.js';
-import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine.js';
+} from './server/db';
+import { activeAiProvider, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply } from './server/aiEngine';
+import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary';
+import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine';
 import {
   buildErrorAudit30dReport,
   buildFullIntelligenceReport,
@@ -31,24 +31,24 @@ import {
   serializeOfficeState,
   testMt5BridgeConnection,
   closeAllMt5BridgePositions,
-} from './server/tradingEngine.js';
-import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity.js';
-import { executeChatTask, parseChatTask } from './server/chatTasks.js';
-import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue.js';
-import type { BacktestStrategyKey } from './src/shared/indicators.js';
+} from './server/tradingEngine';
+import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
+import { executeChatTask, parseChatTask } from './server/chatTasks';
+import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue';
+import type { BacktestStrategyKey } from './src/shared/indicators';
 import {
   applyDirectiveToAgents,
   buildAgentAckReply,
   isAdminOnlyChatDirective,
   parseOwnerDirective,
-} from './src/shared/ownerDirectives.js';
+} from './src/shared/ownerDirectives';
 import {
   CHAT_RATE_LIMIT_PER_MINUTE,
   FixedWindowRateLimiter,
   POST_RATE_LIMIT_PER_MINUTE,
   classifyApiPost,
   isOwnerAuthorized,
-} from './server/apiAccess.js';
+} from './server/apiAccess';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === 'production';
@@ -131,6 +131,9 @@ async function createApp() {
       memoriesCount: state.structuredMemories.length,
       studiesCount: state.studies.length,
       geminiConfigured: isGeminiConfigured(),
+      nvidiaConfigured: isNvidiaConfigured(),
+      nvidiaModel: nvidiaStatus().model,
+      aiProvider: activeAiProvider(),
       mt5Connected,
       realMoneyLocked: state.config.realMoneyLocked,
       killSwitchActive: state.killSwitchActive,
@@ -720,7 +723,7 @@ async function createApp() {
           executionReport || undefined,
         ),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Timeout risposta AI (>5s), usato stato reale DB.')), 5000),
+          setTimeout(() => reject(new Error('Timeout risposta AI (>30s), usato stato reale DB.')), 30000),
         ),
       ]);
       state.messages.push({
@@ -1099,6 +1102,8 @@ async function createApp() {
     const liveMarkets = state.markets.filter((m) => m.price !== null).length;
     const unavailMarkets = state.markets.filter((m) => m.status === 'DATA UNAVAILABLE').length;
     const geminiOk = isGeminiConfigured();
+    const nvidiaOk = isNvidiaConfigured();
+    const aiOk = nvidiaOk || geminiOk;
     const mt5Ok = Boolean(process.env.MT5_BRIDGE_URL?.trim()) && Boolean(state.mt5HeartbeatAt);
     const lotProbe = calculateMt5LotSize({
       equity: 10000,
@@ -1119,11 +1124,15 @@ async function createApp() {
         issue: 'Nessuno',
       },
       {
-        component: 'Motore AI (LLM Gemini)',
-        status: geminiOk ? 'FUNZIONANTE' : 'NON COLLEGATO',
-        test: 'Verifica presenza chiave server GEMINI_API_KEY',
-        result: geminiOk ? 'Chiave server configurata per chiamate reali' : 'Modalità deterministica attiva (nessun LLM esterno)',
-        issue: geminiOk ? 'Nessuno' : 'Impostare GEMINI_API_KEY nei Secrets del server per risposte generative complete.',
+        component: 'Motore AI (NVIDIA gratis / Gemini)',
+        status: aiOk ? 'FUNZIONANTE' : 'NON COLLEGATO',
+        test: 'Verifica presenza chiavi server NVIDIA_API_KEY / GEMINI_API_KEY (valori mai esposti)',
+        result: nvidiaOk
+          ? `NVIDIA Build attivo, modello ${nvidiaStatus().model} (fallback ${nvidiaStatus().fallbackModels.join(', ')}${geminiOk ? ' + Gemini' : ''})`
+          : geminiOk
+            ? 'Gemini attivo (NVIDIA non configurato)'
+            : 'Modalità deterministica attiva (nessun LLM esterno)',
+        issue: aiOk ? 'Nessuno' : 'Impostare NVIDIA_API_KEY (gratis da build.nvidia.com) o GEMINI_API_KEY nei Secrets del server.',
       },
       {
         component: 'Memoria Persistente & RAG (BM25)',

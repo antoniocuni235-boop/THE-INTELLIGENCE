@@ -3,33 +3,34 @@ import {
   calculatePerformanceStats,
   computePaperTradePnl,
   evaluateTradeProposal,
-} from '../src/shared/riskEngine.js';
-import { runOutOfSampleBacktest, type BacktestStrategyKey } from '../src/shared/indicators.js';
+} from '../src/shared/riskEngine';
+import { runOutOfSampleBacktest, type BacktestStrategyKey } from '../src/shared/indicators';
 import {
   buildPostMortemReview,
   computeStrategyStats,
   getStrategyProfile,
-} from '../src/shared/strategyAdvisor.js';
-import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
+} from '../src/shared/strategyAdvisor';
+import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary';
 import {
   buildMt5VerificationChecklist,
   computeAgentEvaluation,
   evaluateProfitLoungeAccess,
-} from '../src/shared/intelligenceCity.js';
-import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db.js';
-import { computeAgentMotivation } from '../src/shared/liveRealism.js';
+} from '../src/shared/intelligenceCity';
+import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db';
+import { computeAgentMotivation } from '../src/shared/liveRealism';
 import {
   fetchHistoricalCandlesForBacktest,
   fetchPublicNews,
   refreshLivePricesFast,
   scanAllMarkets,
-} from './markets.js';
+} from './markets';
 import {
   isGeminiConfigured,
   runAgentCollaborationTurnAi,
   runAgentMeetingSummary,
   runAiStudyWithSearch,
-} from './aiEngine.js';
+  isNvidiaConfigured,
+} from './aiEngine';
 import type {
   Agent,
   AgentDialogue,
@@ -44,7 +45,7 @@ import type {
   PendingRiskConfirmation,
   StudyRecord,
   TradeProposal,
-} from '../src/shared/types.js';
+} from '../src/shared/types';
 
 function isAgentUsable(state: PersistentDbState, agentId: string): boolean {
   const a = state.agents.find((x) => x.id === agentId);
@@ -495,7 +496,7 @@ export function serializeOfficeState(state: PersistentDbState): OfficeStateRespo
     lastScanAt: state.lastScanAt,
     lastScanStatus: state.lastScanStatus,
     nextScanAt: getNextScanIso(state),
-    aiAvailable: isGeminiConfigured(),
+    aiAvailable: isNvidiaConfigured() || isGeminiConfigured(),
     counters: {
       totalAgents: state.agents.length,
       activeAgents,

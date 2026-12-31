@@ -1,9 +1,9 @@
 import { GoogleGenAI } from '@google/genai';
-import { searchArchivedMemory, type PersistentDbState } from './db.js';
-import { fetchRealPublicStudyContext } from './markets.js';
-import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types.js';
-import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
-import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine.js';
+import { searchArchivedMemory, type PersistentDbState } from './db';
+import { fetchRealPublicStudyContext } from './markets';
+import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types';
+import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary';
+import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine';
 
 function createGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -16,6 +16,186 @@ function createGeminiClient(): GoogleGenAI | null {
 
 export function isGeminiConfigured(): boolean {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
+}
+
+// --- NVIDIA Build (free endpoints, OpenAI-compatible) ---------------------
+// Server-side only: NVIDIA_API_KEY never reaches the browser. Default model
+// Kimi K3.1 Pro (coding/agents), fallbacks MiniMax M3.1 Flash and GLM 5.3
+// Flash; all configurable via env because NVIDIA rotates free endpoints.
+// Gemini stays as final fallback when its key is present.
+export const NVIDIA_DEFAULT_MODEL = 'moonshotai/kimi-k3.1-pro';
+export const NVIDIA_DEFAULT_FALLBACKS = ['minimaxai/minimax-m3.1-flash', 'z-ai/glm-5.3-flash'];
+
+export function getNvidiaModels(): string[] {
+  const primary = process.env.NVIDIA_MODEL?.trim() || NVIDIA_DEFAULT_MODEL;
+  const fallbacks = (process.env.NVIDIA_FALLBACK_MODELS?.trim()
+    ? process.env.NVIDIA_FALLBACK_MODELS.split(',').map((m) => m.trim()).filter(Boolean)
+    : NVIDIA_DEFAULT_FALLBACKS);
+  return [...new Set([primary, ...fallbacks])];
+}
+
+export function isNvidiaConfigured(): boolean {
+  return Boolean(process.env.NVIDIA_API_KEY?.trim());
+}
+
+export function nvidiaStatus(): { configured: boolean; model: string; fallbackModels: string[] } {
+  const models = getNvidiaModels();
+  return { configured: isNvidiaConfigured(), model: models[0], fallbackModels: models.slice(1) };
+}
+
+export function activeAiProvider(): 'nvidia' | 'gemini' | 'none' {
+  if (isNvidiaConfigured()) return 'nvidia';
+  if (isGeminiConfigured()) return 'gemini';
+  return 'none';
+}
+
+// Free tier is rate limited (published ceiling about 40 req/min/account):
+// space request starts and cap concurrency inside this process. On Vercel
+// each warm instance has its own counter, so keep the default conservative.
+let nvidiaLastStartAt = 0;
+let nvidiaInFlight = 0;
+const nvidiaWaiters: Array<() => void> = [];
+
+async function acquireNvidiaSlot(deadline: number): Promise<void> {
+  const maxRpm = Math.max(1, Math.min(40, Number(process.env.NVIDIA_MAX_RPM) || 30));
+  const minGapMs = Math.ceil(60_000 / maxRpm);
+  while (nvidiaInFlight >= 2) {
+    if (Date.now() > deadline) throw new Error('NVIDIA: coda locale piena, riprova tra qualche secondo.');
+    await new Promise<void>((resolve) => { nvidiaWaiters.push(resolve); setTimeout(resolve, 250); });
+  }
+  const waitMs = nvidiaLastStartAt + minGapMs - Date.now();
+  if (waitMs > 0) {
+    if (Date.now() + waitMs > deadline) throw new Error('NVIDIA: limite locale richieste/minuto, riprova tra qualche secondo.');
+    await new Promise((r) => setTimeout(r, waitMs));
+  }
+  nvidiaLastStartAt = Date.now();
+  nvidiaInFlight += 1;
+}
+
+function releaseNvidiaSlot(): void {
+  nvidiaInFlight = Math.max(0, nvidiaInFlight - 1);
+  nvidiaWaiters.shift()?.();
+}
+
+export interface AiTextResult {
+  text: string;
+  provider: 'nvidia' | 'gemini';
+  model: string;
+  sources: GroundedSource[];
+}
+
+async function callNvidiaModel(
+  model: string,
+  prompt: string,
+  systemInstruction: string,
+  deadline: number,
+): Promise<string> {
+  const apiKey = process.env.NVIDIA_API_KEY?.trim();
+  if (!apiKey) throw new Error('NVIDIA_API_KEY non configurata sul server.');
+  const baseUrl = (process.env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, '');
+  await acquireNvidiaSlot(deadline);
+  try {
+    const remaining = deadline - Date.now();
+    if (remaining <= 500) throw new Error('NVIDIA: timeout prima della chiamata.');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), remaining);
+    let res: Response;
+    try {
+      res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: 'system', content: systemInstruction },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.4,
+          max_tokens: 900,
+          stream: false,
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!res.ok) {
+      const retryAfter = res.headers.get('retry-after');
+      const detail = res.status === 429
+        ? `limite gratuito NVIDIA raggiunto (429${retryAfter ? `, riprova tra ${retryAfter}s` : ''})`
+        : res.status === 401 || res.status === 403
+          ? `chiave NVIDIA rifiutata (${res.status}): controlla NVIDIA_API_KEY sul server`
+          : res.status === 404 || res.status === 410
+            ? `modello ${model} non più disponibile gratis (${res.status})`
+            : `errore NVIDIA ${res.status} su ${model}`;
+      const err = new Error(detail) as Error & { status?: number };
+      err.status = res.status;
+      throw err;
+    }
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
+    };
+    const content = data.choices?.[0]?.message?.content;
+    const text = (typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.map((part) => part.text ?? '').join('')
+        : '').trim();
+    if (!text) throw new Error(`NVIDIA ${model}: risposta vuota.`);
+    return text;
+  } finally {
+    releaseNvidiaSlot();
+  }
+}
+
+// One entry point for every agent LLM call: NVIDIA chain first when its key
+// is present, Gemini as fallback. Honest combined error, never any secret.
+export async function generateAiText(
+  prompt: string,
+  systemInstruction: string,
+  timeoutMs = 20_000,
+  opts: { geminiWebSearch?: boolean } = {},
+): Promise<AiTextResult> {
+  const deadline = Date.now() + timeoutMs;
+  const errors: string[] = [];
+
+  if (isNvidiaConfigured()) {
+    for (const model of getNvidiaModels()) {
+      if (Date.now() > deadline - 500) break;
+      try {
+        const text = await callNvidiaModel(model, prompt, systemInstruction, deadline);
+        return { text, provider: 'nvidia', model, sources: [] };
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        errors.push(err instanceof Error ? err.message : String(err));
+        // 429/401/403 are account-wide: other models will fail the same way.
+        if (status === 429 || status === 401 || status === 403) break;
+      }
+    }
+  }
+
+  const ai = createGeminiClient();
+  if (ai) {
+    const remaining = Math.max(1_000, deadline - Date.now());
+    const interaction = await Promise.race([
+      ai.interactions.create({
+        model: 'gemini-helium',
+        input: prompt,
+        system_instruction: systemInstruction,
+        ...(opts.geminiWebSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
+        store: false,
+      }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini timeout')), remaining)),
+    ]);
+    const text = (interaction.output_text ?? '').trim();
+    if (!text) throw new Error('Risposta AI vuota dal server.');
+    return { text, provider: 'gemini', model: 'gemini-helium', sources: extractUrlCitations(interaction.steps) };
+  }
+
+  if (!isNvidiaConfigured()) {
+    throw new Error('Nessun motore AI configurato sul server: imposta NVIDIA_API_KEY (gratis) o GEMINI_API_KEY nelle variabili del server.');
+  }
+  throw new Error(`Motore AI non disponibile adesso: ${errors.join(' | ') || 'timeout'}. Riprova tra qualche secondo.`);
 }
 
 export interface GroundedSource {
@@ -82,7 +262,6 @@ export async function runAiStudyWithSearch(
   customQuery?: string | null,
 ): Promise<AiStudyResult> {
   const publicCtx = await fetchRealPublicStudyContext(book, customQuery);
-  const ai = createGeminiClient();
 
   const marketCtx = sampleMarket?.price
     ? `Contesto reale attuale: ${sampleMarket.symbol} = ${sampleMarket.price} (${sampleMarket.source}, stato ${sampleMarket.status}).`
@@ -91,7 +270,7 @@ export async function runAiStudyWithSearch(
     ? `Fonte pubblica recuperata adesso (${publicCtx.sourceLabel}): "${publicCtx.title}" (${publicCtx.url}) — Sintesi reale: ${publicCtx.summary}`
     : '';
 
-  if (ai) {
+  if (activeAiProvider() !== 'none') {
     try {
       const prompt = [
         `Sei ${agent.name} (${agent.role}, reparto ${agent.department}), un AI Trading Agent di un ufficio trading quantitativo serio.`,
@@ -116,20 +295,16 @@ export async function runAiStudyWithSearch(
         .filter(Boolean)
         .join('\n');
 
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: 'Sei un ricercatore quantitativo AI rigoroso e trasparente. Rispondi solo con fatti verificabili e fonti reali.',
-          tools: [{ type: 'google_search' }],
-          store: false,
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini study timeout (>9s)')), 9000)),
-      ]);
+      const aiResult = await generateAiText(
+        prompt,
+        'Sei un ricercatore quantitativo AI rigoroso e trasparente. Rispondi solo con fatti verificabili e fonti reali.',
+        25_000,
+        { geminiWebSearch: true },
+      );
 
-      const text = (interaction.output_text ?? '').trim();
+      const text = aiResult.text;
       if (text) {
-        const sources = extractUrlCitations(interaction.steps);
+        const sources = aiResult.sources;
         const pick = (label: string): string => {
           const regex = new RegExp(`^${label}:\\s*(.+)$`, 'im');
           return (text.match(regex)?.[1] ?? '').trim();
@@ -233,8 +408,7 @@ export async function runAgentCollaborationTurnAi(params: {
     ? `${focusSnap.symbol}: prezzo ${focusSnap.price} (${focusSnap.status}, 24h ${focusSnap.change24hPct ?? 'N/D'}%, trend 1h ${focusSnap.mtf[0]?.trend ?? 'N/D'}, RSI ${focusSnap.mtf[0]?.rsi14 ?? 'N/D'}, ATR ${focusSnap.mtf[0]?.atr14 ?? 'N/D'})`
     : 'Nessun feed mercato specifico selezionato.';
 
-  const ai = createGeminiClient();
-  if (ai) {
+  if (activeAiProvider() !== 'none') {
     try {
       const prompt = [
         `Simula uno scambio operativo BREVE, reale e professionale tra due AI Trading Agents della Intelligence City (possono fare domande, contestare prove, ammettere limiti o errori passati):`,
@@ -253,17 +427,13 @@ export async function runAgentCollaborationTurnAi(params: {
         `MEMORIA: <1 frase sintetica di conclusione verificabile da salvare nella memoria condivisa>`,
       ].join('\n');
 
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: 'Sei un coordinatore di team quantitativo serio. Solo fatti veri dal DB, zero invenzioni, italiano chiaro.',
-          store: false,
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Collab timeout')), 5000)),
-      ]);
+      const aiResult = await generateAiText(
+        prompt,
+        'Sei un coordinatore di team quantitativo serio. Solo fatti veri dal DB, zero invenzioni, italiano chiaro.',
+        20_000,
+      );
 
-      const text = (interaction.output_text ?? '').trim();
+      const text = aiResult.text;
       const pick = (lbl: string) => (text.match(new RegExp(`^${lbl}:\\s*(.+)$`, 'im'))?.[1] ?? '').trim();
       const message = pick('MESSAGGIO');
       const reply = pick('RISPOSTA');
@@ -312,10 +482,6 @@ export async function runOwnerChatReply(
   directiveSummary?: string,
   executionReport?: string,
 ): Promise<{ text: string; speakerName: string; speakerId: string; sources: GroundedSource[] }> {
-  const ai = createGeminiClient();
-  if (!ai) {
-    throw new Error('GEMINI_API_KEY non configurata sul server. Impossibile generare risposta AI.');
-  }
 
   const openMarkets = state.markets.filter((m) => m.status === 'APERTO' && m.price !== null);
   const closedMarkets = state.markets.filter((m) => m.status === 'CHIUSO');
@@ -386,23 +552,17 @@ export async function runOwnerChatReply(
     .filter(Boolean)
     .join('\n');
 
-  const interaction = await ai.interactions.create({
-    model: 'gemini-helium',
-    input: prompt,
-    system_instruction: 'Rispondi esclusivamente basandoti sui dati reali, memoria persistente e dialoghi forniti nel prompt. Zero invenzioni, zero promesse di guadagno.',
-    store: false,
-  });
-
-  const text = (interaction.output_text ?? '').trim();
-  if (!text) {
-    throw new Error('Risposta AI vuota dal server.');
-  }
+  const aiResult = await generateAiText(
+    prompt,
+    'Rispondi esclusivamente basandoti sui dati reali, memoria persistente e dialoghi forniti nel prompt. Zero invenzioni, zero promesse di guadagno.',
+    28_000,
+  );
 
   return {
-    text,
+    text: aiResult.text,
     speakerName: `${speaker.name} (${speaker.role})`,
     speakerId: speaker.id,
-    sources: extractUrlCitations(interaction.steps),
+    sources: aiResult.sources,
   };
 }
 
@@ -415,8 +575,7 @@ export async function runAgentMeetingSummary(state: PersistentDbState): Promise<
   const recentStudies = state.studies.slice(0, 4).map((s) => `${s.agentName}: ${s.title} (${s.outcome})`).join(' | ');
   const highNews = state.news.filter((n) => n.riskImpact === 'ALTO').map((n) => n.title).slice(0, 3);
 
-  const ai = createGeminiClient();
-  if (ai) {
+  if (activeAiProvider() !== 'none') {
     try {
       const prompt = [
         `Riassumi una riunione operativa breve e concreta tra i ${activeAgents.length} AI Trading Agents attivi della Intelligence City (in particolare Chief, Risk Manager, Watchdog, Quant Researcher, Backtest Engineer, Portfolio Manager e Auditor).`,
@@ -430,17 +589,13 @@ export async function runAgentMeetingSummary(state: PersistentDbState): Promise<
         `Produci un verbale reale di massimo 5 punti brevi in italiano semplice: (1) Stato mercati, (2) Stato rischio e blocchi, (3) Cosa studiare/migliorare, (4) Collaborazione tra agenti, (5) Problemi da segnalare al proprietario. Non promettere guadagni.`,
       ].join('\n');
 
-      const interaction = await Promise.race([
-        ai.interactions.create({
-          model: 'gemini-helium',
-          input: prompt,
-          system_instruction: 'Sei il segretario AI di un comitato di rischio e ricerca trading. Zero teatro, solo fatti misurati dal database.',
-          store: false,
-        }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Meeting timeout')), 7000)),
-      ]);
+      const aiResult = await generateAiText(
+        prompt,
+        'Sei il segretario AI di un comitato di rischio e ricerca trading. Zero teatro, solo fatti misurati dal database.',
+        20_000,
+      );
 
-      const text = (interaction.output_text ?? '').trim();
+      const text = aiResult.text;
       if (text) return text;
     } catch {
       // Fall back to real deterministic meeting minutes below
