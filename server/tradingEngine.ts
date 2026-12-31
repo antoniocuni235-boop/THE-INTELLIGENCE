@@ -437,6 +437,9 @@ export function refreshAgentMotivation(state: PersistentDbState): void {
 }
 
 export function serializeOfficeState(state: PersistentDbState): OfficeStateResponse {
+  state.config.paperSimulationRiskPct = Math.min(2, Math.max(0.25, state.config.paperSimulationRiskPct ?? state.config.maxRiskPerTradePct));
+  state.config.maxRiskPerTradePct = Math.min(2, Math.max(0.25, state.config.maxRiskPerTradePct));
+  state.config.realMoneyLocked = true;
   const activeAgents = state.agents.filter((a) => !a.fired && !a.poweredOff).length;
   const firedAgents = state.agents.filter((a) => a.fired).length;
   const poweredOffAgents = state.agents.filter((a) => a.poweredOff && !a.fired).length;
@@ -969,10 +972,14 @@ export async function runStudyCycle(
   studyInFlight = true;
   try {
 
+  const studyCounts = new Map<string, number>();
+  for (const study of state.studies) studyCounts.set(study.agentId, (studyCounts.get(study.agentId) ?? 0) + 1);
   const agent =
     (requestedAgentId ? usable.find((a) => a.id === requestedAgentId) : undefined) ??
-    usable.find((a) => a.id === 'quant_researcher') ??
-    usable[state.studies.length % usable.length];
+    [...usable].sort((a, b) =>
+      ((studyCounts.get(a.id) ?? 0) + a.studyCount) - ((studyCounts.get(b.id) ?? 0) + b.studyCount) ||
+      a.name.localeCompare(b.name),
+    )[0];
 
   const queryMatchBook =
     customQuery && customQuery.trim().length >= 3
@@ -986,15 +993,35 @@ export async function runStudyCycle(
       : undefined;
 
   // Pick a matching or uncompleted book
+  const specialtyText = `${agent.role} ${agent.department} ${agent.specialties.join(' ')}`.toLowerCase();
+  const categoryBySpecialty = /rischio|audit|governance/.test(specialtyText)
+    ? 'Rischio'
+    : /macro|news|sentiment/.test(specialtyText)
+      ? 'Macro'
+      : /mql5|execution|ingegneria/.test(specialtyText)
+        ? 'Microstruttura'
+        : /psicologia|comportament/.test(specialtyText)
+          ? 'Psicologia'
+          : /statistica|quant|backtest|machine|deep/.test(specialtyText)
+            ? 'Quant & Backtest'
+            : null;
   const book =
     (requestedBookId ? REAL_LIBRARY_CATALOG.find((b) => b.id === requestedBookId) : undefined) ??
     queryMatchBook ??
+    REAL_LIBRARY_CATALOG.find((b) => categoryBySpecialty && b.category.includes(categoryBySpecialty) && !agent.booksCompletedIds.includes(b.id)) ??
     REAL_LIBRARY_CATALOG.find((b) => !agent.booksCompletedIds.includes(b.id)) ??
     REAL_LIBRARY_CATALOG[state.studies.length % REAL_LIBRARY_CATALOG.length];
 
-  const collaborators = usable
+  const collaboratorOffset = state.studies.length % Math.max(1, usable.length);
+  const collaborators = [...usable]
     .filter((a) => a.id !== agent.id)
-    .filter((a) => a.id === 'librarian' || a.id === 'backtest_eng' || a.id === 'study_coach' || a.id === 'risk_manager')
+    .sort((a, b) => {
+      const score = (x: Agent) =>
+        (x.department !== agent.department ? 0 : 2) +
+        ((studyCounts.get(x.id) ?? 0) + x.studyCount) * 0.1 +
+        ((usable.indexOf(x) + collaboratorOffset) % usable.length) * 0.001;
+      return score(a) - score(b);
+    })
     .slice(0, 3);
 
   const sampleMarket =
@@ -1275,7 +1302,7 @@ export function closePaperTradesByDirective(
 export async function runStandaloneBacktest(
   state: PersistentDbState,
   symbol: string,
-  timeframe: '1h' | '4h' | '1d',
+  timeframe: '15m' | '1h' | '4h' | '1d',
   strategyKey: BacktestStrategyKey,
 ): Promise<BacktestMetrics> {
   const names: Record<BacktestStrategyKey, string> = {
@@ -1302,7 +1329,7 @@ export async function runStandaloneBacktest(
     category: 'STUDIO',
     agentId: 'backtest_eng',
     agentName: 'Alessandro Neri (Backtest Engineer)',
-    message: `Backtest OOS ${symbol} ${timeframe} (${metrics.strategyName}): ${metrics.tradesCount} trade, Net ${metrics.netReturnPct}%, DD ${metrics.maxDrawdownPct}%, Verdetto: ${metrics.verdict}.`,
+    message: `Backtest OOS ${symbol} ${timeframe} (${metrics.strategyName}): ${metrics.candlesCount} candele, ${metrics.tradesCount} trade, Net ${metrics.netReturnPct}%, DD ${metrics.maxDrawdownPct}%, Verdetto: ${metrics.verdict}.`,
   });
   appendAgentMemory(
     state,
@@ -1370,28 +1397,15 @@ export function buildPendingRiskConfirmation(
   requestedPct: number,
   requestedBy: 'CHAT' | 'PANNELLO',
 ): PendingRiskConfirmation {
-  const clamped = Math.max(0.25, Math.min(100, Number(requestedPct.toFixed(2))));
-  const isExtreme = clamped >= 50;
-  const isHigh = clamped >= 3;
-  const severity: PendingRiskConfirmation['severity'] = isExtreme
-    ? 'ESTREMO'
-    : isHigh
-      ? 'ALTO'
-      : 'NORMALE';
-  const warning = isExtreme
-    ? `AVVISO PERICOLO ESTREMO (${clamped}%): un solo stop loss in simulazione può azzerare metà o l’intero capitale virtuale. Applicato SOLO a simulazioni PAPER; MT5 Demo resta bloccato a max 2% e soldi reali bloccati.`
-    : isHigh
-      ? `Rischio elevato (${clamped}%): possibile forte drawdown nelle simulazioni PAPER. MT5 Demo resta comunque hard-capped a max 2% per trade.`
-      : `Rischio prudenziale (${clamped}%) per simulazione PAPER. Confermi l’aggiornamento?`;
-
+  const clamped = Math.max(0.25, Math.min(2, Number(requestedPct.toFixed(2))));
   return {
     id: `rconf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     requestedAt: new Date().toISOString(),
     requestedRiskPct: clamped,
     targetScope: 'PAPER_SIMULATION',
-    effectiveMt5RiskPct: Math.min(2.0, clamped),
-    severity,
-    warningMessage: warning,
+    effectiveMt5RiskPct: clamped,
+    severity: clamped >= 1.5 ? 'ALTO' : 'NORMALE',
+    warningMessage: `Guardia rischio: massimo 2% per trade (richiesta ricondotta a ${clamped}%). Solo PAPER/MT5 Demo, soldi reali bloccati. Confermi?`,
     sourceCommand: requestedBy,
   };
 }
@@ -1399,7 +1413,7 @@ export function buildPendingRiskConfirmation(
 export async function compareAllStrategies(
   state: PersistentDbState,
   symbol: string,
-  timeframe: '1h' | '4h' | '1d',
+  timeframe: '15m' | '1h' | '4h' | '1d',
 ): Promise<BacktestMetrics[]> {
   const stratList: Array<{ key: BacktestStrategyKey; name: string }> = [
     { key: 'ema_cross_trend', name: 'EMA 12/34 Trend Cross' },

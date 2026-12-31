@@ -166,7 +166,7 @@ export function runOutOfSampleBacktest(
   const roundTripCostPct = spreadPct + slippagePct + commissionPct * 2;
   const testedAt = options.nowIso ?? new Date().toISOString();
 
-  if (candles.length < 100) {
+  if (candles.length < 200) {
     return {
       symbol: options.symbol,
       timeframe: options.timeframe,
@@ -184,7 +184,7 @@ export function runOutOfSampleBacktest(
       commissionPct,
       sharpeApprox: null,
       verdict: 'NON PROVATO',
-      verdictReason: `Candele insufficienti (${candles.length} < 100) per split fuori campione serio.`,
+      verdictReason: `Candele insufficienti (${candles.length} < 200) per split fuori campione serio.`,
       source: options.source,
       testedAt,
     };

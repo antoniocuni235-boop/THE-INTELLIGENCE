@@ -203,6 +203,9 @@ function mergeAgentsWithV2Roster(existing: Agent[]): Agent[] {
       personality: fresh.personality,
       visual: {
         ...ag.visual,
+        presentation: fresh.visual.presentation,
+        hairStyle: fresh.visual.hairStyle,
+        tie: fresh.visual.tie,
         deskIndex: fresh.visual.deskIndex,
       },
     };
@@ -301,7 +304,7 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
       ...DEFAULT_CONFIG,
       ...(parsed.config ?? {}),
       maxRiskPerTradePct: Math.min(2.0, Math.max(0.25, Number(parsed.config?.maxRiskPerTradePct ?? 1.0))),
-      paperSimulationRiskPct: Math.min(100, Math.max(0.25, Number(parsed.config?.paperSimulationRiskPct ?? 1.0))),
+      paperSimulationRiskPct: Math.min(2, Math.max(0.25, Number(parsed.config?.paperSimulationRiskPct ?? 1.0))),
       realMoneyLocked: true,
     },
   };

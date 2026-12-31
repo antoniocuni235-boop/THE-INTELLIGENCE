@@ -64,7 +64,7 @@ function SectionTitle({ icon, children, aside }: { icon: React.ReactNode; childr
         {icon}
         {children}
       </h3>
-      {aside && <span className="font-mono text-[10px] text-zinc-400">{aside}</span>}
+      {aside && <span className="font-mono text-[11px] leading-relaxed text-zinc-400">{aside}</span>}
     </div>
   );
 }
@@ -109,7 +109,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>(null);
   // Limiti righe renderizzate: DOM leggero sopra la scena 3D, scroll interno.
   const model = useMemo(
-    () => buildAgentOfficeModel(state, { agentTasks: 12, communications: 8, operations: 8, leaderboard: 8 }),
+    () => buildAgentOfficeModel(state, { agentTasks: 8, communications: 5, operations: 6, leaderboard: 6 }),
     [state],
   );
   const { evidence, projects, agentTasks, communications, operations, leaderboard, pnl } = model;
@@ -123,7 +123,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
 
   const panelClass = (side: 'left' | 'right') =>
     // Mobile: pannello tra toggle e dock camera (bottom-16), mai sopra chat/camera.
-    `pointer-events-auto absolute top-11 bottom-12 z-20 w-[min(88vw,340px)] flex-col overflow-hidden rounded-xl border border-[#D4AF37]/30 bg-[#050505]/95 text-zinc-100 shadow-md lg:top-12 lg:bottom-3 lg:flex lg:w-[288px] xl:w-[324px] ${
+    `pointer-events-auto absolute top-11 bottom-28 z-20 w-[min(92vw,360px)] flex-col overflow-hidden rounded-xl border border-[#D4AF37]/30 bg-[#050505]/95 text-zinc-100 shadow-md lg:top-12 lg:bottom-24 lg:flex lg:w-[320px] xl:w-[356px] ${
       side === 'left' ? 'left-2 sm:left-3' : 'right-2 sm:right-3'
     } ${mobilePanel === side ? 'flex' : 'hidden'}`;
 
@@ -131,7 +131,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
     <div className="flex items-start justify-between gap-2 border-b border-[#D4AF37]/25 bg-[#D4AF37]/10 px-3 py-2.5">
       <div className="min-w-0">
         <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-[#F3D27A]">{title}</h2>
-        <p className="truncate text-[10px] text-zinc-400">{subtitle}</p>
+        <p className="break-words text-[11px] leading-relaxed text-zinc-400">{subtitle}</p>
       </div>
       <button
         type="button"
@@ -155,16 +155,16 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
       >
         <span className="flex items-center gap-1.5">
           <span className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT[task.status]}`} aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
+          <span className="min-w-0 flex-1 break-words text-xs font-semibold text-white">
             {task.codeNumber ? `${task.codeNumber} ` : ''}
             {task.name}
           </span>
           <AgentBadges isFocused={focusedAgentId === task.agentId} isChatTarget={chatTargetId === task.agentId} />
         </span>
-        <span className="mt-0.5 block truncate text-[10px] text-zinc-400">
+        <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-zinc-400">
           {task.role} · {task.department} · {task.status} · {task.currentZone}
         </span>
-        <span className="mt-1 line-clamp-2 block text-[11px] leading-snug text-zinc-200">{task.currentTask}</span>
+        <span className="mt-1 block text-xs leading-relaxed text-zinc-200">{task.currentTask}</span>
         <span className="mt-1 block font-mono text-[10px] text-zinc-500">
           studi {task.studyCount} · agg. {formatTime(task.updatedAt)}
         </span>
@@ -201,7 +201,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
       {/* SINISTRO: progetti / progresso prove / task agenti */}
       <aside id="agent-office-panel-left" className={panelClass('left')} aria-label="Progetti, progresso prove e task agenti">
         {panelHeader('left', 'Progetti & Prove', `${model.activeAgents}/${model.totalAgents} agenti attivi · dati reali`)}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 [scrollbar-width:thin]">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3.5 py-3.5 [scrollbar-width:thin]">
           <section aria-label="Progresso prove" className="space-y-2">
             <SectionTitle icon={<Activity className="h-3.5 w-3.5" />} aside={`${evidence.pct.toFixed(1)}%`}>
               Progresso prove
@@ -210,7 +210,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
             <div className="grid grid-cols-2 gap-1.5">
               {evidence.components.map((component) => (
                 <div key={component.key} className="rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1.5">
-                  <div className="truncate text-[10px] text-zinc-400">{component.label}</div>
+                  <div className="break-words text-[11px] leading-relaxed text-zinc-400">{component.label}</div>
                   <div className="font-mono text-xs font-semibold text-white">
                     {component.count}
                     <span className="text-zinc-500">/{component.target}</span>
@@ -219,7 +219,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                 </div>
               ))}
             </div>
-            <p className="text-[10px] leading-snug text-zinc-500">{evidence.formulaLabel}</p>
+            <p className="text-[11px] leading-relaxed text-zinc-500">{evidence.formulaLabel}</p>
           </section>
 
           <section aria-label="Progetti strategia" className="space-y-2">
@@ -235,7 +235,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                 {projects.map((project) => (
                   <li key={project.key} className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">{project.label}</span>
+                      <span className="min-w-0 flex-1 break-words text-xs font-semibold text-white">{project.label}</span>
                       {project.isActiveStrategy && (
                         <span className="shrink-0 rounded bg-[#D4AF37] px-1 py-px text-[9px] font-bold text-black">ATTIVA</span>
                       )}
@@ -246,7 +246,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                     <div className="mt-1.5">
                       <ProgressBar pct={project.progressPct} label={`Progresso prove ${project.label}`} />
                     </div>
-                    <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[10px] text-zinc-400">
+                    <div className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px] leading-relaxed text-zinc-400">
                       <span>{project.status}</span>
                       <span>
                         chiusi {project.closedTrades} ({project.wins}V/{project.losses}P)
@@ -255,7 +255,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                       <span className={pnlClass(project.netPnlEur)}>PnL {formatEur(project.netPnlEur)}</span>
                       <span>{project.lastBacktestPf === null ? 'backtest: nessuno' : `PF backtest ${project.lastBacktestPf.toFixed(2)}`}</span>
                     </div>
-                    <p className="mt-1 text-[10px] leading-snug text-zinc-500">
+                    <p className="mt-1 text-[11px] leading-relaxed text-zinc-500">
                       Prove: {project.backtestPoints}/40 backtest + {project.paperPoints.toFixed(0)}/60 campione PAPER (
                       {project.closedTrades}/{PROJECT_PAPER_TRADE_TARGET} chiusi) · verdetto {project.lastBacktestVerdict}
                     </p>
@@ -277,7 +277,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
       {/* DESTRO: comunicazioni / operazioni / PnL leaderboard */}
       <aside id="agent-office-panel-right" className={panelClass('right')} aria-label="Comunicazioni, operazioni e classifica PnL">
         {panelHeader('right', 'Operazioni & PnL', `verdetto metodo: ${pnl.verdict} · PAPER`)}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3 [scrollbar-width:thin]">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-3.5 py-3.5 [scrollbar-width:thin]">
           <section aria-label="Comunicazioni" className="space-y-2">
             <SectionTitle icon={<MessagesSquare className="h-3.5 w-3.5" />} aside={`${communications.length} di ${state.messages.length + state.agentDialogues.length}`}>
               Comunicazioni
@@ -299,12 +299,12 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                         >
                           {row.kind}
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white">{row.headline}</span>
+                        <span className="min-w-0 flex-1 break-words text-[11px] font-semibold text-white">{row.headline}</span>
                         <span className="shrink-0 font-mono text-[10px] text-zinc-500">{formatTime(row.timestamp)}</span>
                       </span>
-                      <span className="mt-1 line-clamp-3 block text-[11px] leading-snug text-zinc-200">{row.text}</span>
+                      <span className="mt-1 block text-xs leading-relaxed text-zinc-200">{row.text}</span>
                       {row.reply && (
-                        <span className="mt-1 line-clamp-2 block border-l-2 border-[#D4AF37]/50 pl-2 text-[11px] leading-snug text-zinc-400">
+                        <span className="mt-1 block border-l-2 border-[#D4AF37]/50 pl-2 text-[11px] leading-snug text-zinc-400">
                           {row.reply}
                         </span>
                       )}
@@ -358,14 +358,14 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                       >
                         {operation.kind === 'TRADE_PAPER' ? 'PAPER' : 'DECISIONE'}
                       </span>
-                      <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white">{operation.headline}</span>
+                      <span className="min-w-0 flex-1 break-words text-[11px] font-semibold text-white">{operation.headline}</span>
                       {operation.pnlEur !== null && (
                         <span className={`shrink-0 font-mono text-[11px] font-semibold ${pnlClass(operation.pnlEur)}`}>
                           {formatEur(operation.pnlEur)}
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-zinc-400">{operation.detail}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-zinc-400">{operation.detail}</p>
                     <p className="mt-0.5 font-mono text-[10px] text-zinc-600">{formatTime(operation.timestamp)}</p>
                   </li>
                 ))}
@@ -404,11 +404,11 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                         <span className="flex items-center gap-2">
                           <span className="w-6 shrink-0 text-center font-mono text-sm font-bold text-[#D4AF37]">#{row.rank}</span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-semibold text-white">
+                            <span className="block break-words text-xs font-semibold text-white">
                               {row.codeNumber ? `${row.codeNumber} ` : ''}
                               {row.name}
                             </span>
-                            <span className="block truncate text-[10px] text-zinc-400">
+                            <span className="block break-words text-[11px] leading-relaxed text-zinc-400">
                               {row.role} · {row.measuredTrades} trade attribuiti
                             </span>
                           </span>
@@ -424,7 +424,7 @@ export function AgentOfficePanels({ state, focusedAgentId, chatTargetId, onAgent
                     </li>
                   ))}
                 </ul>
-                <p className="font-mono text-[10px] leading-snug text-zinc-500">
+                <p className="font-mono text-[11px] leading-relaxed text-zinc-500">
                   Attribuito: {formatEur(pnl.attributedPnlEur)} su {pnl.attributedTrades} trade / {pnl.attributedAgents} agenti ·
                   Totale PAPER {formatEur(pnl.totalPaperPnlEur)} (resto non attribuito)
                 </p>

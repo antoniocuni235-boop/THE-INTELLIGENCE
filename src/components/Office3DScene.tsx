@@ -49,7 +49,7 @@ import {
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
 import { officeAudio } from './officeAudio';
-import { clampTooltip, cleanTooltipText, estimateTooltipHeight, findOfficePath, separateAgents } from '../shared/liveRealism';
+import { clampTooltip, estimateTooltipHeight, findOfficePath, isPointBlocked, separateAgents } from '../shared/liveRealism';
 
 interface Office3DSceneProps {
   agents: Agent[];
@@ -155,7 +155,7 @@ function measuredPaperPnl(ag: Agent): { label: string; tone: 'pos' | 'neg' | 'no
 function briefAgentTask(ag: Agent): string {
   if (ag.fired) return 'Licenziato — inattivo';
   if (ag.poweredOff) return 'Spento — inattivo';
-  return cleanTooltipText(ag.currentTask || 'In attesa di compito', 42);
+  return ag.currentTask || 'In attesa di compito';
 }
 
 /**
@@ -324,7 +324,6 @@ interface NpcRig {
   rightLeg: THREE.Group;
   leftShin: THREE.Group;
   rightShin: THREE.Group;
-  statusDot: THREE.Mesh;
   hitMesh: THREE.Mesh;
   homePos: THREE.Vector3;
   homeRotY: number;
@@ -573,7 +572,7 @@ function buildRealisticHumanRig(
   }
 
   // Tie: knot + tapered blade + brass clip
-  if (agent.visual.tie) {
+  if (agent.visual.tie && agent.visual.presentation !== 'female') {
     const tieMat = new THREE.MeshPhysicalMaterial({
       color: agent.visual.tie, roughness: 0.42, sheen: 0.8, sheenColor: agent.visual.tie, sheenRoughness: 0.45,
     });
@@ -885,13 +884,6 @@ function buildRealisticHumanRig(
   headset.visible = deskIdx % 3 === 0;
   head.add(headset);
 
-  // Small status bead with brass ring above the head (static, no pulse)
-  const statusDot = new THREE.Mesh(
-    new THREE.SphereGeometry(0.034, 10, 8),
-    new THREE.MeshBasicMaterial({ color: '#22C55E' }),
-  );
-  statusDot.position.set(0, 1.9, 0);
-
   // Invisible raycast proxy for crisp clicking without stalling pointermove
   const hitMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.4, 0.4, 1.95, 8),
@@ -900,7 +892,7 @@ function buildRealisticHumanRig(
   hitMesh.position.y = 0.98;
   hitMesh.userData = { agentId: agent.id };
 
-  body.add(leftLeg, rightLeg, leftArm, rightArm, neck, head, statusDot);
+  body.add(leftLeg, rightLeg, leftArm, rightArm, neck, head);
   root.add(hitMesh);
 
   const slot = DESK_SLOTS[deskIdx % DESK_SLOTS.length];
@@ -931,7 +923,6 @@ function buildRealisticHumanRig(
     rightLeg,
     leftShin,
     rightShin,
-    statusDot,
     hitMesh,
     homePos,
     homeRotY: slot.rotY,
@@ -1109,7 +1100,7 @@ export function Office3DScene({
     });
   }, [markets, paperTrades, studies, agentDialogues, news, mt5StatusLabel, mt5Connected, mt5AccountMode, profitLounge]);
 
-  const applyPreset = (key: CameraPresetKey) => {
+  const applyPreset = (key: CameraPresetKey, instant = false) => {
     setActivePreset(key);
     onClearFocusAgent?.();
     // Fresh copy per flight: reusing the preset object would carry stale
@@ -1123,6 +1114,9 @@ export function Office3DScene({
       pos: [...p.pos],
       target: [...p.target],
       toFov: p.fov ?? BASE_FOV,
+      duration: instant ? 0.001 : undefined,
+      arc: instant ? 0 : undefined,
+      curve: instant ? 0 : undefined,
     };
   };
 
@@ -1303,7 +1297,7 @@ export function Office3DScene({
     keyLight.position.set(12, 24, 18);
     if (renderer.shadowMap.enabled) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(lowPower ? 1024 : 2048, lowPower ? 1024 : 2048);
+      keyLight.shadow.mapSize.set(lowPower ? 1024 : 1536, lowPower ? 1024 : 1536);
       keyLight.shadow.camera.left = -22;
       keyLight.shadow.camera.right = 22;
       keyLight.shadow.camera.top = 18;
@@ -1323,16 +1317,16 @@ export function Office3DScene({
     }
 
     // Localized hero accent lights (tiered, see above)
-    const tradingGlow = new THREE.PointLight('#dbeafe', 2.4, 26, 1.4);
+    const tradingGlow = new THREE.PointLight('#dbeafe', 1.65, 24, 1.5);
     tradingGlow.position.set(0.0, 5.5, -5.5);
     scene.add(tradingGlow);
     if (!isMobile || portraitMobile) {
-      const loungeWarm = new THREE.PointLight('#ffdca2', portraitMobile ? 2.7 : 3.4, 22, 1.35);
+      const loungeWarm = new THREE.PointLight('#ffdca2', portraitMobile ? 2.0 : 2.45, 22, 1.35);
       loungeWarm.position.set(-10.0, 4.8, 6.8);
       scene.add(loungeWarm);
     }
     if (!lowPower || portraitMobile) {
-      const academyBlue = new THREE.PointLight('#38bdf8', portraitMobile ? 2.9 : 3.8, 22, 1.35);
+      const academyBlue = new THREE.PointLight('#38bdf8', portraitMobile ? 2.1 : 2.6, 22, 1.35);
       academyBlue.position.set(9.6, 3.8, 7.0);
       scene.add(academyBlue);
     }
@@ -1684,7 +1678,7 @@ export function Office3DScene({
       titleSize: 72,
     });
     const heroWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(11.4, 4.5),
+      new THREE.PlaneGeometry(10.3, 4.05),
       new THREE.MeshBasicMaterial({ map: heroWallTex }),
     );
     heroWall.position.set(-0.4, 2.8, -11.74);
@@ -1707,7 +1701,7 @@ export function Office3DScene({
     scene.add(candlesWall);
 
     // 5. Tall Backlit Walnut Bookshelf (top-right corner)
-    const northShelf = buildBacklitBookshelf(4.6, 4.8);
+    const northShelf = buildBacklitBookshelf(3.5, 3.55);
     northShelf.position.set(14.8, 0, -11.5);
     scene.add(northShelf);
 
@@ -1775,8 +1769,8 @@ export function Office3DScene({
     const screenCache = new Map<MonitorAppKind, THREE.MeshBasicMaterial>();
     (['mt5', 'tradingview', 'quant', 'database', 'ai', 'mql5', 'news', 'backtest'] as MonitorAppKind[]).forEach((k) => {
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 288;
+      c.width = isMobile ? 640 : 768;
+      c.height = isMobile ? 360 : 432;
       drawMonitorAppScreen(c, k, markets, paperTrades, studies, news, mt5StatusLabel);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -1879,8 +1873,8 @@ export function Office3DScene({
     loungeSignTex.colorSpace = THREE.SRGBColorSpace;
     loungeSignTex.anisotropy = screenAniso;
     liveCanvasesRef.current.loungeSign = { canvas: loungeSignCanvas, tex: loungeSignTex };
-    const loungeSignW = portraitMobile ? 7.2 : 8.6;
-    const loungeSignX = portraitMobile ? -8.15 : -9.5;
+    const loungeSignW = portraitMobile ? 6.3 : 7.6;
+    const loungeSignX = portraitMobile ? -8.6 : -9.5;
     const loungeSign = new THREE.Mesh(
       new THREE.PlaneGeometry(loungeSignW, 2.05),
       new THREE.MeshBasicMaterial({ map: loungeSignTex }),
@@ -1951,7 +1945,7 @@ export function Office3DScene({
     bistro2.position.set(-2.6, 0, 10.1);
     scene.add(bistro1, bistro2);
 
-    const loungeShelf = buildBacklitBookshelf(2.8, 3.4);
+    const loungeShelf = buildBacklitBookshelf(2.35, 2.95);
     loungeShelf.position.set(-4.2, 0, 2.5);
     scene.add(loungeShelf);
 
@@ -1971,8 +1965,8 @@ export function Office3DScene({
       h: 240,
       titleSize: 64,
     });
-    const acadSignW = portraitMobile ? 8.7 : 10.8;
-    const acadSignX = portraitMobile ? 8.35 : 9.6;
+    const acadSignW = portraitMobile ? 7.3 : 9.2;
+    const acadSignX = portraitMobile ? 8.9 : 9.6;
     const acadSign = new THREE.Mesh(
       new THREE.PlaneGeometry(acadSignW, 1.45),
       new THREE.MeshBasicMaterial({ map: acadSignTex }),
@@ -1990,22 +1984,23 @@ export function Office3DScene({
     matrixTex.anisotropy = screenAniso;
     liveCanvasesRef.current.researchMatrix = { canvas: matrixCanvas, tex: matrixTex };
     const matrixWall = new THREE.Mesh(
-      new THREE.PlaneGeometry(11.6, 2.25),
+      new THREE.PlaneGeometry(10.4, 2.05),
       new THREE.MeshBasicMaterial({ map: matrixTex }),
     );
     matrixWall.position.set(9.6, 1.5, 2.28);
     scene.add(matrixWall);
-    addScreenFrame(11.6, 2.25, 9.6, 1.5, 2.28, 0);
+    addScreenFrame(10.4, 2.05, 9.6, 1.5, 2.28, 0);
 
     // Hero Glowing Holographic Earth Globe on tiered illuminated pedestal + volumetric cyan cone
     const { group: globeGroup, earth: globeEarth, ring1: globeRing1, ring2: globeRing2 } = buildHolographicEarthGlobe(maxAniso);
     globeGroup.position.set(9.6, 0, 7.0);
+    globeGroup.scale.setScalar(0.68);
     const volCone = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.65, 2.35, 3.6, 24, 1, true),
+      new THREE.CylinderGeometry(0.45, 1.55, 2.7, 24, 1, true),
       new THREE.MeshBasicMaterial({
         color: '#38bdf8',
         transparent: true,
-        opacity: 0.065,
+        opacity: 0.025,
         side: THREE.DoubleSide,
         depthWrite: false,
       }),
@@ -2015,10 +2010,10 @@ export function Office3DScene({
     scene.add(globeGroup);
 
     // Flanking Tall Backlit Bookshelves + Illuminated Strategy Whiteboard
-    const acadShelfL = buildBacklitBookshelf(3.4, 3.9);
+    const acadShelfL = buildBacklitBookshelf(2.75, 3.15);
     acadShelfL.position.set(1.9, 0, 4.4);
     acadShelfL.rotation.y = Math.PI / 2;
-    const acadShelfR = buildBacklitBookshelf(4.2, 4.0);
+    const acadShelfR = buildBacklitBookshelf(3.15, 3.25);
     acadShelfR.position.set(17.4, 0, 4.8);
     acadShelfR.rotation.y = -Math.PI / 2;
     scene.add(acadShelfL, acadShelfR);
@@ -2256,10 +2251,32 @@ export function Office3DScene({
         }
         const rig = rigs.find((r) => r.agentId === focusId);
         if (rig) {
-          _v1.set(rig.root.position.x + 2.8, 3.2, rig.root.position.z + 3.6);
-          _v2.set(rig.root.position.x, 1.35, rig.root.position.z);
-          camera.position.lerp(_v1, 1 - Math.exp(-3.5 * dt));
-          controls.target.lerp(_v2, 1 - Math.exp(-4.5 * dt));
+          const slot = DESK_SLOTS[rig.deskIndex % DESK_SLOTS.length];
+          const seatedAtDesk = rig.seated && rig.waypoints.length === 0;
+          const targetX = seatedAtDesk ? (rig.root.position.x + slot.x) / 2 : rig.root.position.x;
+          const targetZ = seatedAtDesk ? (rig.root.position.z + slot.z) / 2 : rig.root.position.z;
+          const facing = seatedAtDesk ? slot.rotY : rig.root.rotation.y;
+          // Candidate cameras behind/side of agent (never through north wall/floor):
+          // choose first inside room and outside furniture obstacles.
+          const offsets = [Math.PI, Math.PI * 0.78, -Math.PI * 0.78, Math.PI * 0.55, -Math.PI * 0.55, Math.PI * 0.3, -Math.PI * 0.3, 0];
+          let chosen: THREE.Vector3 | null = null;
+          for (const off of offsets) {
+            const a = facing + off;
+            const dist = isMobile ? 4.6 : 4.1;
+            const cand = new THREE.Vector3(
+              THREE.MathUtils.clamp(targetX + Math.sin(a) * dist, -16.2, 16.2),
+              2.55,
+              THREE.MathUtils.clamp(targetZ + Math.cos(a) * dist, -10.7, 11.2),
+            );
+            if (!isPointBlocked({ x: cand.x, z: cand.z }, undefined, 0.25)) { chosen = cand; break; }
+          }
+          _v1.copy(chosen ?? new THREE.Vector3(
+            THREE.MathUtils.clamp(targetX + 2.4, -16.2, 16.2), 3.1,
+            THREE.MathUtils.clamp(targetZ + 3.2, -10.7, 11.2),
+          ));
+          _v2.set(targetX, seatedAtDesk ? 1.18 : 1.3, targetZ);
+          camera.position.lerp(_v1, 1 - Math.exp(-3.2 * dt));
+          controls.target.lerp(_v2, 1 - Math.exp(-4.2 * dt));
         }
       } else if (desiredPresetRef.current) {
         // Cinematic dolly: smootherstep ease, crane arc + slight lateral
@@ -2271,7 +2288,7 @@ export function Office3DScene({
           p.fromFov = camera.fov;
           p.t = 0;
           const dist = p.fromPos.distanceTo(_v1.set(...p.pos));
-          p.duration = p.duration ?? THREE.MathUtils.clamp(dist * 0.14, 1.4, 2.6);
+          p.duration = p.duration ?? THREE.MathUtils.clamp(dist * 0.11, 1.0, 1.9);
           p.arc = p.arc ?? THREE.MathUtils.clamp(dist * 0.055, 0.5, 1.8);
           p.curve = p.curve ?? THREE.MathUtils.clamp(dist * 0.03, 0.2, 0.9);
           // Lateral curve direction: horizontal perpendicular of travel
@@ -2312,21 +2329,12 @@ export function Office3DScene({
       const loungeUnlocked = Boolean(loungeRef.current?.unlocked);
       if (!pausedRef.current) {
         const sep = separateAgents(rigs.map(r=>({id:r.agentId,x:r.root.position.x,z:r.root.position.z,vx:r.waypoints[0]?r.waypoints[0].x-r.root.position.x:0,vz:r.waypoints[0]?r.waypoints[0].z-r.root.position.z:0})));
-        sep.forEach((q,i)=>{ if(rigs[i].waypoints.length){rigs[i].root.position.x=q.x;rigs[i].root.position.z=q.z;} });
+        sep.forEach((q,i)=>{ if(rigs[i].waypoints.length && !isPointBlocked({x:q.x,z:q.z}, undefined, 0.18)){rigs[i].root.position.x=q.x;rigs[i].root.position.z=q.z;} });
       }
 
       rigs.forEach((rig, idx) => {
         const ag = curAgents.find((a) => a.id === rig.agentId);
         if (!ag) return;
-
-        // Status indicator tint
-        const dotMat = rig.statusDot.material as THREE.MeshBasicMaterial;
-        if (ag.fired || ag.poweredOff) dotMat.color.set('#64748B');
-        else if (ag.status === 'studia') dotMat.color.set('#38BDF8');
-        else if (ag.status === 'riunione') dotMat.color.set('#F59E0B');
-        else if (ag.status === 'pausa') dotMat.color.set('#A78BFA');
-        else dotMat.color.set('#22C55E');
-        dotMat.color.multiplyScalar(1.3); // HDR bead: catches desktop bloom
 
         // React immediately to owner directive or zone change
         if (ag.directive?.issuedAt !== rig.lastDirectiveStamp || ag.currentZone !== rig.lastZone) {
@@ -2367,7 +2375,9 @@ export function Office3DScene({
               rig.missionCycle += 1;
               const cycle = rig.missionCycle;
               const mot = ag.motivation;
-              const pick = mot?.nextZone==='profit_lounge' && loungeUnlocked ? 'LOUNGE'
+              const awayCount = rigs.filter((r) => r.agentId !== rig.agentId && (r.waypoints.length > 0 || r.mission !== 'DESK')).length;
+              const pick = awayCount >= 10 ? 'DESK'
+                : mot?.nextZone==='profit_lounge' && loungeUnlocked ? 'LOUNGE'
                 : mot?.nextZone==='biblioteca' ? 'EXPLORE'
                 : mot?.nextZone==='riunioni' ? 'EXEC'
                 : mot?.nextZone==='mercati' ? 'WORLD_WALL'
@@ -2583,7 +2593,7 @@ export function Office3DScene({
         const w = renderer.domElement.clientWidth;
         const h = renderer.domElement.clientHeight;
         const mobileLayout = isMobile || isSoftwareGl || w < 820;
-        const labelCap = mobileLayout ? 3 : 12;
+        const labelCap = mobileLayout ? 2 : 6;
         const maxLabelDist = mobileLayout ? 42 : 46;
         const agentById = new Map(curAgents.map((a) => [a.id, a]));
         interface Candidate {
@@ -2622,11 +2632,11 @@ export function Office3DScene({
           const { ag, kind } = cand;
           const expanded = kind === 'hover' || kind === 'focus';
           const speechText = activeSpeechId === ag.id && latestDlg
-            ? cleanTooltipText(latestDlg.message, 88)
+            ? latestDlg.message
             : undefined;
           const tipW = expanded || kind === 'speech'
-            ? Math.min(mobileLayout ? 212 : 228, Math.max(140, w - 16))
-            : mobileLayout ? 122 : 166;
+            ? Math.min(mobileLayout ? 232 : 252, Math.max(170, w - 16))
+            : mobileLayout ? 178 : 204;
           const pnl = measuredPaperPnl(ag);
           const details = expanded
             ? [
@@ -2636,11 +2646,15 @@ export function Office3DScene({
                 pnl.detail,
               ].filter(Boolean)
             : undefined;
-          // Base 80 = name/role/task (1 line each) + PnL wrapping to 2 lines.
+          const linesFor = (text: string, charsPerLine: number) => Math.max(1, Math.ceil(text.length / charsPerLine));
           const detailLines = details
-            ? details.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / (tipW / 5.4))), 0)
+            ? details.reduce((sum, line) => sum + linesFor(line, tipW / 5.4), 0)
             : 0;
-          const tipH = 80
+          const tipH = 18
+            + linesFor(`${ag.codeNumber ?? ''} ${ag.name}`, tipW / 6) * 15
+            + linesFor(ag.role, tipW / 5.4) * 13
+            + linesFor(ag.currentTask || '', tipW / 5.4) * 13
+            + linesFor(pnl.label, tipW / 5.4) * 13
             + (details ? detailLines * 13 + 10 : 0)
             + (speechText ? estimateTooltipHeight(speechText, tipW) - 36 : 0);
           // Reserve top NPC badge + bottom camera dock.
@@ -2653,7 +2667,7 @@ export function Office3DScene({
           const overlaps = rects.some((r) =>
             rect.x < r.x + r.w + 4 && rect.x + rect.w + 4 > r.x
             && rect.y < r.y + r.h + 4 && rect.y + rect.h + 4 > r.y);
-          if (overlaps && cand.priority === 3) continue;
+          if (overlaps && cand.priority !== 0) continue;
           rects.push(rect);
           next.push({
             id: ag.id,
@@ -2766,17 +2780,17 @@ export function Office3DScene({
                     : 'bg-[#0f172a]/88 border-[#475569] text-white'
             }`}
           >
-            <div className="font-semibold truncate">
+            <div className="font-semibold break-words">
               {lb.code ? `${lb.code} ` : ''}{lb.name}
             </div>
-            <div className="text-[10px] text-[#94a3b8] truncate">{lb.role}</div>
-            <div className="text-[10px] text-[#cbd5e1] truncate">{lb.task}</div>
+            <div className="text-[10px] text-[#94a3b8] break-words">{lb.role}</div>
+            <div className="text-[10px] text-[#cbd5e1] break-words">{lb.task}</div>
             <div className={`text-[10px] font-semibold leading-snug ${
               lb.pnlTone === 'pos' ? 'text-[#4ade80]' : lb.pnlTone === 'neg' ? 'text-[#f87171]' : 'text-[#fbbf24]'
             }`}>
               {lb.pnlLabel}
             </div>
-            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug line-clamp-3 break-words [overflow-wrap:anywhere]">{lb.text}</div>}
+            {lb.text && <div className="mt-0.5 text-[10px] text-[#bae6fd] leading-snug break-words [overflow-wrap:anywhere]">{lb.text}</div>}
             {lb.details && (
               <div className="mt-1 border-t border-white/15 pt-1 space-y-0.5">
                 {lb.details.map((line) => (
@@ -2838,7 +2852,7 @@ export function Office3DScene({
             </button>
             <button
               type="button"
-              onClick={() => applyPreset('overview')}
+              onClick={() => applyPreset('overview', true)}
               className="p-1.5 rounded-md bg-[#162235] text-[#cbd5e1] hover:bg-[#1f314c]"
               aria-label="Reimposta camera 3D"
             >

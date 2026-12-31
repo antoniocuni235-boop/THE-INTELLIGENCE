@@ -9,8 +9,8 @@ interface LibraryViewProps {
   agents: Agent[];
   markets: MarketSnapshot[];
   onStartStudy: (agentId?: string, bookId?: string) => Promise<void>;
-  onRunBacktest: (symbol: string, timeframe: '1h' | '4h' | '1d', strategyKey: BacktestStrategyKey) => Promise<BacktestMetrics | null>;
-  onCompareStrategies: (symbol: string, timeframe: '1h' | '4h' | '1d') => Promise<BacktestMetrics[]>;
+  onRunBacktest: (symbol: string, timeframe: '15m' | '1h' | '4h' | '1d', strategyKey: BacktestStrategyKey) => Promise<BacktestMetrics | null>;
+  onCompareStrategies: (symbol: string, timeframe: '15m' | '1h' | '4h' | '1d') => Promise<BacktestMetrics[]>;
   busy: boolean;
 }
 
@@ -27,7 +27,7 @@ export function LibraryView({
   const [selectedCategory, setSelectedCategory] = useState<string>('Tutte');
   const [selectedAgentId, setSelectedAgentId] = useState<string>('quant_researcher');
   const [btSymbol, setBtSymbol] = useState<string>('BTCUSD');
-  const [btTimeframe, setBtTimeframe] = useState<'1h' | '4h' | '1d'>('1h');
+  const [btTimeframe, setBtTimeframe] = useState<'15m' | '1h' | '4h' | '1d'>('1h');
   const [btStrategy, setBtStrategy] = useState<BacktestStrategyKey>('regime_adaptive_combo');
   const [btResult, setBtResult] = useState<BacktestMetrics | null>(null);
   const [cmpResults, setCmpResults] = useState<BacktestMetrics[]>([]);
@@ -132,9 +132,10 @@ export function LibraryView({
             <select
               id="bt-tf"
               value={btTimeframe}
-              onChange={(e) => setBtTimeframe(e.target.value as '1h' | '4h' | '1d')}
+              onChange={(e) => setBtTimeframe(e.target.value as '15m' | '1h' | '4h' | '1d')}
               className="w-full px-3 py-2 text-sm border border-[#CBD5E1] rounded-md bg-white"
             >
+              <option value="15m">15m</option>
               <option value="1h">1h</option>
               <option value="4h">4h</option>
               <option value="1d">1d</option>
@@ -171,7 +172,7 @@ export function LibraryView({
               </div>
               <span
                 className={`font-mono text-xs font-semibold ${
-                  btResult.verdict === 'CANDIDATO PAPER'
+                  btResult.verdict === 'CANDIDATO PAPER' && btResult.tradesCount > 0
                     ? 'text-[#15803D]'
                     : btResult.verdict === 'SCARTATO'
                       ? 'text-[#B91C1C]'
@@ -221,7 +222,7 @@ export function LibraryView({
             )}
 
             <p className="text-xs text-[#475569]">
-              {btResult.verdictReason} · Fonte: {btResult.source} · Candele: {btResult.candlesCount} (IS {btResult.inSampleCount} / OOS {btResult.outOfSampleCount}).
+              {btResult.tradesCount === 0 ? 'NON PROVATO: 0 trade OOS, nessun successo. ' : ''}{btResult.verdictReason} · Fonte completa: {btResult.source} · Candele: {btResult.candlesCount} (IS {btResult.inSampleCount} / OOS {btResult.outOfSampleCount}).
             </p>
           </div>
         )}
@@ -246,12 +247,12 @@ export function LibraryView({
                   <tr key={r.strategyName} className="hover:bg-[#F8FAFC]">
                     <td className="px-3 py-2 font-sans font-semibold text-[#0F172A]">{r.strategyName}</td>
                     <td className="px-3 py-2">{r.tradesCount}</td>
-                    <td className={r.netReturnPct >= 0 ? 'px-3 py-2 text-[#15803D] font-semibold' : 'px-3 py-2 text-[#B91C1C] font-semibold'}>{r.netReturnPct}%</td>
+                    <td className={r.tradesCount === 0 ? 'px-3 py-2 text-[#B45309] font-semibold' : r.netReturnPct >= 0 ? 'px-3 py-2 text-[#15803D] font-semibold' : 'px-3 py-2 text-[#B91C1C] font-semibold'}>{r.netReturnPct}%</td>
                     <td className="px-3 py-2">{r.profitFactor ?? 'N/A'}</td>
                     <td className="px-3 py-2">{r.sortinoApprox ?? 'N/A'}</td>
                     <td className="px-3 py-2">{r.maxDrawdownPct}%</td>
                     <td className="px-3 py-2">{r.monteCarlo ? `${r.monteCarlo.p05ReturnPct}% / ${r.monteCarlo.p95ReturnPct}%` : 'N/A'}</td>
-                    <td className="px-3 py-2 font-sans font-semibold">{r.verdict}</td>
+                    <td className={`px-3 py-2 font-sans font-semibold ${r.tradesCount === 0 ? 'text-[#B45309]' : ''}`}>{r.tradesCount === 0 ? 'NON PROVATO (0 trade)' : r.verdict}</td>
                   </tr>
                 ))}
               </tbody>
@@ -288,7 +289,7 @@ export function LibraryView({
                 <p className="text-[#475569]"><strong>Ipotesi:</strong> {s.hypothesis}</p>
                 {s.backtestSummary && (
                   <p className="text-xs font-mono text-[#0F172A] tabular-nums">
-                    Backtest OOS ({s.backtestSummary.symbol} {s.backtestSummary.timeframe}): {s.backtestSummary.tradesCount} trade · Net {s.backtestSummary.netReturnPct}% · DD {s.backtestSummary.maxDrawdownPct}% · PF {s.backtestSummary.profitFactor ?? 'N/A'} · Verdetto: {s.backtestSummary.verdict}
+                    Backtest OOS ({s.backtestSummary.symbol} {s.backtestSummary.timeframe}, {s.backtestSummary.candlesCount} candele, fonte {s.backtestSummary.source}): {s.backtestSummary.tradesCount} trade · Net {s.backtestSummary.netReturnPct}% · DD {s.backtestSummary.maxDrawdownPct}% · PF {s.backtestSummary.profitFactor ?? 'N/A'} · Verdetto: {s.backtestSummary.verdict}
                   </p>
                 )}
                 {s.collaborators.length > 0 && (

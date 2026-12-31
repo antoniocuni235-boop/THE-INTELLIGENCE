@@ -40,6 +40,7 @@ interface Mt5AndRulesViewProps {
   onConfirmRisk: () => Promise<void>;
   onCancelRisk: () => Promise<void>;
   onToggleKillSwitch: () => Promise<void>;
+  adminUnlocked?: boolean;
   busy: boolean;
 }
 
@@ -56,6 +57,7 @@ export function Mt5AndRulesView({
   onConfirmRisk,
   onCancelRisk,
   onToggleKillSwitch,
+  adminUnlocked = false,
   busy,
 }: Mt5AndRulesViewProps) {
   const [capital, setCapital] = useState(config.paperCapitalEur);
@@ -178,7 +180,10 @@ export function Mt5AndRulesView({
 
   const paperSimRisk = config.paperSimulationRiskPct ?? config.maxRiskPerTradePct;
   const checklist = mt5.verificationChecklist ?? [];
-  const passedChecks = checklist.filter((c) => c.passed).length;
+  const criticalChecks = checklist.filter((c) => c.critical);
+  const internalChecks = checklist.filter((c) => !c.critical);
+  const criticalPassed = criticalChecks.filter((c) => c.passed).length;
+  const internalPassed = internalChecks.filter((c) => c.passed).length;
 
   return (
     <div className="space-y-6">
@@ -209,7 +214,7 @@ export function Mt5AndRulesView({
               Soldi reali: <strong className="text-[#B91C1C]">BLOCCATI PERMANENTE</strong>.
             </p>
           </div>
-          <button
+          {adminUnlocked && <button
             type="button"
             disabled={busy}
             onClick={onToggleKillSwitch}
@@ -221,18 +226,18 @@ export function Mt5AndRulesView({
           >
             <OctagonX className="w-4 h-4" />
             {killSwitchActive ? 'Disattiva Kill Switch' : 'Kill Switch Emergenza'}
-          </button>
+          </button>}
         </div>
 
-        {/* Presets 0.25% .. 100% */}
-        <div className="space-y-2">
+        {/* Presets rischio max 2%, solo Admin */}
+        {adminUnlocked ? <div className="space-y-2">
           <div className="text-xs font-semibold text-[#334155]">
             Preset rapidi rischio simulazione PAPER (richiede sempre conferma esplicita):
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {PAPER_RISK_PRESETS.map((pct) => {
-              const isDanger = pct >= 50;
-              const isHigh = pct >= 3 && pct < 50;
+              const isDanger = pct >= 2;
+              const isHigh = pct >= 1.5 && pct < 2;
               const isCurrent = Math.abs(paperSimRisk - pct) < 0.001;
               return (
                 <button
@@ -260,7 +265,7 @@ export function Mt5AndRulesView({
                 id="custom-risk-input"
                 type="number"
                 min={0.25}
-                max={100}
+                max={2}
                 step={0.25}
                 value={customRisk}
                 onChange={(e) => setCustomRisk(e.target.value)}
@@ -276,10 +281,10 @@ export function Mt5AndRulesView({
               </button>
             </div>
           </div>
-        </div>
+        </div> : <p className="text-xs text-[#64748B]">Controlli rischio/Kill Switch nascosti senza Admin. Chat, mercati, studio e backtest restano disponibili senza token.</p>}
 
         {/* Pending Risk Confirmation Gate */}
-        {pendingRiskConfirmation && (
+        {pendingRiskConfirmation && adminUnlocked && (
           <div
             className={`p-4 rounded-md border space-y-2.5 ${
               pendingRiskConfirmation.severity === 'ESTREMO'
@@ -336,15 +341,15 @@ export function Mt5AndRulesView({
               {mt5.lastCheckedAt ? ` · Verifica: ${mt5.lastCheckedAt.slice(0, 19).replace('T', ' ')} UTC` : ''}
             </p>
           </div>
-          <button
+          {adminUnlocked && <button
             type="button"
             disabled={busy}
             onClick={onTestMt5}
             className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-[#0F172A] text-white hover:bg-[#1E293B] disabled:opacity-50 whitespace-nowrap"
           >
             <PlugZap className="w-4 h-4" />
-            Test connessione MT5
-          </button>
+            Test connessione MT5 Admin
+          </button>}
         </div>
 
         <p className="text-sm text-[#334155] bg-[#F8FAFC] border border-[#E2E8F0] rounded-md p-3">
@@ -428,7 +433,7 @@ export function Mt5AndRulesView({
                 Checklist Verifica Pre-Demo Obbligatoria (10 controlli)
               </h3>
               <span className="font-mono text-xs font-semibold text-[#1E3A5F] tabular-nums">
-                {passedChecks}/{checklist.length} OK
+                Critici bridge/conto {criticalPassed}/{criticalChecks.length} · controlli interni {internalPassed}/{internalChecks.length} · {mt5.connected ? 'MT5 DEMO VERIFICATO' : 'NON COLLEGATO'}
               </span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
@@ -440,7 +445,7 @@ export function Mt5AndRulesView({
                     <XCircle className="w-4 h-4 text-[#B91C1C] shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0">
-                    <div className="font-semibold text-[#0F172A]">{item.label}</div>
+                    <div className="font-semibold text-[#0F172A]">{item.label}{item.critical ? ' · CRITICO' : ''}</div>
                     <div className="text-[#64748B]">{item.detail}</div>
                   </div>
                 </div>
@@ -513,7 +518,7 @@ export function Mt5AndRulesView({
           </div>
           <div>
             <label htmlFor="lot-rp" className="block text-xs font-medium text-[#475569] mb-1">Rischio %</label>
-            <input id="lot-rp" type="number" step="0.25" value={lotRiskPct} onChange={(e) => setLotRiskPct(e.target.value)} className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded" />
+            <input id="lot-rp" type="number" min="0.25" max="2" step="0.25" value={lotRiskPct} onChange={(e) => setLotRiskPct(e.target.value)} className="w-full px-2.5 py-2 text-xs font-mono border border-[#CBD5E1] rounded" />
           </div>
           <div>
             <label htmlFor="lot-sl" className="block text-xs font-medium text-[#475569] mb-1">Distanza SL (pt)</label>
@@ -569,28 +574,28 @@ export function Mt5AndRulesView({
         <form onSubmit={handleSave} className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-4 items-end">
           <div>
             <label htmlFor="cfg-cap" className="block text-xs font-medium text-[#475569] mb-1">Capitale PAPER (€)</label>
-            <input id="cfg-cap" type="number" min={500} max={1000000} step={100} value={capital} onChange={(e) => setCapital(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
+            <input disabled={!adminUnlocked} id="cfg-cap" type="number" min={500} max={1000000} step={100} value={capital} onChange={(e) => setCapital(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
           </div>
           <div>
             <label htmlFor="cfg-risk" className="block text-xs font-medium text-[#475569] mb-1">Rischio max MT5 (%)</label>
-            <input id="cfg-risk" type="number" min={0.25} max={2.0} step={0.25} value={maxRisk} onChange={(e) => setMaxRisk(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
+            <input disabled={!adminUnlocked} id="cfg-risk" type="number" min={0.25} max={2.0} step={0.25} value={maxRisk} onChange={(e) => setMaxRisk(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
           </div>
           <div>
             <label htmlFor="cfg-pos" className="block text-xs font-medium text-[#475569] mb-1">Max posizioni aperte</label>
-            <input id="cfg-pos" type="number" min={1} max={12} value={maxPos} onChange={(e) => setMaxPos(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
+            <input disabled={!adminUnlocked} id="cfg-pos" type="number" min={1} max={12} value={maxPos} onChange={(e) => setMaxPos(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
           </div>
           <div>
             <label htmlFor="cfg-stop" className="block text-xs font-medium text-[#475569] mb-1">Daily stop max (%)</label>
-            <input id="cfg-stop" type="number" min={1} max={6} step={0.5} value={dailyStop} onChange={(e) => setDailyStop(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
+            <input disabled={!adminUnlocked} id="cfg-stop" type="number" min={1} max={6} step={0.5} value={dailyStop} onChange={(e) => setDailyStop(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
           </div>
           <div>
             <label htmlFor="cfg-cd" className="block text-xs font-medium text-[#475569] mb-1">Cooldown perdite (min)</label>
-            <input id="cfg-cd" type="number" min={15} max={1440} step={15} value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
+            <input disabled={!adminUnlocked} id="cfg-cd" type="number" min={15} max={1440} step={15} value={cooldown} onChange={(e) => setCooldown(Number(e.target.value))} className="w-full px-3 py-2 text-sm font-mono border border-[#CBD5E1] rounded-md" />
           </div>
           <div className="sm:col-span-3 lg:col-span-5">
-            <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md bg-[#1E3A5F] text-white hover:bg-[#162C49] disabled:opacity-50">
+            <button type="submit" disabled={busy || !adminUnlocked} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md bg-[#1E3A5F] text-white hover:bg-[#162C49] disabled:opacity-50">
               <Save className="w-4 h-4" />
-              Salva regole rischio
+              {adminUnlocked ? 'Salva regole rischio Admin' : 'Salvataggio solo Admin'}
             </button>
           </div>
         </form>

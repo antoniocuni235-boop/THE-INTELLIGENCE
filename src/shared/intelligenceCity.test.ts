@@ -68,7 +68,7 @@ test('evaluateProfitLoungeAccess enforces real verified profit and risk rules', 
   assert.equal(loss.stateLabel, 'SOSPESO');
 });
 
-test('calculateMt5LotSize computes exact risk-adjusted volume and warns on 50%-100%', () => {
+test('calculateMt5LotSize computes exact risk-adjusted volume and caps risk at 2% and warns', () => {
   const normal = calculateMt5LotSize({
     equity: 10000,
     riskPct: 1,
@@ -89,7 +89,7 @@ test('calculateMt5LotSize computes exact risk-adjusted volume and warns on 50%-1
     tickValue: 10,
     contractSize: 100000,
   });
-  assert.ok(extreme.warning && extreme.warning.includes('ESTREMA'));
+  assert.ok(extreme.warning && extreme.warning.includes('max 2%'));
 });
 
 test('classifyMemoryCategory assigns 6 structured layers cleanly', () => {
@@ -132,4 +132,7 @@ test('computeAgentEvaluation and 10-point MT5 checklist return structured metric
     [],
   );
   assert.equal(checklist.length, 10);
+  assert.equal(checklist.filter((item) => item.critical).length, 2);
+  assert.ok(checklist.filter((item) => item.critical).every((item) => !item.passed));
+  assert.equal(checklist.find((item) => item.label.toLowerCase().includes('feed'))?.passed, false);
 });

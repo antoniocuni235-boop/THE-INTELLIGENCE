@@ -20,7 +20,7 @@ import type {
 } from './types';
 import { calculateDailyPnlEur, HARD_MAX_RISK_PCT } from './riskEngine';
 
-export const PAPER_RISK_PRESETS = [0.25, 0.5, 1, 2, 3, 5, 10, 20, 50, 100] as const;
+export const PAPER_RISK_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
 
 export function classifyMemoryCategory(text: string, fallback: MemoryCategory = 'EPISODIC'): MemoryCategory {
   const s = text.toLowerCase();
@@ -79,7 +79,7 @@ export function evaluateProfitLoungeAccess(
   const netClosedPnlEur = Number(closed.reduce((acc, t) => acc + t.pnlEur, 0).toFixed(2));
   const dailyPnlEur = Number(calculateDailyPnlEur(trades, nowMs).toFixed(2));
   const riskViolationsCount = trades.filter(
-    (t) => !(t.stopLoss > 0) || !(t.takeProfit > 0) || t.riskPct > Math.max(HARD_MAX_RISK_PCT, config.paperSimulationRiskPct ?? HARD_MAX_RISK_PCT),
+    (t) => !(t.stopLoss > 0) || !(t.takeProfit > 0) || t.riskPct > HARD_MAX_RISK_PCT,
   ).length;
   const rewardRuleSummary =
     'Accesso solo con PnL netto chiuso verificato > 0 €, perdita giornaliera assente e 0 violazioni di rischio/stop loss.';
@@ -216,7 +216,7 @@ export function computeAgentEvaluation(
  */
 export function calculateMt5LotSize(input: Mt5LotCalcInput): Mt5LotCalcResult {
   const equity = Number.isFinite(input.equity) && input.equity > 0 ? input.equity : 0;
-  const riskPct = Number.isFinite(input.riskPct) ? Math.max(0.1, Math.min(100, input.riskPct)) : 1;
+  const riskPct = Number.isFinite(input.riskPct) ? Math.max(0.1, Math.min(HARD_MAX_RISK_PCT, input.riskPct)) : 1;
   const slDist = Number.isFinite(input.slDistancePrice) && input.slDistancePrice > 0 ? input.slDistancePrice : 0;
   const tickSize = Number.isFinite(input.tickSize) && input.tickSize > 0 ? input.tickSize : 0.0001;
   const tickValue = Number.isFinite(input.tickValue) && input.tickValue > 0 ? input.tickValue : 10;
@@ -246,10 +246,8 @@ export function calculateMt5LotSize(input: Mt5LotCalcInput): Mt5LotCalcResult {
   let warning: string | null = null;
   if (lots < 0.01) {
     warning = 'Volume calcolato inferiore a 0.01 lotti: trade bloccato per evitare rischio eccessivo rispetto all’equity.';
-  } else if (riskPct >= 50) {
-    warning = 'MODALITÀ ESTREMA (50%-100%): consentita SOLO in simulazione PAPER, mai inviabile a MT5 reale o demo.';
-  } else if (riskPct > HARD_MAX_RISK_PCT) {
-    warning = `Rischio ${riskPct}% superiore al limite di sicurezza MT5 (${HARD_MAX_RISK_PCT}%): MT5 resta bloccato al ${HARD_MAX_RISK_PCT}%.`;
+  } else if (input.riskPct > HARD_MAX_RISK_PCT) {
+    warning = `Rischio richiesto ${input.riskPct}% bloccato: calcolo ricondotto al massimo ${HARD_MAX_RISK_PCT}% (max ${HARD_MAX_RISK_PCT}%).`;
   }
 
   return {
@@ -274,21 +272,23 @@ export function buildMt5VerificationChecklist(
       id: 'chk_conn',
       label: '1. Connessione bridge MT5',
       passed: mt5.connected,
-      detail: mt5.connected ? `Connesso (${mt5.statusLabel})` : 'In attesa di MT5_BRIDGE_URL + token attivo',
+      critical: true,
+      detail: mt5.connected ? `Connesso (${mt5.statusLabel})` : 'CRITICO BLOCCATO: bridge MT5 non collegato',
     },
     {
       id: 'chk_account',
       label: '2. Lettura conto DEMO',
       passed: mt5.connected && mt5.accountMode === 'DEMO' && mt5.accountSummary !== null,
+      critical: true,
       detail: mt5.accountSummary
         ? `${mt5.accountSummary.server} · Saldo ${mt5.accountSummary.balance} ${mt5.accountSummary.currency}`
-        : 'Nessun conto MT5 verificato ancora',
+        : 'CRITICO BLOCCATO: nessun conto DEMO MT5 verificato',
     },
     {
       id: 'chk_prices',
-      label: '3. Dati prezzi Bid/Ask/Feed',
-      passed: mt5.connected || true,
-      detail: mt5.connected ? 'Prezzi terminale sincronizzati' : 'Feed pubblici Binance/Yahoo attivi per PAPER',
+      label: '3. Dati prezzi Bid/Ask/Feed MT5',
+      passed: mt5.connected,
+      detail: mt5.connected ? 'Prezzi terminale sincronizzati' : 'Feed MT5 assente; feed pubblici separati solo per PAPER',
     },
     {
       id: 'chk_lots',

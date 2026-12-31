@@ -812,7 +812,7 @@ export function drawMonitorAppScreen(
   const w = canvas.width;
   const h = canvas.height;
   const u = w / 512; // design unit: screens are authored at 512x288, scaled for walls
-  const F = (size: number, weight = 600) => `${weight} ${Math.max(9, size * u)}px "IBM Plex Mono", ui-monospace, monospace`;
+  const F = (size: number, weight = 600) => `${weight} ${Math.max(11, size * 1.18 * u)}px "IBM Plex Mono", ui-monospace, monospace`;
   const titles: Record<MonitorAppKind, string> = {
     mt5: `MT5 TERMINAL · ${mt5Status}`,
     tradingview: 'TRADINGVIEW · LIVE CHART',
@@ -904,8 +904,8 @@ export function drawMonitorAppScreen(
     ctx.font = F(11, 800);
     ctx.fillStyle = '#7DD3FC';
     ctx.fillText('WATCHLIST', X + 10 * u, Y + 16 * u);
-    markets.slice(0, 7).forEach((m, i) => {
-      const y = Y + (42 + i * 27) * u;
+    markets.slice(0, 6).forEach((m, i) => {
+      const y = Y + (44 + i * 31) * u;
       ctx.font = F(11, 700);
       ctx.fillStyle = '#E2E8F0';
       ctx.fillText(m.symbol, X + 10 * u, y);
@@ -1635,7 +1635,7 @@ export function buildHolographicEarthGlobe(maxAniso: number): {
   const pGeo = new THREE.BufferGeometry();
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
   const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({
-    color: '#7dd3fc', size: 0.035, transparent: true, opacity: 0.75, depthWrite: false,
+    color: '#7dd3fc', size: 0.035, transparent: true, opacity: 0.42, depthWrite: false,
     blending: THREE.AdditiveBlending, sizeAttenuation: true,
   }));
   group.add(particles);
@@ -2473,9 +2473,9 @@ export function buildProfessionalWorkstation(
 
   // Triple monitors: centre larger, sides angled inward, thin bezels, chin logo LED
   const monitors: Array<{ x: number; w: number; h: number; ry: number; mat: THREE.Material }> = [
-    { x: -0.68, w: 0.62, h: 0.4, ry: 0.34, mat: screenMats[1] },
-    { x: 0, w: 0.74, h: 0.44, ry: 0, mat: screenMats[0] },
-    { x: 0.68, w: 0.62, h: 0.4, ry: -0.34, mat: screenMats[2] },
+    { x: -0.7, w: 0.66, h: 0.43, ry: 0.34, mat: screenMats[1] },
+    { x: 0, w: 0.84, h: 0.5, ry: 0, mat: screenMats[0] },
+    { x: 0.7, w: 0.66, h: 0.43, ry: -0.34, mat: screenMats[2] },
   ];
   monitors.forEach((mon, i) => {
     const holder = new THREE.Group();
@@ -2483,6 +2483,13 @@ export function buildProfessionalWorkstation(
     holder.rotation.y = mon.ry;
     holder.rotation.x = -0.04;
     const bezel = new THREE.Mesh(box(`bezel${i}`, mon.w, mon.h, 0.035), _wsMats.blackMetal);
+    const rearPanel = new THREE.Mesh(
+      box(`rearPanel${i}`, mon.w * 0.82, mon.h * 0.72, 0.012),
+      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.38, metalness: 0.55 }),
+    );
+    rearPanel.position.z = 0.024;
+    const rearLed = new THREE.Mesh(box(`rearLed${i}`, mon.w * 0.5, 0.012, 0.006), ledMat);
+    rearLed.position.set(0, -mon.h * 0.3, 0.032);
     bezel.castShadow = true;
     const scr = new THREE.Mesh(
       wsGeo(`screen${i}`, () => new THREE.PlaneGeometry(mon.w - 0.035, mon.h - 0.035)),
@@ -2492,7 +2499,7 @@ export function buildProfessionalWorkstation(
     scr.rotation.y = Math.PI;
     const chin = new THREE.Mesh(box('chinLed', 0.05, 0.008, 0.006), ledMat);
     chin.position.set(0, -mon.h / 2 + 0.012, -0.02);
-    holder.add(bezel, scr, chin);
+    holder.add(bezel, rearPanel, rearLed, scr, chin);
     if (full) {
       // Rear vent slots + VESA plate + subtle screen-glass sheen
       for (let v = 0; v < 4; v++) {

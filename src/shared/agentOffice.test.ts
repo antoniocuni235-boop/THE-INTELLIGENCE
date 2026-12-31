@@ -239,6 +239,11 @@ test('modello completo: 0 attribuiti resta onesto, comunicazioni e operazioni or
       maxDrawdownEur: 0,
       maxDrawdownPct: 0,
       netPnlEur: 5,
+      realizedGrossPnlEur: 5,
+      unrealizedGrossPnlEur: -1,
+      realizedNetPnlEur: 5,
+      unrealizedNetPnlEur: -1,
+      totalNetPnlEur: 4,
       totalCostsEur: 0,
       expectancyEur: 5,
       verdict: 'NON PROVATO',
@@ -259,11 +264,34 @@ test('modello completo: 0 attribuiti resta onesto, comunicazioni e operazioni or
   assert.deepEqual(model.leaderboard, [], 'nessun trade attribuito => classifica vuota');
   assert.equal(model.pnl.attributedTrades, 0);
   assert.equal(model.pnl.attributedPnlEur, 0);
-  assert.equal(model.pnl.totalPaperPnlEur, 5, 'totale PAPER resta separato, non ripartito');
+  assert.equal(model.pnl.totalPaperPnlEur, 4, 'totale PAPER resta separato, non ripartito');
   assert.equal(model.communications[0].kind, 'DIALOGO', 'più recente prima');
   assert.equal(model.communications[0].agentId, 'a1');
   assert.equal(model.communications[1].agentId, 'a1', 'target chat cliccabile');
   assert.equal(model.operations[0].kind, 'DECISIONE');
   assert.equal(model.agentTasks[0].agentId, 'a1', 'attivi prima di pausa');
   assert.equal(model.activeAgents, 2);
+});
+
+test('veto log raggruppa duplicati per simbolo/direzione/motivo', () => {
+  const state = {
+    agents: [agent({})], studies: [], paperTrades: [], messages: [], agentDialogues: [],
+    decisions: [decision({ id: 'd1' }), decision({ id: 'd2', timestamp: '2026-12-31T02:00:00.000Z' })],
+    strategyStats: [],
+    performance: {
+      totalClosedTrades: 0, openTrades: 0, wins: 0, losses: 0, winRatePct: 0,
+      profitFactor: null, maxDrawdownEur: 0, maxDrawdownPct: 0, netPnlEur: 0,
+      realizedGrossPnlEur: 0, unrealizedGrossPnlEur: 0, realizedNetPnlEur: 0,
+      unrealizedNetPnlEur: 0, totalNetPnlEur: 0, totalCostsEur: 0,
+      expectancyEur: 0, verdict: 'NON PROVATO' as const, verdictNote: 'test',
+    },
+    autonomousMode: {
+      enabled: true, activeStrategyKey: 'ema_cross_trend' as const, activeStrategyLabel: 'EMA Cross',
+      lastStudyAutoAt: null, nextStudyAutoAt: null, lastMeetingAutoAt: null,
+      nextMeetingAutoAt: null, strategySwitchesCount: 0,
+    },
+  };
+  const model = buildAgentOfficeModel(state);
+  assert.equal(model.operations.length, 1);
+  assert.match(model.operations[0].headline, /VETO ×2/);
 });

@@ -34,6 +34,7 @@ import {
   closeAllMt5BridgePositions,
 } from './server/tradingEngine';
 import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
+import { executeChatTask, parseChatTask } from './server/chatTasks';
 import type { BacktestStrategyKey } from './src/shared/indicators';
 import {
   applyDirectiveToAgents,
@@ -345,7 +346,7 @@ async function startServer() {
   app.post('/api/backtest', async (req, res) => {
     const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase().slice(0, 16) : 'BTCUSD';
     const timeframeRaw = typeof req.body?.timeframe === 'string' ? req.body.timeframe : '1h';
-    const timeframe: '1h' | '4h' | '1d' = timeframeRaw === '4h' || timeframeRaw === '1d' ? timeframeRaw : '1h';
+    const timeframe: '15m' | '1h' | '4h' | '1d' = timeframeRaw === '15m' || timeframeRaw === '4h' || timeframeRaw === '1d' ? timeframeRaw : '1h';
     const stratRaw = typeof req.body?.strategyKey === 'string' ? req.body.strategyKey : 'regime_adaptive_combo';
     const validStrats: BacktestStrategyKey[] = [
       'ema_cross_trend',
@@ -447,6 +448,10 @@ async function startServer() {
     }
 
     // Execute real backend work requested in chat (admin jobs gated above)
+    const chatTask = parseChatTask(rawMsg);
+    let taskSources: Array<{ title: string; url: string }> = [];
+    let taskAgentResponses: Array<{ agentId: string; agentName: string; role: string; reply: string }> | undefined;
+    let taskSpeakerId: string | null = null;
     let executionReport = blockedAdminDirective
       ? 'Ricevuto. Questa è un’azione Admin e non l’ho eseguita senza autorizzazione. Posso comunque lavorare subito su analisi, studio, backtest, riunioni e scan.'
       : '';
@@ -476,43 +481,26 @@ async function startServer() {
         } catch {
           // Non-fatal
         }
-      } else if (directive.triggerBackendJob === 'BACKTEST') {
-        const btSym = directive.focusSymbol ?? 'BTCUSD';
+      } else if (['YOUTUBE', 'WEB', 'BACKTEST', 'COMPARE', 'STUDY', 'MT5_STATUS'].includes(chatTask.intent)) {
         try {
-          const bt = await Promise.race([
-            runStandaloneBacktest(state, btSym, '1h', state.activeStrategyKey),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
-          ]);
-          if (bt) {
-            executionReport = `Backtest OOS ${bt.symbol} ${bt.timeframe} (${bt.strategyName}): ${bt.tradesCount} trade, WinRate ${bt.winRatePct}%, PF ${bt.profitFactor ?? 'N/A'}, DD ${bt.maxDrawdownPct}%, Net ${bt.netReturnPct}%. Verdetto: ${bt.verdict}.`;
-          } else {
-            executionReport = `Backtest OOS avviato su ${btSym} in background.`;
-          }
+          const taskResult = await executeChatTask({ state, message: rawMsg, targetAgent, task: chatTask });
+          executionReport = taskResult.report;
+          taskSources = taskResult.sources;
+          taskAgentResponses = taskResult.agentResponses;
+          taskSpeakerId = taskResult.speakerId;
         } catch (err) {
-          executionReport = `Backtest ${btSym}: ${err instanceof Error ? err.message : 'candele storiche non raggiungibili ora.'}`;
-        }
-      } else if (directive.triggerBackendJob === 'STUDY') {
-        if (directive.studyQuery || directive.focusSymbol) {
-          try {
-            const st = await Promise.race([
-              runStudyCycle(state, targetAgent?.id, undefined, 'MANUALE', directive.studyQuery, directive.focusSymbol),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
-            ]);
-            if (st) {
-              executionReport = `Studio completato: "${st.study.title}" (${st.study.urlVerifiedType}) — ${st.study.outcome}${st.study.backtestSummary ? ` | Backtest ${st.study.backtestSummary.symbol}: Net ${st.study.backtestSummary.netReturnPct}%, DD ${st.study.backtestSummary.maxDrawdownPct}%` : ''}.`;
-            }
-          } catch (err) {
-            executionReport = `Studio su "${directive.studyQuery ?? 'fonte'}": ${err instanceof Error ? err.message : 'in corso'}.`;
-          }
-        } else {
-          void runStudyCycle(state, targetAgent?.id, undefined, 'MANUALE', null, directive.focusSymbol).catch((err) => {
-            console.warn('[OwnerCmd Study] Errore:', err instanceof Error ? err.message : err);
-          });
+          executionReport = `Esecuzione ${chatTask.intent} non completata: ${err instanceof Error ? err.message : 'errore reale non specificato'}. Nessun risultato inventato.`;
         }
       } else if (directive.triggerBackendJob === 'MEETING') {
-        void runMeeting(state, 'MANUALE').catch((err) => {
-          console.warn('[OwnerCmd Meeting] Errore:', err instanceof Error ? err.message : err);
-        });
+        try {
+          executionReport = `Riunione completata e verbale salvato.\n${await runMeeting(state, 'MANUALE')}`;
+        } catch (err) {
+          executionReport = `Riunione non completata: ${err instanceof Error ? err.message : 'errore reale'}.`;
+        }
+      } else if (directive.triggerBackendJob === 'PAUSE_SCAN') {
+        state.config.autoScanPaused = true;
+        executionReport = 'Pausa Admin attiva: scan automatico fermo. Chat, studio e backtest manuali restano disponibili.';
+        appendAuditLog(state, { category: 'SISTEMA', agentId: 'chief', agentName: 'Lorenzo Ferri (Chief)', message: 'Scan automatico messo in pausa da Admin via chat.' });
       } else if (directive.triggerBackendJob === 'SET_RISK') {
         const reqPct = directive.requestedRiskPct ?? 1;
         state.pendingRiskConfirmation = buildPendingRiskConfirmation(reqPct, 'CHAT');
@@ -599,39 +587,49 @@ async function startServer() {
           executionReport = `Confronto strategie ${sym}: ${err instanceof Error ? err.message : 'errore feed storico'}.`;
         }
       } else if (directive.triggerBackendJob === 'SCAN_AND_TRADE') {
-        if (directive.focusSymbol) {
+        const explicitTrade = /\b(opera|operate|apri|aprite|compra|comprate|vendi|vendete|esegui|eseguite)\b/i.test(rawMsg);
+        if (explicitTrade) {
           try {
-            const scanRes = await Promise.race([
-              runFullMarketScan(state, 'COMANDO_PROPRIETARIO', directive.focusSymbol),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 6500)),
-            ]);
-            const snap = state.markets.find((m) => m.symbol === directive.focusSymbol);
-            const tf1h = snap?.mtf.find((t) => t.timeframe === '1h') ?? snap?.mtf[0];
-            if (snap) {
-              executionReport = `${snap.symbol} LIVE: prezzo ${snap.price ?? 'N/D'} (${snap.change24hPct ?? 'N/D'}% 24h, stato ${snap.status}, trend 1h ${tf1h?.trend ?? 'N/D'}, RSI ${tf1h?.rsi14 ?? 'N/D'}). ${scanRes?.evaluationOutcome ?? ''}`.trim();
-            }
-          } catch {
-            // Fall back to existing state snapshot below
+            const scanRes = await runFullMarketScan(state, 'COMANDO_PROPRIETARIO', directive.focusSymbol ?? undefined);
+            executionReport = `${scanRes.evaluationOutcome} MT5 resta ${serializeOfficeState(state).mt5.statusLabel}: nessuna operazione MT5 dichiarata senza bridge DEMO verificato e ticket reale.`;
+          } catch (err) {
+            executionReport = `Scan/operatività PAPER non completata: ${err instanceof Error ? err.message : 'errore reale'}.`;
           }
         } else {
-          void runFullMarketScan(state, 'COMANDO_PROPRIETARIO').catch((err) => {
-            console.warn('[OwnerCmd ScanTrade] Errore:', err instanceof Error ? err.message : err);
-          });
+          try {
+            const taskResult = await executeChatTask({ state, message: rawMsg, targetAgent, task: { ...chatTask, intent: 'MARKETS' } });
+            executionReport = taskResult.report;
+            taskSources = taskResult.sources;
+            taskAgentResponses = taskResult.agentResponses;
+            taskSpeakerId = taskResult.speakerId;
+          } catch (err) {
+            executionReport = `Analisi mercati non completata: ${err instanceof Error ? err.message : 'errore reale'}.`;
+          }
+        }
+      } else if (chatTask.intent === 'AGENT_STATUS' || chatTask.intent === 'GENERAL' || chatTask.intent === 'MARKETS') {
+        try {
+          const taskResult = await executeChatTask({ state, message: rawMsg, targetAgent, task: chatTask });
+          executionReport = taskResult.report;
+          taskSources = taskResult.sources;
+          taskAgentResponses = taskResult.agentResponses;
+          taskSpeakerId = taskResult.speakerId;
+        } catch (err) {
+          executionReport = `Risposta non completata: ${err instanceof Error ? err.message : 'errore reale'}.`;
         }
       }
     }
 
-    const agentResponses =
-      !targetAgent && affected.length > 0
+    const agentResponses = taskAgentResponses ??
+      (!targetAgent && affected.length > 0
         ? affected.map((ag) => ({
             agentId: ag.id,
             agentName: ag.name,
             role: ag.role,
             reply: buildAgentAckReply(ag, directive, rawMsg),
           }))
-        : undefined;
+        : undefined);
 
-    const speaker = targetAgent ?? state.agents.find((a) => a.id === 'chief') ?? state.agents[0];
+    const speaker = targetAgent ?? state.agents.find((a) => a.id === taskSpeakerId) ?? state.agents.find((a) => a.id === 'chief') ?? state.agents[0];
     const openMarketsCount = state.markets.filter((m) => m.status === 'APERTO' && m.price !== null).length;
     const openTradesCount = state.paperTrades.filter((t) => t.status === 'APERTO').length;
     const mt5StatusLabel = serializeOfficeState(state).mt5.statusLabel;
@@ -647,6 +645,7 @@ async function startServer() {
     };
 
     const isInstantDirectCommand =
+      Boolean(executionReport) ||
       blockedAdminDirective ||
       Boolean(directive.unsafeRefusalReason) ||
       ['SIT', 'STAND', 'MEETING', 'COFFEE', 'LOUNGE'].includes(directive.action ?? '') ||
@@ -679,6 +678,7 @@ async function startServer() {
         senderName: `${speaker.name} (${speaker.role})`,
         targetAgentId: targetAgent ? targetAgent.id : 'ALL',
         text: replyText,
+        sources: taskSources.length ? taskSources : undefined,
         agentResponses,
         groundedInDb: true,
       });
@@ -937,8 +937,8 @@ async function startServer() {
   // POST request PAPER simulation risk change (creates confirmation gate)
   app.post('/api/risk/request', (req, res) => {
     const rawPct = Number(req.body?.riskPct);
-    if (!Number.isFinite(rawPct) || rawPct < 0.25 || rawPct > 100) {
-      res.status(400).json({ ok: false, message: 'Percentuale rischio non valida (range 0.25% – 100%).' });
+    if (!Number.isFinite(rawPct) || rawPct < 0.25 || rawPct > 2) {
+      res.status(400).json({ ok: false, message: 'Percentuale rischio non valida: guardia massima 2% (range 0.25% – 2%).' });
       return;
     }
     state.pendingRiskConfirmation = buildPendingRiskConfirmation(rawPct, 'PANNELLO');
@@ -1040,7 +1040,7 @@ async function startServer() {
   app.post('/api/strategy-lab/compare', async (req, res) => {
     const symbol = typeof req.body?.symbol === 'string' ? req.body.symbol.trim().toUpperCase().slice(0, 16) : 'BTCUSD';
     const timeframeRaw = typeof req.body?.timeframe === 'string' ? req.body.timeframe : '1h';
-    const timeframe: '1h' | '4h' | '1d' = timeframeRaw === '4h' || timeframeRaw === '1d' ? timeframeRaw : '1h';
+    const timeframe: '15m' | '1h' | '4h' | '1d' = timeframeRaw === '15m' || timeframeRaw === '4h' || timeframeRaw === '1d' ? timeframeRaw : '1h';
     try {
       const results = await compareAllStrategies(state, symbol, timeframe);
       res.json({ ok: true, results, state: serializeOfficeState(state) });

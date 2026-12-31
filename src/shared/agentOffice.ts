@@ -371,15 +371,36 @@ export function buildOperations(
       tone: trade.status === 'APERTO' ? 'neutro' : pnlEur > 0 ? 'positivo' : pnlEur < 0 ? 'negativo' : 'neutro',
     };
   });
-  const decisionRows: OperationRow[] = decisions.map((decision) => ({
-    id: `decisione-${decision.id}`,
-    kind: 'DECISIONE',
-    timestamp: decision.timestamp,
-    headline: `${decision.symbol} ${decision.direction} · ${decision.action}`,
-    detail: decision.reason,
-    pnlEur: null,
-    tone: decision.action === 'VETO_BLOCCATO' ? 'veto' : 'neutro',
-  }));
+  const vetoGroups = new Map<string, typeof decisions>();
+  const decisionRows: OperationRow[] = [];
+  for (const decision of decisions) {
+    if (decision.action === 'VETO_BLOCCATO') {
+      const key = `${decision.symbol}|${decision.direction}|${decision.reason.slice(0, 100).toLowerCase()}`;
+      vetoGroups.set(key, [...(vetoGroups.get(key) ?? []), decision]);
+    } else {
+      decisionRows.push({
+        id: `decisione-${decision.id}`,
+        kind: 'DECISIONE',
+        timestamp: decision.timestamp,
+        headline: `${decision.symbol} ${decision.direction} · ${decision.action}`,
+        detail: decision.reason,
+        pnlEur: null,
+        tone: 'neutro',
+      });
+    }
+  }
+  for (const [key, group] of vetoGroups) {
+    const latest = byTimestampDesc(group)[0];
+    decisionRows.push({
+      id: `veto-gruppo-${key}`,
+      kind: 'DECISIONE',
+      timestamp: latest.timestamp,
+      headline: `VETO ×${group.length} · ${latest.symbol} ${latest.direction}`,
+      detail: `${latest.reason} (raggruppati ${group.length} veti uguali/simili; ultimo ${latest.timestamp.slice(0, 16).replace('T', ' ')} UTC)`,
+      pnlEur: null,
+      tone: 'veto',
+    });
+  }
   return byTimestampDesc([...tradeRows, ...decisionRows]).slice(0, Math.max(0, limit));
 }
 
@@ -435,7 +456,7 @@ export function buildAgentOfficeModel(
       attributedAgents: attributed.length,
       attributedTrades: attributed.reduce((sum, agent) => sum + nonNegativeInt(agent.measuredTrades), 0),
       attributedPnlEur: attributed.reduce((sum, agent) => sum + finite(agent.measuredPnl), 0),
-      totalPaperPnlEur: finite(state.performance.netPnlEur),
+      totalPaperPnlEur: finite(state.performance.totalNetPnlEur, finite(state.performance.netPnlEur)),
       closedPaperTrades: state.paperTrades.filter((trade) => trade.status === 'CHIUSO').length,
       openPaperTrades: state.paperTrades.filter((trade) => trade.status === 'APERTO').length,
       verdict: state.performance.verdict,

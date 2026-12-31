@@ -55,8 +55,8 @@ export function sanitizeConfig(input: Partial<OfficeConfig>, base: OfficeConfig)
 
   const paperSimRiskRaw =
     typeof input.paperSimulationRiskPct === 'number' && Number.isFinite(input.paperSimulationRiskPct)
-      ? Math.max(HARD_MIN_RISK_PCT, Math.min(100, input.paperSimulationRiskPct))
-      : base.paperSimulationRiskPct ?? risk;
+      ? Math.max(HARD_MIN_RISK_PCT, Math.min(HARD_MAX_RISK_PCT, input.paperSimulationRiskPct))
+      : Math.min(HARD_MAX_RISK_PCT, base.paperSimulationRiskPct ?? risk);
 
   const maxPos =
     typeof input.maxOpenPositions === 'number' && Number.isFinite(input.maxOpenPositions)
@@ -365,10 +365,15 @@ export function calculatePerformanceStats(
   const losses = closed.filter((t) => t.pnlEur < 0);
   const grossProfit = wins.reduce((s, t) => s + t.pnlEur, 0);
   const grossLoss = Math.abs(losses.reduce((s, t) => s + t.pnlEur, 0));
-  const netPnlEur = Number(closed.reduce((s, t) => s + t.pnlEur, 0).toFixed(2));
-  const totalCostsEur = Number(
-    trades.reduce((s, t) => s + t.spreadCostEur + t.slippageCostEur, 0).toFixed(2),
-  );
+  const realizedNetPnlEur = Number(closed.reduce((s, t) => s + t.pnlEur, 0).toFixed(2));
+  const unrealizedNetPnlEur = Number(open.reduce((s, t) => s + t.pnlEur, 0).toFixed(2));
+  const closedCostsEur = closed.reduce((s, t) => s + t.spreadCostEur + t.slippageCostEur, 0);
+  const openCostsEur = open.reduce((s, t) => s + t.spreadCostEur + t.slippageCostEur, 0);
+  const totalCostsEur = Number((closedCostsEur + openCostsEur).toFixed(2));
+  const realizedGrossPnlEur = Number((realizedNetPnlEur + closedCostsEur).toFixed(2));
+  const unrealizedGrossPnlEur = Number((unrealizedNetPnlEur + openCostsEur).toFixed(2));
+  const totalNetPnlEur = Number((realizedGrossPnlEur + unrealizedGrossPnlEur - totalCostsEur).toFixed(2));
+  const netPnlEur = realizedNetPnlEur;
 
   // Max drawdown on closed equity curve
   let equity = paperCapitalEur;
@@ -414,6 +419,11 @@ export function calculatePerformanceStats(
     maxDrawdownEur: Number(maxDdEur.toFixed(2)),
     maxDrawdownPct: Number(maxDdPct.toFixed(2)),
     netPnlEur,
+    realizedGrossPnlEur,
+    unrealizedGrossPnlEur,
+    realizedNetPnlEur,
+    unrealizedNetPnlEur,
+    totalNetPnlEur,
     totalCostsEur,
     expectancyEur,
     verdict,

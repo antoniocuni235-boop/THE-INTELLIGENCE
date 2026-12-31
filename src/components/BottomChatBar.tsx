@@ -22,6 +22,7 @@ interface BottomChatBarProps {
   onToggleExpanded: () => void;
   targetAgentId?: string;
   onChangeTarget?: (target: string) => void;
+  adminUnlocked?: boolean;
 }
 
 export function BottomChatBar({
@@ -38,6 +39,7 @@ export function BottomChatBar({
   onToggleExpanded,
   targetAgentId,
   onChangeTarget,
+  adminUnlocked = false,
 }: BottomChatBarProps) {
   const [internalTarget, setInternalTarget] = useState<string>('ALL');
   const [drawerTab, setDrawerTab] = useState<'chat' | 'dialogues'>('chat');
@@ -65,13 +67,13 @@ export function BottomChatBar({
     await onSend(target, trimmed);
   };
 
-  const recentMessages = messages.slice(-24);
-  const recentDialogues = agentDialogues.slice(0, 24);
+  const recentMessages = messages.slice(-12);
+  const recentDialogues = agentDialogues.slice(0, 10);
 
   return (
     <div className="relative z-30 bg-[#0B1424] border-t border-[#1E3356] text-white shrink-0">
       {/* Inline Pending Risk Confirmation Bar (PAPER simulation only) */}
-      {pendingRiskConfirmation && (
+      {pendingRiskConfirmation && adminUnlocked && (
         <div
           className={`px-3 sm:px-4 py-2 border-b text-xs flex flex-wrap items-center justify-between gap-2 ${
             pendingRiskConfirmation.severity === 'ESTREMO'
@@ -112,7 +114,7 @@ export function BottomChatBar({
       {/* Expandable grounded chat & peer collaborations drawer */}
       {expanded && (
         <div
-          className="absolute bottom-full left-0 right-0 bg-[#0D182C] border-t border-[#26406B] shadow-2xl max-h-[52vh] flex flex-col"
+          className="absolute bottom-full left-0 right-0 bg-[#0D182C] border-t border-[#26406B] shadow-2xl max-h-[34dvh] sm:max-h-[36dvh] flex flex-col"
           role="region"
           aria-label="Cronologia chat e collaborazioni agenti"
         >
@@ -166,7 +168,7 @@ export function BottomChatBar({
 
           <div
             ref={scrollRef}
-            className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 max-w-[1200px] w-full mx-auto"
+            className="flex-1 overflow-y-auto px-3 sm:px-4 py-2.5 space-y-2 max-w-[1200px] w-full mx-auto"
           >
             {drawerTab === 'chat' ? (
               recentMessages.length === 0 ? (
@@ -200,7 +202,7 @@ export function BottomChatBar({
                               key={ar.agentId}
                               className="px-2 py-1.5 rounded bg-[#0B1424]/80 border border-[#1E3356] text-[11px] leading-snug"
                             >
-                              <div className="font-semibold text-[#E2E8F0] truncate">
+                              <div className="font-semibold text-[#E2E8F0] break-words">
                                 {ar.agentName} <span className="text-[#94A3B8] font-normal">({ar.role})</span>
                               </div>
                               <div className="text-[#CBD5E1] mt-0.5">{ar.reply}</div>

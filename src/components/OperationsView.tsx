@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshCw } from 'lucide-react';
+import { formatTickPrice } from '../shared/format';
 import type {
   Agent,
   DecisionRecord,
@@ -21,6 +22,7 @@ interface OperationsViewProps {
   tradeReviews: TradeReviewRecord[];
   onClosePaperTrade: (ticketId: string) => Promise<void>;
   onRefreshMt5: () => Promise<void>;
+  adminUnlocked?: boolean;
   busy: boolean;
 }
 
@@ -35,11 +37,25 @@ export function OperationsView({
   tradeReviews,
   onClosePaperTrade,
   onRefreshMt5,
+  adminUnlocked = false,
   busy,
 }: OperationsViewProps) {
   const rankedAgents = agents
     .filter((a) => a.measuredTrades > 0 && a.score !== null)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  const groupedDecisions = (() => {
+    const groups = new Map<string, { decision: DecisionRecord; count: number }>();
+    const out: Array<{ decision: DecisionRecord; count: number }> = [];
+    for (const d of decisions) {
+      if (d.action !== 'VETO_BLOCCATO') { out.push({ decision: d, count: 1 }); continue; }
+      const key = `${d.symbol}|${d.direction}|${d.reason.slice(0, 100).toLowerCase()}`;
+      const existing = groups.get(key);
+      if (existing) existing.count += 1;
+      else { const row = { decision: d, count: 1 }; groups.set(key, row); out.push(row); }
+    }
+    return out;
+  })();
 
   return (
     <div className="space-y-6">
@@ -85,14 +101,14 @@ export function OperationsView({
             <div className="font-mono font-semibold text-[#0F172A] tabular-nums">{performance.maxDrawdownPct.toFixed(2)}%</div>
           </div>
           <div className="p-3 bg-[#F8FAFC] border border-[#E2E8F0] rounded-md">
-            <div className="text-xs text-[#64748B]">PnL netto paper</div>
-            <div className={`font-mono font-semibold tabular-nums ${performance.netPnlEur >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
-              {performance.netPnlEur.toFixed(2)} €
+            <div className="text-xs text-[#64748B]">PnL totale netto paper</div>
+            <div className={`font-mono font-semibold tabular-nums ${performance.totalNetPnlEur >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+              {performance.totalNetPnlEur.toFixed(2)} €
             </div>
           </div>
         </div>
         <p className="text-xs text-[#64748B]">
-          {performance.verdictNote} Costi totali spread + slippage dedotti: {performance.totalCostsEur.toFixed(2)} €.
+          {performance.verdictNote} Realizzato lordo {performance.realizedGrossPnlEur.toFixed(2)} € + non realizzato lordo {performance.unrealizedGrossPnlEur.toFixed(2)} € − costi spread/slippage {performance.totalCostsEur.toFixed(2)} € = totale netto {performance.totalNetPnlEur.toFixed(2)} €.
         </p>
       </section>
 
@@ -111,15 +127,15 @@ export function OperationsView({
                 : ' · Configura il bridge nella scheda "MT5 & Regole" per collegare il tuo terminale MT5 Demo.'}
             </p>
           </div>
-          <button
+          {adminUnlocked && <button
             type="button"
             disabled={busy}
             onClick={onRefreshMt5}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-[#CBD5E1] text-[#0F172A] hover:bg-[#F8FAFC] disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Aggiorna MT5
-          </button>
+            Test MT5 Admin
+          </button>}
         </div>
         {!mt5.connected ? (
           <div className="p-4 text-sm text-[#64748B]">
@@ -157,10 +173,10 @@ export function OperationsView({
                       · {p.volume}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      {p.openPrice} → {p.currentPrice}
+                      {formatTickPrice(p.openPrice, p.symbol)} → {formatTickPrice(p.currentPrice, p.symbol)}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      SL {p.stopLoss ?? '—'} · TP {p.takeProfit ?? '—'}
+                      SL {formatTickPrice(p.stopLoss, p.symbol)} · TP {formatTickPrice(p.takeProfit, p.symbol)}
                     </td>
                     <td className={`py-2.5 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${p.profit >= 0 ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
                       {p.profit.toFixed(2)}
@@ -215,10 +231,10 @@ export function OperationsView({
                     <td className={`py-2.5 px-4 font-mono text-xs font-semibold whitespace-nowrap ${t.direction === 'LONG' ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
                       {t.direction}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">{t.entryPrice}</td>
+                    <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">{formatTickPrice(t.entryPrice, t.symbol)}</td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
-                      <div>SL {t.stopLoss}</div>
-                      <div className="text-[#64748B]">TP {t.takeProfit}</div>
+                      <div>SL {formatTickPrice(t.stopLoss, t.symbol)}</div>
+                      <div className="text-[#64748B]">TP {formatTickPrice(t.takeProfit, t.symbol)}</div>
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap">
                       {t.riskPct}% ({t.riskEur.toFixed(0)} €)
@@ -227,7 +243,7 @@ export function OperationsView({
                       {t.pnlEur.toFixed(2)} €
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap">
-                      {t.status === 'APERTO' ? (
+                      {t.status === 'APERTO' && adminUnlocked ? (
                         <button
                           type="button"
                           disabled={busy}
@@ -237,7 +253,7 @@ export function OperationsView({
                           Chiudi
                         </button>
                       ) : (
-                        <span className="font-mono text-xs text-[#475569]">{t.outcome}</span>
+                        <span className="font-mono text-xs text-[#475569]">{t.status === 'APERTO' ? 'APERTO · chiusura Admin' : t.outcome}</span>
                       )}
                     </td>
                   </tr>
@@ -356,10 +372,10 @@ export function OperationsView({
           <div className="p-6 text-sm text-[#64748B]">Nessuna decisione o riunione registrata ancora.</div>
         ) : (
           <div className="divide-y divide-[#F1F5F9]">
-            {decisions.map((d) => (
+            {groupedDecisions.map(({ decision: d, count }) => (
               <div key={d.id} className="p-4 space-y-1.5 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="font-semibold text-[#0F172A]">{d.symbol} · {d.action}</span>
+                  <span className="font-semibold text-[#0F172A]">{d.symbol} · {d.action}{count > 1 ? ` ×${count} raggruppati` : ''}</span>
                   <span className="font-mono text-xs text-[#64748B]">{d.timestamp.slice(0, 16).replace('T', ' ')} UTC</span>
                 </div>
                 <p className="text-[#334155] whitespace-pre-wrap">{d.reason}</p>

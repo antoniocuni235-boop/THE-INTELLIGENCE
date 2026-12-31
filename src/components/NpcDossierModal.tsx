@@ -25,6 +25,7 @@ interface NpcDossierModalProps {
   onAgentAction: (agentId: string, action: 'fire' | 'rehire' | 'power_off' | 'power_on') => Promise<void>;
   onSendDirectCommand: (agentId: string, message: string) => Promise<void>;
   onStartStudy: (agentId: string) => Promise<void>;
+  adminUnlocked?: boolean;
   busy: boolean;
 }
 
@@ -51,6 +52,7 @@ export function NpcDossierModal({
   onAgentAction,
   onSendDirectCommand,
   onStartStudy,
+  adminUnlocked = false,
   busy,
 }: NpcDossierModalProps) {
   const [cmdText, setCmdText] = useState('');
@@ -144,7 +146,7 @@ export function NpcDossierModal({
               {agent.codeNumber ? `#${agent.codeNumber} · ` : ''}
               {agent.label} · {agent.department} · Origine: {agent.originGroup}
             </div>
-            <h2 className="text-xl font-bold text-[#0F172A] mt-0.5 truncate">{agent.name}</h2>
+            <h2 className="text-xl font-bold text-[#0F172A] mt-0.5 break-words">{agent.name}</h2>
             <div className="text-sm font-medium text-[#1E3A5F] mt-0.5">
               {agent.role} · Stato: {agent.status.toUpperCase()}
               {agent.evaluation ? ` · ${agent.evaluation.careerLevel}` : ''}
@@ -177,7 +179,7 @@ export function NpcDossierModal({
                 Camera Agente
               </button>
             )}
-            {agent.fired ? (
+            {agent.fired ? (adminUnlocked ? (
               <button
                 type="button"
                 disabled={busy}
@@ -187,9 +189,9 @@ export function NpcDossierModal({
                 <UserCheck className="w-4 h-4" />
                 Riassumi agente
               </button>
-            ) : (
+            ) : <span className="text-xs text-[#64748B]">Agente licenziato · riassunzione solo Admin</span>) : (
               <>
-                <button
+                {adminUnlocked && <><button
                   type="button"
                   disabled={busy}
                   onClick={() => onAgentAction(agent.id, agent.poweredOff ? 'power_on' : 'power_off')}
@@ -206,7 +208,7 @@ export function NpcDossierModal({
                 >
                   <UserX className="w-4 h-4" />
                   Licenzia agente
-                </button>
+                </button></>}
                 <button
                   type="button"
                   disabled={busy || agent.poweredOff}

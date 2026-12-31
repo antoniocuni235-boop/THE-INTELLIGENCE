@@ -1,5 +1,12 @@
 import type { Agent, AgentPersonality, LibraryBook } from './types';
 
+const FEMALE_PRESENTATION_NAMES = new Set([
+  'Beatrice Fontana', 'Francesca Villa', 'Sara Lombardo', 'Martina Serra',
+  'Anna Pellegrini', 'Elena Conti', 'Valentina Riva', 'Chiara Bellini',
+  'Camilla Esposito', 'Giulia Marino', 'Elena Ferretti', 'Sofia Bellomo',
+  'Beatrice Rinaldi',
+]);
+
 function makeAgent(
   codeNumber: string,
   id: string,
@@ -38,7 +45,14 @@ function makeAgent(
     memoryNotes: [
       `[${codeNumber}] AI Trading Agent inizializzato come ${role} (${department}). Nessun risultato storico ancora misurato.`,
     ],
-    visual,
+    visual: {
+      ...visual,
+      presentation: FEMALE_PRESENTATION_NAMES.has(name) ? 'female' : 'male',
+      hairStyle: FEMALE_PRESENTATION_NAMES.has(name)
+        ? (visual.hairStyle === 'bob' || visual.hairStyle === 'bun' || visual.hairStyle === 'curly' ? visual.hairStyle : 'bob')
+        : (visual.hairStyle === 'bob' || visual.hairStyle === 'bun' ? 'short' : visual.hairStyle),
+      tie: FEMALE_PRESENTATION_NAMES.has(name) ? undefined : visual.tie,
+    },
     updatedAt: new Date().toISOString(),
   };
 }

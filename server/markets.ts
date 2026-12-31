@@ -83,15 +83,16 @@ async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
   }
 }
 
-async function fetchTextWithTimeout(url: string): Promise<string> {
+async function fetchTextWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS, accept = 'application/rss+xml, application/xml, text/xml, */*'): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; NPCTradingOffice/1.0)',
-        Accept: 'application/rss+xml, application/xml, text/xml, */*',
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
+        'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
+        Accept: accept,
       },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -193,43 +194,92 @@ async function fetchYahooCandles(ticker: string, interval: '15m' | '1h' | '1d', 
   return { candles, meta: result.meta };
 }
 
+function aggregateCandles(candles: Candle[], group: number): Candle[] {
+  const out: Candle[] = [];
+  for (let i = 0; i + group <= candles.length; i += group) {
+    const slice = candles.slice(i, i + group);
+    out.push({
+      time: slice[0].time,
+      open: slice[0].open,
+      high: Math.max(...slice.map((c) => c.high)),
+      low: Math.min(...slice.map((c) => c.low)),
+      close: slice[slice.length - 1].close,
+      volume: slice.reduce((sum, c) => sum + (c.volume || 0), 0),
+    });
+  }
+  return out;
+}
+
+async function fetchCoinbaseHistorical(symbol: string, timeframe: '15m' | '1h' | '4h' | '1d'): Promise<Candle[]> {
+  const product = COINBASE_PRODUCTS[symbol];
+  if (!product) return [];
+  const granularity = timeframe === '15m' ? 900 : timeframe === '1h' ? 3600 : timeframe === '4h' ? 14400 : 86400;
+  const end = new Date();
+  const start = new Date(end.getTime() - granularity * 299 * 1000);
+  const url = `https://api.exchange.coinbase.com/products/${product}/candles?granularity=${granularity}&start=${encodeURIComponent(start.toISOString())}&end=${encodeURIComponent(end.toISOString())}`;
+  return parseCoinbaseCandles(await fetchJsonWithTimeout<unknown>(url));
+}
+
+async function fetchKrakenHistorical(symbol: string, timeframe: '15m' | '1h' | '4h' | '1d'): Promise<Candle[]> {
+  const pair = KRAKEN_PAIRS[symbol];
+  if (!pair) return [];
+  const interval = timeframe === '15m' ? 15 : timeframe === '1h' ? 60 : timeframe === '4h' ? 240 : 1440;
+  return parseKrakenOhlc(await fetchJsonWithTimeout<unknown>(
+    `https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=${interval}`,
+  ));
+}
+
+export const MIN_BACKTEST_CANDLES = 200;
+
 export async function fetchHistoricalCandlesForBacktest(
   symbol: string,
-  timeframe: '1h' | '4h' | '1d' = '1h',
+  timeframe: '15m' | '1h' | '4h' | '1d' = '1h',
 ): Promise<{ candles: Candle[]; source: string; spreadPct: number }> {
   const def = WATCHLIST.find((w) => w.symbol === symbol);
-  if (!def) {
-    throw new Error(`Simbolo ${symbol} non presente in watchlist.`);
-  }
+  if (!def) throw new Error(`Simbolo ${symbol} non presente in watchlist.`);
+  const attempts: Array<{ candles: Candle[]; source: string }> = [];
+  const remember = (candles: Candle[], source: string) => {
+    const clean = candles.filter(validCandle).sort((a, b) => a.time - b.time);
+    if (clean.length) attempts.push({ candles: clean, source });
+    return clean;
+  };
 
   if (def.binancePair) {
     try {
-      const candles = await fetchBinanceKlines(def.binancePair, timeframe, 300);
-      if (candles.length >= 100) {
-        return { candles, source: 'Binance Public REST API', spreadPct: def.spreadPctDeclared };
-      }
-    } catch {
-      // Fallback below
-    }
+      const candles = remember(await fetchBinanceKlines(def.binancePair, timeframe, 500), 'Binance Public REST API');
+      if (candles.length >= MIN_BACKTEST_CANDLES) return { candles, source: attempts.at(-1)!.source, spreadPct: def.spreadPctDeclared };
+    } catch { /* real fallback below */ }
   }
 
-  if (def.yahooTicker) {
-    const interval = timeframe === '4h' ? '1h' : timeframe;
-    const range = timeframe === '1d' ? '2y' : '60d';
-    const { candles } = await fetchYahooCandles(def.yahooTicker, interval, range);
-    if (candles.length >= 60) {
-      return { candles, source: `Yahoo Finance Chart API (${def.yahooTicker})`, spreadPct: def.spreadPctDeclared };
-    }
+  const yahooTicker = def.yahooTicker ?? CRYPTO_YAHOO_TICKERS[symbol];
+  if (yahooTicker) {
+    try {
+      const interval = timeframe === '4h' ? '1h' : timeframe;
+      const range = timeframe === '15m' ? '60d' : timeframe === '1d' ? '5y' : '60d';
+      const raw = (await fetchYahooCandles(yahooTicker, interval, range)).candles;
+      const candles = remember(timeframe === '4h' ? aggregateCandles(raw, 4) : raw,
+        `Yahoo Finance Chart API (${yahooTicker}${timeframe === '4h' ? ', 1h aggregato 4h' : ''})`);
+      if (candles.length >= MIN_BACKTEST_CANDLES) return { candles, source: attempts.at(-1)!.source, spreadPct: def.spreadPctDeclared };
+    } catch { /* real fallback below */ }
   }
 
   if (def.assetClass === 'Crypto') {
-    const fallback = await fetchCryptoExchangeFallback(symbol);
-    if (fallback && fallback.candles.length >= 20) {
-      return { candles: fallback.candles, source: fallback.candlesSource, spreadPct: def.spreadPctDeclared };
+    for (const [fn, label] of [
+      [fetchCoinbaseHistorical, 'Coinbase Exchange Public API'],
+      [fetchKrakenHistorical, 'Kraken Public API'],
+    ] as const) {
+      try {
+        const candles = remember(await fn(symbol, timeframe), `${label} (${symbol}, candles ${timeframe})`);
+        if (candles.length >= MIN_BACKTEST_CANDLES) return { candles, source: attempts.at(-1)!.source, spreadPct: def.spreadPctDeclared };
+      } catch { /* try next real source */ }
     }
   }
 
-  throw new Error(`Candele storiche reali non disponibili per ${symbol} (DATA UNAVAILABLE).`);
+  const best = attempts.sort((a, b) => b.candles.length - a.candles.length)[0];
+  throw new Error(
+    `Backtest non eseguito: servono almeno ${MIN_BACKTEST_CANDLES} candele reali ${timeframe}; ` +
+    (best ? `migliore fonte ${best.source} ne ha restituite ${best.candles.length}.` : 'nessuna fonte reale raggiungibile.'),
+  );
 }
 
 /**
@@ -980,6 +1030,131 @@ function isSafeHttpUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+
+export interface WebResearchResult {
+  title: string;
+  url: string;
+  channel?: string;
+  snippet?: string;
+  source: 'YouTube' | 'Web';
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+    .replace(/\\u0026/g, '&').replace(/\\\//g, '/')
+    .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function jsonStringField(block: string, field: string): string {
+  const match = block.match(new RegExp(`"${field}"\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"`));
+  if (!match) return '';
+  try { return JSON.parse(`"${match[1]}"`) as string; } catch { return decodeHtmlEntities(match[1]); }
+}
+
+/** Parse public YouTube results HTML. Exported for deterministic tests. */
+export function parseYouTubeSearchHtml(html: string, limit = 5): WebResearchResult[] {
+  const results: WebResearchResult[] = [];
+  const seen = new Set<string>();
+  // videoRenderer blocks in ytInitialData; bounded slices avoid regex backtracking.
+  const starts = [...html.matchAll(/"videoRenderer"\s*:\s*\{/g)].map((m) => m.index ?? 0);
+  for (const start of starts) {
+    const block = html.slice(start, start + 9000);
+    const videoId = jsonStringField(block, 'videoId');
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(videoId) || seen.has(videoId)) continue;
+    const titleBlock = block.match(/"title"\s*:\s*\{([\s\S]{0,1800}?)\}\s*,\s*"(?:longBylineText|ownerText|shortBylineText|publishedTimeText|lengthText)"/)?.[1] ?? block;
+    const titleRuns = [...titleBlock.matchAll(/"text"\s*:\s*"((?:\\.|[^"\\])*)"/g)]
+      .map((m) => { try { return JSON.parse(`"${m[1]}"`) as string; } catch { return m[1]; } });
+    const title = decodeHtmlEntities(titleRuns.join('') || jsonStringField(block, 'simpleText'));
+    const channelBlock = block.match(/"(?:longBylineText|ownerText|shortBylineText)"\s*:\s*\{([\s\S]{0,1600}?)\}/)?.[1] ?? '';
+    const channel = decodeHtmlEntities(jsonStringField(channelBlock, 'text'));
+    if (!title) continue;
+    seen.add(videoId);
+    results.push({
+      title,
+      channel: channel || undefined,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      source: 'YouTube',
+    });
+    if (results.length >= limit) break;
+  }
+  if (results.length) return results;
+
+  // RSS / Atom fallback shape (also useful if YouTube serves a feed-like page).
+  for (const entry of html.split(/<entry>/i).slice(1)) {
+    const title = decodeHtmlEntities(extractXmlTag(entry, 'title'));
+    const videoId = extractXmlTag(entry, 'yt:videoId');
+    const channel = decodeHtmlEntities(extractXmlTag(entry, 'name'));
+    if (!title || !/^[A-Za-z0-9_-]{6,20}$/.test(videoId) || seen.has(videoId)) continue;
+    seen.add(videoId);
+    results.push({ title, channel: channel || undefined, url: `https://www.youtube.com/watch?v=${videoId}`, source: 'YouTube' });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+export async function searchYouTubePublic(query: string, limit = 5): Promise<WebResearchResult[]> {
+  const q = query.trim().slice(0, 180);
+  if (!q) return [];
+  const html = await fetchTextWithTimeout(
+    `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=it`,
+    9000,
+    'text/html,application/xhtml+xml,*/*',
+  );
+  return parseYouTubeSearchHtml(html, limit);
+}
+
+export function parseDuckDuckGoHtml(html: string, limit = 5): WebResearchResult[] {
+  const results: WebResearchResult[] = [];
+  const seen = new Set<string>();
+  const anchorRe = /<a[^>]+class="[^"]*result__a[^"]*"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(anchorRe)) {
+    let url = decodeHtmlEntities(match[1]);
+    try {
+      const parsed = new URL(url, 'https://html.duckduckgo.com');
+      url = parsed.searchParams.get('uddg') ?? parsed.toString();
+    } catch { continue; }
+    if (!isSafeHttpUrl(url) || seen.has(url)) continue;
+    const title = decodeHtmlEntities(match[2]);
+    if (!title) continue;
+    seen.add(url);
+    results.push({ title, url, source: 'Web' });
+    if (results.length >= limit) break;
+  }
+  return results;
+}
+
+export async function searchWebPublic(query: string, limit = 5): Promise<WebResearchResult[]> {
+  const q = query.trim().slice(0, 180);
+  if (!q) return [];
+  try {
+    const html = await fetchTextWithTimeout(
+      `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`,
+      9000,
+      'text/html,application/xhtml+xml,*/*',
+    );
+    const parsed = parseDuckDuckGoHtml(html, limit);
+    if (parsed.length) return parsed;
+  } catch { /* Bing RSS fallback below */ }
+  const rss = await fetchTextWithTimeout(
+    `https://www.bing.com/search?format=rss&q=${encodeURIComponent(q)}`,
+    9000,
+    'application/rss+xml,application/xml,text/xml,*/*',
+  );
+  const results: WebResearchResult[] = [];
+  for (const item of rss.split(/<item>/i).slice(1)) {
+    const title = decodeHtmlEntities(extractXmlTag(item, 'title'));
+    const url = decodeHtmlEntities(extractXmlTag(item, 'link'));
+    const snippet = decodeHtmlEntities(extractXmlTag(item, 'description'));
+    if (!title || !isSafeHttpUrl(url)) continue;
+    results.push({ title, url, snippet: snippet || undefined, source: 'Web' });
+    if (results.length >= limit) break;
+  }
+  return results;
 }
 
 export async function fetchPublicNews(): Promise<{ items: NewsItem[]; errors: string[] }> {

@@ -45,15 +45,15 @@ test('sensitive admin POST routes require a token when configured', () => {
   assert.equal(classifyApiPost('/api/anything-new'), 'admin');
 });
 
-test('owner token validation: configured token gates admin, unconfigured stays open', () => {
+test('owner token validation: configured token gates admin, unconfigured admin fails closed', () => {
   assert.equal(hasValidOwnerToken('Bearer secret-123', 'secret-123'), true);
   assert.equal(hasValidOwnerToken('Bearer wrong', 'secret-123'), false);
   assert.equal(hasValidOwnerToken(undefined, 'secret-123'), false);
   assert.equal(hasValidOwnerToken('secret-123', 'secret-123'), false);
   assert.equal(isOwnerAuthorized(undefined, 'secret-123'), false);
   assert.equal(isOwnerAuthorized('Bearer secret-123', 'secret-123'), true);
-  assert.equal(isOwnerAuthorized(undefined, undefined), true);
-  assert.equal(isOwnerAuthorized(undefined, '  '), true);
+  assert.equal(isOwnerAuthorized(undefined, undefined), false);
+  assert.equal(isOwnerAuthorized(undefined, '  '), false);
 });
 
 test('fixed-window limiter allows up to the limit then blocks until reset', () => {

@@ -47,19 +47,19 @@ test('parseOwnerDirective refuses PC downloads and removing stop loss / real mon
   assert.ok(sl.unsafeRefusalReason);
 });
 
-test('parseOwnerDirective routes risk presets (5%, 50%, 100%) to SET_RISK confirmation flow', () => {
+test('parseOwnerDirective caps requested risk at 2% to SET_RISK confirmation flow', () => {
   const r5 = parseOwnerDirective('Imposta il rischio al 5%');
   assert.equal(r5.triggerBackendJob, 'SET_RISK');
-  assert.equal(r5.requestedRiskPct, 5);
+  assert.equal(r5.requestedRiskPct, 2);
   assert.equal(r5.unsafeRefusalReason, null);
 
   const r50 = parseOwnerDirective('Simula rischio 50%');
   assert.equal(r50.triggerBackendJob, 'SET_RISK');
-  assert.equal(r50.requestedRiskPct, 50);
+  assert.equal(r50.requestedRiskPct, 2);
 
   const r100 = parseOwnerDirective('Simula rischio 100%');
   assert.equal(r100.triggerBackendJob, 'SET_RISK');
-  assert.equal(r100.requestedRiskPct, 100);
+  assert.equal(r100.requestedRiskPct, 2);
 });
 
 test('parseOwnerDirective recognizes v2 Intelligence City commands', () => {
@@ -109,8 +109,11 @@ test('parseOwnerDirective extracts target symbols, close trades, backtest, MT5 c
   assert.equal(bt.triggerBackendJob, 'BACKTEST');
   assert.equal(bt.focusSymbol, 'ETHUSD');
 
-  const mt5 = parseOwnerDirective('Controlla stato MT5 e bridge');
+  const mt5 = parseOwnerDirective('Testa il bridge MT5');
   assert.equal(mt5.triggerBackendJob, 'CHECK_MT5');
+  const mt5Status = parseOwnerDirective('Qual è lo stato MT5 demo?');
+  assert.equal(mt5Status.triggerBackendJob, 'NONE');
+  assert.equal(isAdminOnlyChatDirective(mt5Status, 'Qual è lo stato MT5 demo?'), false);
 
   const collab = parseOwnerDirective('Parlatevi e aiutatevi su XAUUSD');
   assert.equal(collab.triggerBackendJob, 'COLLABORATE');
@@ -136,7 +139,7 @@ test('isAdminOnlyChatDirective gates dangerous chat directives, keeps public cha
     'Spegni agente Lorenzo',
     'Non aprite posizioni per ora',
     'Entrate in modalità ricerca',
-    'Controlla stato MT5 e bridge',
+    'Testa il bridge MT5',
     'Conferma il rischio',
     'Metti in pausa lo scan automatico',
     'Imposta il capitale a 5000',

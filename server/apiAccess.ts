@@ -5,7 +5,7 @@ import crypto from 'crypto';
  *
  * Public (no user token, rate-limited): chat, scan, study, backtest, meeting,
  * lot calculator and strategy comparison. Chat has a stricter limit.
- * Admin (OWNER_API_TOKEN required when configured): config, agent actions,
+ * Admin (OWNER_API_TOKEN always required; fail-closed if absent): config, agent actions,
  * risk request/confirm/cancel, kill switch, paper-trade close, MT5 test.
  * Any unknown POST route fails closed as admin.
  */
@@ -74,7 +74,7 @@ export function isOwnerAuthorized(
   authorizationHeader: string | undefined,
   configuredToken: string | undefined,
 ): boolean {
-  if (!configuredToken?.trim()) return true;
+  if (!configuredToken?.trim()) return false;
   return hasValidOwnerToken(authorizationHeader, configuredToken);
 }
 

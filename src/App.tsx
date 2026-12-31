@@ -17,7 +17,7 @@ import { OwnerChatDrawer } from './components/OwnerChatDrawer';
 import { TransparencyTable } from './components/TransparencyTable';
 import type { BacktestStrategyKey } from './shared/indicators';
 import type { Agent, BacktestMetrics, OfficeConfig, OfficeStateResponse } from './shared/types';
-import { apiFetch } from './api';
+import { apiFetch, subscribeOwnerApiToken } from './api';
 
 type TabKey = 'ufficio' | 'mercati' | 'biblioteca' | 'operazioni' | 'mt5';
 
@@ -40,6 +40,8 @@ export default function App() {
   const [bottomChatOpen, setBottomChatOpen] = useState(false);
   const [bottomChatTarget, setBottomChatTarget] = useState<string>('ALL');
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  useEffect(() => subscribeOwnerApiToken(setAdminUnlocked), []);
 
   const showNotice = useCallback((kind: 'ok' | 'err', text: string) => {
     setNotice({ kind, text });
@@ -107,7 +109,7 @@ export default function App() {
 
   const handleRunBacktest = async (
     symbol: string,
-    timeframe: '1h' | '4h' | '1d',
+    timeframe: '15m' | '1h' | '4h' | '1d',
     strategyKey: BacktestStrategyKey,
   ): Promise<BacktestMetrics | null> => {
     setBusy(true);
@@ -295,7 +297,7 @@ export default function App() {
 
   const handleCompareStrategies = async (
     symbol: string,
-    timeframe: '1h' | '4h' | '1d',
+    timeframe: '15m' | '1h' | '4h' | '1d',
   ): Promise<BacktestMetrics[]> => {
     setBusy(true);
     try {
@@ -398,7 +400,7 @@ export default function App() {
                   </strong>
                 </span>
               )}
-              <button
+              {adminUnlocked && <button
                 type="button"
                 disabled={busy || !state}
                 onClick={handleTogglePause}
@@ -410,7 +412,7 @@ export default function App() {
                   <Pause className="w-3.5 h-3.5 text-[#D4AF37]" />
                 )}
                 {state?.config.autoScanPaused ? 'Riprendi' : 'Pausa'}
-              </button>
+              </button>}
             </div>
           ) : (
             <button
@@ -523,6 +525,7 @@ export default function App() {
               onToggleExpanded={() => setBottomChatOpen((v) => !v)}
               targetAgentId={bottomChatTarget}
               onChangeTarget={setBottomChatTarget}
+              adminUnlocked={adminUnlocked}
             />
           )}
         </>
@@ -557,7 +560,7 @@ export default function App() {
                       <span>
                         Rischio max: {state.config.maxRiskPerTradePct}% (stop obbl.) · Soldi reali bloccati
                       </span>
-                      <button
+                      {adminUnlocked && <button
                         type="button"
                         disabled={busy}
                         onClick={handleTogglePause}
@@ -565,7 +568,7 @@ export default function App() {
                       >
                         {state.config.autoScanPaused ? <Play className="w-3.5 h-3.5 text-[#15803D]" /> : <Pause className="w-3.5 h-3.5 text-[#B45309]" />}
                         {state.config.autoScanPaused ? 'Riprendi' : 'Pausa'}
-                      </button>
+                      </button>}
                     </div>
                   </div>
 
@@ -600,10 +603,13 @@ export default function App() {
                         {state.counters.paperTradesOpen} ap. · {state.counters.paperTradesClosed} ch.
                       </div>
                     </div>
-                    <div>
-                      <div className="text-xs text-[#64748B]">PnL PAPER netto</div>
-                      <div className={`font-mono text-lg font-semibold tabular-nums ${state.performance.netPnlEur >= 0 ? 'text-[#0F172A]' : 'text-[#B91C1C]'}`}>
-                        {state.performance.netPnlEur.toFixed(2)} €
+                    <div className="col-span-2 lg:col-span-1">
+                      <div className="text-xs text-[#64748B]">PnL PAPER totale netto</div>
+                      <div className={`font-mono text-lg font-semibold tabular-nums ${state.performance.totalNetPnlEur >= 0 ? 'text-[#0F172A]' : 'text-[#B91C1C]'}`}>
+                        {state.performance.totalNetPnlEur.toFixed(2)} €
+                      </div>
+                      <div className="text-[11px] leading-relaxed text-[#64748B]">
+                        Realizzato lordo {state.performance.realizedGrossPnlEur.toFixed(2)} € + non realizzato lordo {state.performance.unrealizedGrossPnlEur.toFixed(2)} € − costi {state.performance.totalCostsEur.toFixed(2)} €
                       </div>
                     </div>
                     <div>
@@ -651,6 +657,7 @@ export default function App() {
                     tradeReviews={state.tradeReviews}
                     onClosePaperTrade={handleClosePaperTrade}
                     onRefreshMt5={handleTestMt5}
+                    adminUnlocked={adminUnlocked}
                     busy={busy}
                   />
                 )}
@@ -669,6 +676,7 @@ export default function App() {
                       onConfirmRisk={handleConfirmRisk}
                       onCancelRisk={handleCancelRisk}
                       onToggleKillSwitch={handleToggleKillSwitch}
+                      adminUnlocked={adminUnlocked}
                       busy={busy}
                     />
                     <TransparencyTable compact />
@@ -710,6 +718,7 @@ export default function App() {
             setFocusedAgentId(id);
           }}
           onAgentAction={handleAgentAction}
+          adminUnlocked={adminUnlocked}
           onSendDirectCommand={async (agentId, msg) => {
             setBottomChatTarget(agentId);
             await handleSendChat(agentId, msg);

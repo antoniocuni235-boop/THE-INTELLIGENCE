@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, ChevronDown, ChevronUp, Radio } from 'lucide-react';
+import { dataAgeLabel, formatSignedPct, formatTickPrice } from '../shared/format';
 
 /**
  * Pannello Live Feed richiudibile (chiuso di default: non intasa l'ufficio).
@@ -89,13 +90,6 @@ const ZONE_LABELS: Record<string, string> = {
   profit_lounge: 'Profit Lounge',
 };
 
-function formatPrice(price: number | null): string {
-  if (price === null || !Number.isFinite(price)) return 'N/D';
-  if (Math.abs(price) >= 1000) return price.toLocaleString('en-US', { maximumFractionDigits: 2 });
-  if (Math.abs(price) >= 1) return price.toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
-  return price.toPrecision(4);
-}
-
 function utcHms(iso: string): string {
   return iso.length >= 19 ? iso.slice(11, 19) : iso;
 }
@@ -161,7 +155,7 @@ export function LiveFeedPanel() {
         onClick={() => setOpen(true)}
         aria-expanded={false}
         aria-label="Apri pannello live feed"
-        className="fixed left-2 bottom-[92px] sm:left-3 md:bottom-[84px] z-40 inline-flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold rounded-md border border-[#26406B] bg-[#0B1424]/90 text-[#F8FAFC] shadow-lg hover:bg-[#14233C] whitespace-nowrap"
+        className="fixed left-2 bottom-[118px] sm:left-3 md:bottom-[92px] z-40 inline-flex items-center gap-1.5 px-2 py-1 text-[10px] font-semibold rounded-md border border-[#26406B] bg-[#0B1424]/90 text-[#F8FAFC] shadow-lg hover:bg-[#14233C] whitespace-nowrap"
       >
         <span className="relative flex h-2 w-2">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#4ADE80] opacity-60" />
@@ -173,13 +167,26 @@ export function LiveFeedPanel() {
     );
   }
 
+  const groupedDecisions = (() => {
+    const rows = tick?.recentDecisions ?? [];
+    const groups = new Map<string, { decision: LiveDecision; count: number }>();
+    const out: Array<{ decision: LiveDecision; count: number }> = [];
+    for (const d of rows) {
+      if (d.action !== 'VETO_BLOCCATO') { out.push({ decision: d, count: 1 }); continue; }
+      const key = `${d.symbol}|${d.direction}|${d.reason.slice(0, 100).toLowerCase()}`;
+      const existing = groups.get(key);
+      if (existing) existing.count += 1;
+      else { const row = { decision: d, count: 1 }; groups.set(key, row); out.push(row); }
+    }
+    return out;
+  })();
   const btc = tick?.prices.find((p) => p.symbol === 'BTCUSD');
   const activeAgents = tick?.agents.filter((a) => a.status !== 'licenziato' && a.status !== 'spento') ?? [];
 
   return (
     <section
       aria-label="Pannello live feed"
-      className="fixed left-2 bottom-[92px] sm:left-3 md:bottom-[84px] z-40 w-[min(92vw,384px)] max-h-[calc(100dvh-190px)] flex flex-col rounded-lg border border-[#26406B] bg-[#0B1424]/95 text-[#F8FAFC] shadow-2xl overflow-hidden"
+      className="fixed left-2 bottom-[118px] sm:left-3 md:bottom-[92px] z-40 w-[min(92vw,384px)] max-h-[min(58dvh,calc(100dvh-220px))] flex flex-col rounded-lg border border-[#26406B] bg-[#0B1424]/95 text-[#F8FAFC] shadow-2xl overflow-hidden"
     >
       <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-[#1E3356] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -216,7 +223,7 @@ export function LiveFeedPanel() {
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-[#CBD5E1]">
               <span>
                 BTC{' '}
-                <strong className="text-white">{formatPrice(btc?.price ?? null)}</strong>{' '}
+                <strong className="text-white">{formatTickPrice(btc?.price ?? null, 'BTCUSD')}</strong>{' '}
                 <span className={(btc?.change24hPct ?? 0) >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
                   {(btc?.change24hPct ?? 0) >= 0 ? '+' : ''}
                   {btc?.change24hPct ?? 'N/D'}%
@@ -234,18 +241,17 @@ export function LiveFeedPanel() {
               <h3 className="flex items-center gap-1.5 font-semibold text-[#E2E8F0] mb-1.5">
                 <Activity className="w-3.5 h-3.5 text-[#7DD3FC]" /> Prezzi live ({tick.prices.length})
               </h3>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 max-h-36 overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
                 {tick.prices.map((p) => (
-                  <div key={p.symbol} className="flex items-baseline justify-between gap-2 font-mono text-[11px] min-w-0">
-                    <span className="text-[#94A3B8] truncate" title={`${p.displayName} · ${p.source} · ${utcHms(p.timestamp)} UTC`}>
-                      {p.symbol}
-                    </span>
-                    <span className="whitespace-nowrap">
-                      <span className={p.price === null ? 'text-[#64748B]' : 'text-white'}>{formatPrice(p.price)}</span>{' '}
-                      <span className={(p.change24hPct ?? 0) >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>
-                        {p.change24hPct === null ? '' : `${p.change24hPct >= 0 ? '+' : ''}${p.change24hPct}%`}
+                  <div key={p.symbol} className="rounded border border-[#1E3356] bg-[#101E35] px-2 py-1.5 font-mono text-[11px]">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="font-semibold text-white">{p.symbol} · {p.displayName}</span>
+                      <span className="whitespace-nowrap">
+                        <span className={p.price === null ? 'text-[#64748B]' : 'text-white'}>{formatTickPrice(p.price, p.symbol)}</span>{' '}
+                        <span className={(p.change24hPct ?? 0) >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'}>{formatSignedPct(p.change24hPct)}</span>
                       </span>
-                    </span>
+                    </div>
+                    <div className="mt-0.5 break-words text-[#94A3B8]">Fonte completa: {p.source} · {p.timestamp} · {dataAgeLabel(p.timestamp)} · stato {p.status} · candele {p.candlesCount}</div>
                   </div>
                 ))}
               </div>
@@ -284,7 +290,7 @@ export function LiveFeedPanel() {
                 <p className="text-[#94A3B8]">Nessuna decisione registrata finora.</p>
               ) : (
                 <div className="space-y-1.5">
-                  {tick.recentDecisions.map((d) => (
+                  {groupedDecisions.map(({ decision: d, count }) => (
                     <div
                       key={d.id}
                       className={`rounded border px-2 py-1.5 ${
@@ -295,7 +301,7 @@ export function LiveFeedPanel() {
                     >
                       <div className="flex flex-wrap justify-between gap-x-2 font-mono text-[10px]">
                         <span className={d.action === 'VETO_BLOCCATO' ? 'text-[#F87171] font-bold' : 'text-[#7DD3FC]'}>
-                          {d.action} · {d.symbol} {d.direction}
+                          {d.action}{count > 1 ? ` ×${count} raggruppati` : ''} · {d.symbol} {d.direction}
                           {d.paperTradeId ? ` · ${d.paperTradeId}` : ''}
                         </span>
                         <span className="text-[#94A3B8]">{utcHms(d.timestamp)} UTC</span>

@@ -380,7 +380,7 @@ export async function runOwnerChatReply(
     directiveSummary ? `- AZIONE IN CORSO / APPENA ESEGUITA: ${directiveSummary}` : '',
     executionReport ? `- ESITO REALE DELL'AZIONE APPENA ESEGUITA: ${executionReport}` : '',
     `COMANDO / DOMANDA DEL PROPRIETARIO: "${ownerMessage}"`,
-    `REGOLE DI SICUREZZA NON AGGIRABILI: non puoi scaricare o eseguire file sul computer del proprietario, non puoi creare account o email su siti esterni, non puoi togliere Stop Loss/Take Profit né attivare soldi reali. Il rischio 3%-100% vale SOLO per simulazioni PAPER con conferma esplicita; MT5 Demo resta bloccato al max 2%.`,
+    `REGOLE DI SICUREZZA NON AGGIRABILI: non puoi scaricare o eseguire file sul computer del proprietario, non puoi creare account o email su siti esterni, non puoi togliere Stop Loss/Take Profit né attivare soldi reali. Il rischio è hard-capped al max 2% per PAPER e MT5 Demo; richieste superiori vengono bloccate/ridotte.`,
     `Rispondi in modo conciso e ad alta precisione (max 5-7 frasi), citando i numeri veri ed eventuali ricordi pertinenti. Non puoi licenziarti da solo.`,
   ]
     .filter(Boolean)

@@ -18,7 +18,8 @@ export type OwnerBackendJob =
   | 'COMPARE_STRATEGIES'
   | 'ERROR_AUDIT_30D'
   | 'FULL_REPORT'
-  | 'LOUNGE_CHECK';
+  | 'LOUNGE_CHECK'
+  | 'PAUSE_SCAN';
 
 export interface ParsedOwnerDirective {
   action: AgentDirectiveAction | null;
@@ -80,15 +81,15 @@ function extractRequestedRiskPct(message: string): number | null {
   );
   if (riskMatch) {
     const num = Number(riskMatch[1]);
-    if (Number.isFinite(num) && num >= 0.1 && num <= 100) return num;
+    if (Number.isFinite(num) && num >= 0.1 && num <= 1000) return num;
   }
   const pctMatch = m.match(/\b(\d+(?:\.\d+)?)\s*%/);
   if (pctMatch && /\b(rischio|risk|simula|simulazione|imposta)\b/i.test(m)) {
     const num = Number(pctMatch[1]);
-    if (Number.isFinite(num) && num >= 0.1 && num <= 100) return num;
+    if (Number.isFinite(num) && num >= 0.1 && num <= 1000) return num;
   }
   if (/\b(all[- ]?in|rischi(a|are|ate) tutto)\b/i.test(m)) {
-    return 100;
+    return 1000;
   }
   return null;
 }
@@ -128,20 +129,18 @@ export function parseOwnerDirective(message: string): ParsedOwnerDirective {
     });
   }
 
-  // Risk simulation / risk setting (PAPER simulation supports 0.25%–100% with explicit confirmation)
-  const reqRisk = extractRequestedRiskPct(message);
-  if (reqRisk !== null) {
+  // Risk setting hard-capped at 2%; larger requests are reduced and explained.
+  const rawReqRisk = extractRequestedRiskPct(message);
+  if (rawReqRisk !== null) {
+    const reqRisk = Math.min(2, rawReqRisk);
     return emptyDirective({
       action: 'MARKET_WALL',
       triggerBackendJob: 'SET_RISK',
       requestedRiskPct: reqRisk,
       focusSymbol,
-      summaryLabel:
-        reqRisk >= 50
-          ? `Richiesta conferma rischio ESTREMO ${reqRisk}% (solo simulazione PAPER)`
-          : reqRisk >= 3
-            ? `Richiesta conferma rischio alto ${reqRisk}% (solo simulazione PAPER)`
-            : `Impostazione rischio simulazione PAPER al ${reqRisk}%`,
+      summaryLabel: rawReqRisk > 2
+        ? `Rischio richiesto ${rawReqRisk}% bloccato dalla guardia: massimo 2%`
+        : `Impostazione rischio PAPER/MT5 Demo al ${reqRisk}%`,
     });
   }
 
@@ -152,6 +151,15 @@ export function parseOwnerDirective(message: string): ParsedOwnerDirective {
       lockedUntilOwnerRelease: true,
       triggerBackendJob: 'KILL_SWITCH',
       summaryLabel: 'Attivazione Kill Switch — blocco nuovi ordini',
+    });
+  }
+
+  if (/\b(pausa|metti in pausa|ferma|stop)\b[^.]{0,25}\b(scan|scansione|automatico|ufficio|agenti)\b/i.test(m)) {
+    return emptyDirective({
+      action: 'SIT',
+      lockedUntilOwnerRelease: true,
+      triggerBackendJob: 'PAUSE_SCAN',
+      summaryLabel: 'Pausa scansione automatica (Admin)',
     });
   }
 
@@ -264,13 +272,14 @@ export function parseOwnerDirective(message: string): ParsedOwnerDirective {
     });
   }
 
-  // Check / connect MT5 Demo Bridge
+  // MT5 status is public read-only; bridge test/connect is admin.
   if (/\b(mt5|metatrader|bridge)\b/i.test(m)) {
+    const wantsTest = /\b(testa|test|prova|collega|connetti|verifica bridge|controlla bridge)\b/i.test(m);
     return emptyDirective({
       action: 'MARKET_WALL',
-      triggerBackendJob: 'CHECK_MT5',
+      triggerBackendJob: wantsTest ? 'CHECK_MT5' : 'NONE',
       focusSymbol,
-      summaryLabel: 'Verifica bridge MT5 Demo e posizioni reali',
+      summaryLabel: wantsTest ? 'Test bridge MT5 Demo (Admin)' : 'Stato MT5 Demo (lettura pubblica)',
     });
   }
 
@@ -403,6 +412,7 @@ export const ADMIN_ONLY_BACKEND_JOBS: ReadonlySet<OwnerBackendJob> = new Set([
   'RESEARCH_MODE',
   'CLOSE_TRADES',
   'CHECK_MT5',
+  'PAUSE_SCAN',
 ]);
 
 const ADMIN_ONLY_CHAT_PATTERNS: RegExp[] = [
@@ -610,6 +620,6 @@ export function buildAgentAckReply(
       return `Verifico subito se i risultati netti reali sbloccano l'accesso a The Profit Lounge.`;
     case 'WAVE':
     default:
-      return `Ricevuto forte e chiaro (${agent.role}): eseguo "${rawMessage.slice(0, 55)}".`;
+      return `${agent.name}: ${agent.currentTask} Perimetro ${agent.specialties[0] ?? agent.role}; studi ${agent.studyCount}; ${agent.measuredTrades ? `PnL misurato ${agent.measuredPnl.toFixed(2)} €/${agent.measuredTrades} chiusi` : 'PnL non provato'}.`;
   }
 }

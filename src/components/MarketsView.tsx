@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import type { MarketAssetClass, MarketSnapshot, NewsItem } from '../shared/types';
+import { dataAgeLabel, formatSignedPct, formatTickPrice } from '../shared/format';
 
 interface MarketsViewProps {
   markets: MarketSnapshot[];
@@ -20,13 +21,6 @@ const ASSET_FILTERS: Array<'TUTTI' | MarketAssetClass> = [
   'Azioni/ETF',
   'Materie Prime',
 ];
-
-function formatPrice(val: number | null): string {
-  if (val === null || !Number.isFinite(val)) return 'DATA UNAVAILABLE';
-  if (val >= 1000) return val.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  if (val >= 10) return val.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
-  return val.toLocaleString('it-IT', { minimumFractionDigits: 4, maximumFractionDigits: 5 });
-}
 
 export function MarketsView({
   markets,
@@ -109,7 +103,7 @@ export function MarketsView({
                     </td>
                     <td className="py-3 px-4 text-xs text-[#475569] whitespace-nowrap">{m.assetClass}</td>
                     <td className="py-3 px-4 text-right font-mono font-semibold text-[#0F172A] tabular-nums whitespace-nowrap">
-                      {formatPrice(m.price)}
+                      {m.price === null ? 'DATA UNAVAILABLE' : formatTickPrice(m.price, m.symbol)}
                     </td>
                     <td
                       className={`py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap ${
@@ -120,7 +114,7 @@ export function MarketsView({
                             : 'text-[#B91C1C]'
                       }`}
                     >
-                      {m.change24hPct === null ? 'N/D' : `${m.change24hPct >= 0 ? '+' : ''}${m.change24hPct.toFixed(2)}%`}
+                      {formatSignedPct(m.change24hPct)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono text-xs text-[#475569] tabular-nums whitespace-nowrap">
                       {m.spreadPctDeclared.toFixed(2)}%
@@ -150,8 +144,8 @@ export function MarketsView({
                       {m.status}
                     </td>
                     <td className="py-3 px-4 text-xs text-[#475569] min-w-[180px]">
-                      <div className="truncate max-w-[220px]" title={m.source}>{m.source}</div>
-                      <div className="font-mono text-[#64748B]">{m.timestamp.slice(0, 16).replace('T', ' ')} UTC</div>
+                      <div className="break-words">Fonte completa: {m.source}</div>
+                      <div className="font-mono text-[#64748B] break-words">{m.timestamp} · {dataAgeLabel(m.timestamp)}</div>
                     </td>
                   </tr>
                 ))}

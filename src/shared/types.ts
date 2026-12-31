@@ -58,6 +58,7 @@ export interface AgentVisualTraits {
   shirt: string;
   tie?: string;
   glasses?: boolean;
+  presentation?: 'female' | 'male';
   deskIndex: number;
 }
 
@@ -389,6 +390,11 @@ export interface PerformanceStats {
   maxDrawdownEur: number;
   maxDrawdownPct: number;
   netPnlEur: number;
+  realizedGrossPnlEur: number;
+  unrealizedGrossPnlEur: number;
+  realizedNetPnlEur: number;
+  unrealizedNetPnlEur: number;
+  totalNetPnlEur: number;
   totalCostsEur: number;
   expectancyEur: number | null;
   verdict: 'NON PROVATO' | 'NEGATIVO' | 'IN OSSERVAZIONE';
@@ -503,7 +509,7 @@ export interface OwnerActionLog {
 export interface OfficeConfig {
   paperCapitalEur: number;
   maxRiskPerTradePct: number; // hard capped 0.25 - 2.0 for MT5/live safety
-  paperSimulationRiskPct?: number; // owner-selected 0.25% - 100% strictly for PAPER simulation
+  paperSimulationRiskPct?: number; // owner-selected 0.25% - 2% hard cap for PAPER/MT5 Demo
   maxOpenPositions: number;
   maxDailyStopPct: number; // -6%
   lossCooldownMinutes: number;
@@ -563,6 +569,7 @@ export interface Mt5TestCheckItem {
   label: string;
   passed: boolean;
   detail: string;
+  critical?: boolean;
 }
 
 export interface Mt5LivePosition {

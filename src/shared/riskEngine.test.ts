@@ -177,3 +177,14 @@ test('calculatePerformanceStats returns NON PROVATO with fewer than 20 closed tr
   assert.equal(stats.totalClosedTrades, 1);
   assert.equal(stats.winRatePct, 100);
 });
+
+test('performance PnL: realized gross + unrealized gross - costs = total net', () => {
+  const stats = calculatePerformanceStats([
+    makePaperTrade({ status: 'CHIUSO', closedAt: '2026-12-29T10:00:00Z', pnlEur: 97, spreadCostEur: 2, slippageCostEur: 1 }),
+    makePaperTrade({ ticketId: 'PAPER-0002', status: 'APERTO', pnlEur: -11, spreadCostEur: 0.7, slippageCostEur: 0.3 }),
+  ], DEFAULT_CONFIG.paperCapitalEur);
+  assert.equal(stats.realizedGrossPnlEur, 100);
+  assert.equal(stats.unrealizedGrossPnlEur, -10);
+  assert.equal(stats.totalCostsEur, 4);
+  assert.equal(stats.totalNetPnlEur, 86);
+});
