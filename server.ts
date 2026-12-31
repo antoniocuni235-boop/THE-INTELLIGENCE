@@ -11,7 +11,7 @@ import {
   initPersistence,
   saveDb,
 } from './server/db.js';
-import { activeAiProvider, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply } from './server/aiEngine.js';
+import { activeAiProvider, aiProvidersStatus, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply } from './server/aiEngine.js';
 import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary.js';
 import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine.js';
 import {
@@ -134,6 +134,7 @@ async function createApp() {
       nvidiaConfigured: isNvidiaConfigured(),
       nvidiaModel: nvidiaStatus().model,
       aiProvider: activeAiProvider(),
+      aiProviders: aiProvidersStatus(),
       mt5Connected,
       realMoneyLocked: state.config.realMoneyLocked,
       killSwitchActive: state.killSwitchActive,

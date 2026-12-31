@@ -3,6 +3,7 @@ import { searchArchivedMemory, type PersistentDbState } from './db.js';
 import { fetchRealPublicStudyContext } from './markets.js';
 import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types.js';
 import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
+import { CENTRAMIND_PHOTO_BRIEF, PROVIDER_ROLES } from '../src/shared/centramindPhotoBrief.js';
 import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine.js';
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -47,6 +48,54 @@ export function activeAiProvider(): 'nvidia' | 'gemini' | 'none' {
   if (isNvidiaConfigured()) return 'nvidia';
   if (isGeminiConfigured()) return 'gemini';
   return 'none';
+}
+
+export function aiProvidersStatus() {
+  const models = getNvidiaModels();
+  return PROVIDER_ROLES.map((r, i) => ({
+    id: r.id, label: r.label, role: r.role,
+    model: r.id === 'gemini' ? 'gemini-helium' : (models[i] ?? models[0]),
+    configured: r.id === 'gemini' ? isGeminiConfigured() : isNvidiaConfigured(),
+  }));
+}
+
+export interface OrchestratedResult {
+  text: string;
+  contributions: Array<{ provider: string; model: string; role: string; ok: boolean; text: string }>;
+}
+
+// All APIs together in parallel, each with its role; deterministic synthesis,
+// per-provider fallback errors reported honestly, rate limits via NVIDIA slot.
+export async function orchestrateAllApis(task: string, timeoutMs = 45_000): Promise<OrchestratedResult> {
+  const deadline = Date.now() + timeoutMs;
+  const models = getNvidiaModels();
+  const jobs: Array<Promise<OrchestratedResult['contributions'][number]>> = [];
+  if (isNvidiaConfigured()) {
+    PROVIDER_ROLES.slice(0, 3).forEach((r, i) => {
+      const model = models[i] ?? models[0];
+      jobs.push(callNvidiaModel(model,
+        `${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: ${r.role}. Rispondi concreto, massimo 8 punti, niente invenzioni.`,
+        'Sei un agente Centramind. Italiano semplice, prove reali, MT5 solo DEMO, soldi reali bloccati.', deadline)
+        .then((text) => ({ provider: r.id, model, role: r.role, ok: true, text }))
+        .catch((e) => ({ provider: r.id, model, role: r.role, ok: false, text: e instanceof Error ? e.message : String(e) })));
+    });
+  }
+  if (isGeminiConfigured()) {
+    jobs.push(generateAiText(`${CENTRAMIND_PHOTO_BRIEF}\n\nCOMPITO: ${task}\nIl tuo ruolo: verifica web/fonti, limiti reali. Massimo 8 punti.`,
+      'Sei un agente Centramind. Italiano semplice, fonti reali.', Math.max(5_000, deadline - Date.now()), { geminiWebSearch: true })
+      .then((r) => ({ provider: 'gemini', model: r.model, role: PROVIDER_ROLES[3].role, ok: r.provider === 'gemini', text: r.text }))
+      .catch((e) => ({ provider: 'gemini', model: 'gemini-helium', role: PROVIDER_ROLES[3].role, ok: false, text: e instanceof Error ? e.message : String(e) })));
+  }
+  if (!jobs.length) throw new Error('Nessuna API configurata: imposta NVIDIA_API_KEY o GEMINI_API_KEY sul server.');
+  const contributions = await Promise.all(jobs);
+  const ok = contributions.filter((c) => c.ok);
+  if (!ok.length) throw new Error(`Tutte le API fallite: ${contributions.map((c) => `${c.provider}: ${c.text}`).join(' | ')}`);
+  const text = [
+    `Tutte le API insieme: ${ok.length}/${contributions.length} provider hanno risposto in parallelo.`,
+    ...contributions.map((c) => `\n[${c.provider} · ${c.model} · ${c.role}] ${c.ok ? '' : 'FALLITO: '}${c.text}`),
+    '\nSintesi: eseguire in ordine architettura/codice (Kimi), visuale (MiniMax), controlli (GLM), verifica fonti (Gemini); se un provider cade, gli altri continuano e il suo compito passa al fallback.',
+  ].join('\n');
+  return { text, contributions };
 }
 
 // Free tier is rate limited (published ceiling about 40 req/min/account):

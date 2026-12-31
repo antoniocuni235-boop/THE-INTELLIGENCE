@@ -9,7 +9,9 @@ import {
 } from './tradingEngine.js';
 import { extractFocusSymbol } from '../src/shared/ownerDirectives.js';
 import type { BacktestStrategyKey } from '../src/shared/indicators.js';
-import type { Agent, StudyRecord } from '../src/shared/types.js';
+import type { Agent, AgentWorkTask, StudyRecord } from '../src/shared/types.js';
+import { CENTRAMIND_PHOTO_BRIEF, isCentramindBuildCommand } from '../src/shared/centramindPhotoBrief.js';
+import { orchestrateAllApis } from './aiEngine.js';
 
 export type ChatIntent =
   | 'YOUTUBE'
@@ -20,6 +22,7 @@ export type ChatIntent =
   | 'MARKETS'
   | 'MT5_STATUS'
   | 'AGENT_STATUS'
+  | 'CENTRAMIND_BUILD'
   | 'GENERAL';
 
 export interface ParsedChatTask {
@@ -64,6 +67,8 @@ export function parseChatTask(message: string): ParsedChatTask {
   const strategyKey = STRATEGY_PATTERNS.find(([rx]) => rx.test(m))?.[1] ?? 'regime_adaptive_combo';
 
   let intent: ChatIntent = 'GENERAL';
+  if (isCentramindBuildCommand(message)) intent = 'CENTRAMIND_BUILD';
+  else
   if (/\b(youtube|you tube|video)\b/i.test(m) && /\b(cerca|ricerca|trova|entra|entrate|guarda|studia|controlla|video)\b/i.test(m)) intent = 'YOUTUBE';
   else if (/\b(confronta|compara|strategy lab|tutte le strategie)\b/i.test(m)) intent = 'COMPARE';
   else if (/\b(backtest|testa\w*|simula\w* storico|fuori campione|oos)\b/i.test(m)) intent = 'BACKTEST';
@@ -97,7 +102,8 @@ function contributionFor(agent: Agent, task: ParsedChatTask, report: string): st
   const dept = agent.department.toLowerCase();
   const role = agent.role.toLowerCase();
   let action = 'verifico coerenza e salvo la prova in memoria';
-  if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
+  if (task.intent === 'CENTRAMIND_BUILD') action = 'costruisco la mia parte Centramind foto col brief permanente e provo con screenshot/test';
+  else if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
     if (/biblioteca|ricerca/.test(dept)) action = 'valuto fonte, autore e ipotesi falsificabile';
     else if (/rischio|audit|governance/.test(role)) action = 'controllo promesse, costi e rischio di overfitting';
     else if (/backtest|quant|machine|deep|pattern/.test(role)) action = 'trasformo la fonte in test OOS misurabile';
@@ -221,7 +227,34 @@ export async function executeChatTask(params: {
   let report = '';
   let sources: ChatTaskResult['sources'] = [];
 
-  if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
+  if (task.intent === 'CENTRAMIND_BUILD') {
+    // Permanent brief: memory for every agent + one queued task each.
+    for (const a of active) {
+      appendAgentMemory(state, a.id, CENTRAMIND_PHOTO_BRIEF, { category: 'SHARED', source: 'comando proprietario foto Centramind' });
+      if (!state.workTasks.some((t) => t.agentId === a.id && t.input.includes('CENTRAMIND FOTO') && (t.status === 'IN_CODA' || t.status === 'IN_CORSO'))) {
+        const wt: AgentWorkTask = {
+          id: `work_${Date.now()}_${a.id}`, agentId: a.id, agentName: a.name,
+          collaboratorIds: active.filter((x) => x.id !== a.id).slice(0, 2).map((x) => x.id),
+          kind: 'REPORT', title: `Centramind foto: ${a.role}`,
+          input: `CENTRAMIND FOTO — ${message.slice(0, 200)}\n${CENTRAMIND_PHOTO_BRIEF}`,
+          status: 'IN_CODA', priority: 10, createdAt: new Date().toISOString(),
+          startedAt: null, completedAt: null, output: null, proof: [], sources: [],
+          error: null, approvalRequired: false, approvalReason: null,
+        };
+        state.workTasks.unshift(wt);
+      }
+      a.currentTask = `Centramind foto: ${a.role} — brief permanente attivo`;
+      a.updatedAt = new Date().toISOString();
+    }
+    state.workTasks = state.workTasks.slice(0, 500);
+    appendAuditLog(state, { category: 'SISTEMA', agentId: speaker.id, agentName: speaker.name, message: `Brief foto Centramind salvato in memoria di ${active.length} agenti, task in coda per tutti.` });
+    try {
+      const orch = await orchestrateAllApis(message);
+      report = `${CENTRAMIND_PHOTO_BRIEF}\n\nBrief salvato in memoria di ${active.length} agenti + task priorità 10 in coda per ognuno.\n\n${orch.text}`;
+    } catch (err) {
+      report = `${CENTRAMIND_PHOTO_BRIEF}\n\nBrief salvato in memoria di ${active.length} agenti + task in coda. API adesso non rispondono: ${err instanceof Error ? err.message : 'errore'}. Lavoro resta in coda, niente inventato.`;
+    }
+  } else   if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {
     const researchAgent = targetAgent ?? active.find((a) => a.id === 'librarian') ?? speaker;
     try {
       const results = task.intent === 'YOUTUBE'
