@@ -21,6 +21,7 @@ import type {
   StructuredMemoryEntry,
   StudyRecord,
   TradeReviewRecord,
+  AgentWorkTask,
 } from '../src/shared/types';
 import type { BacktestStrategyKey } from '../src/shared/indicators';
 import {
@@ -67,6 +68,7 @@ export interface PersistentDbState {
   mt5HeartbeatAt: string | null;
   memoryArchiveCursorAt: string | null;
   memorySummaries: string[];
+  workTasks: AgentWorkTask[];
 }
 
 const DEFAULT_DB_DIR = path.resolve(process.cwd(), 'data');
@@ -182,6 +184,7 @@ export function createEmptyState(): PersistentDbState {
     mt5HeartbeatAt: null,
     memoryArchiveCursorAt: null,
     memorySummaries: [],
+    workTasks: [],
   };
 }
 
@@ -300,6 +303,7 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
     mt5HeartbeatAt: parsed.mt5HeartbeatAt ?? null,
     memoryArchiveCursorAt: parsed.memoryArchiveCursorAt ?? null,
     memorySummaries: Array.isArray(parsed.memorySummaries) ? parsed.memorySummaries.slice(0, 200) : [],
+    workTasks: Array.isArray(parsed.workTasks) ? parsed.workTasks.slice(0, 500) : [],
     config: {
       ...DEFAULT_CONFIG,
       ...(parsed.config ?? {}),

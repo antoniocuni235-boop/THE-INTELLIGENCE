@@ -9,6 +9,7 @@ import type {
   MemoryCategory,
   StructuredMemoryEntry,
   StudyRecord,
+  AgentWorkTask,
 } from '../shared/types';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
 
@@ -19,6 +20,7 @@ interface NpcDossierModalProps {
   library: LibraryBook[];
   agentDialogues: AgentDialogue[];
   decisions?: DecisionRecord[];
+  workTasks?: AgentWorkTask[];
   structuredMemories: StructuredMemoryEntry[];
   onClose: () => void;
   onFocusCamera?: (agentId: string) => void;
@@ -46,6 +48,7 @@ export function NpcDossierModal({
   library,
   agentDialogues,
   decisions = [],
+  workTasks = [],
   structuredMemories,
   onClose,
   onFocusCamera,
@@ -67,6 +70,7 @@ export function NpcDossierModal({
   const nowUtcHms = nowUtc.toISOString().slice(11, 19);
 
   const agentLogs = logs.filter((l) => l.agentId === agent.id).slice(0, 20);
+  const agentWork = workTasks.filter((t)=>t.agentId===agent.id).slice(0,12);
   const agentStudies = studies.filter((s) => s.agentId === agent.id);
   const completedBooks = library.filter((b) => agent.booksCompletedIds.includes(b.id));
   const relatedDialogues = agentDialogues
@@ -309,6 +313,19 @@ export function NpcDossierModal({
             <div className="text-[#94A3B8]">
               Ordine diretto: usa il campo in fondo alla scheda, arriva solo a {agent.name}.
             </div>
+          </section>
+
+          <section className="rounded-xl bg-[#07111f] p-4 text-slate-100">
+            <h3 className="font-bold">PC vero · coda lavoro server ({agentWork.length})</h3>
+            <p className="mt-1 text-xs text-slate-400">Output e prove salvati. Azioni esterne importanti bloccate finché proprietario Admin approva. MT5 solo DEMO.</p>
+            <div className="mt-3 flex flex-wrap gap-2">{(['CODICE','REPORT','YOUTUBE','WEB','BACKTEST','MERCATI','MEMORIA','COLLABORAZIONE'] as const).map(k=><button key={k} disabled={busy} onClick={async()=>{await fetch('/api/work-tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agentId:agent.id,kind:k})});}} className="rounded bg-white/10 px-2.5 py-1.5 text-xs font-bold hover:bg-amber-400/30 disabled:opacity-50">{k}</button>)}</div>
+            <div className="mt-3 space-y-3 max-h-80 overflow-y-auto">{agentWork.length?agentWork.map(t=><article key={t.id} className="rounded-lg border border-white/10 bg-black/30 p-3">
+              <div className="flex flex-wrap justify-between gap-2 text-xs"><strong>{t.kind} · {t.title}</strong><span className={t.status==='COMPLETATO'?'text-emerald-300':t.status.includes('BLOCCATO')?'text-rose-300':'text-amber-300'}>{t.status}</span></div>
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-slate-200">{t.output||t.input}</pre>
+              {t.proof.length>0&&<div className="mt-2 text-xs text-amber-200">Prova: {t.proof.join(' · ')}</div>}
+              {t.sources.map(src=><a key={src.url} href={src.url} target="_blank" rel="noreferrer" className="mt-1 block break-all text-xs text-sky-300 underline">{src.title} — {src.url}</a>)}
+              {t.error&&<div className="mt-1 text-xs text-rose-300">Errore: {t.error}</div>}
+            </article>):<p className="text-sm text-slate-400">Coda in preparazione server.</p>}</div>
           </section>
 
           {/* Personality Card */}

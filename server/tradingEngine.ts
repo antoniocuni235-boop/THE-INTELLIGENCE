@@ -543,6 +543,7 @@ export function serializeOfficeState(state: PersistentDbState): OfficeStateRespo
     },
     strategyStats,
     tradeReviews: state.tradeReviews,
+    workTasks: state.workTasks.slice(0, 300),
     structuredMemories: state.structuredMemories,
     killSwitchActive: state.killSwitchActive,
     tradingHoldActive: state.tradingHoldActive,

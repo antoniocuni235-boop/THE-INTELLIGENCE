@@ -612,6 +612,14 @@ export interface Mt5BridgeStatus {
   verificationChecklist?: Mt5TestCheckItem[];
 }
 
+export type AgentWorkKind='CODICE'|'REPORT'|'YOUTUBE'|'WEB'|'BACKTEST'|'MERCATI'|'MEMORIA'|'COLLABORAZIONE'|'MT5_DEMO'|'ESTERNO';
+export interface AgentWorkTask {
+  id:string; agentId:string; agentName:string; collaboratorIds:string[]; kind:AgentWorkKind;
+  title:string; input:string; status:'IN_CODA'|'IN_CORSO'|'COMPLETATO'|'FALLITO'|'BLOCCATO_APPROVAZIONE';
+  priority:number; createdAt:string; startedAt:string|null; completedAt:string|null;
+  output:string|null; proof:string[]; sources:Array<{title:string;url:string}>; error:string|null;
+  approvalRequired:boolean; approvalReason:string|null;
+}
 export interface OfficeStateResponse {
   serverTime: string;
   lastScanAt: string | null;
@@ -671,4 +679,5 @@ export interface OfficeStateResponse {
   };
   strategyStats: StrategyStatusRow[];
   tradeReviews: TradeReviewRecord[];
+  workTasks: AgentWorkTask[];
 }

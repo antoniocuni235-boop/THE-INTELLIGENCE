@@ -35,6 +35,7 @@ import {
 } from './server/tradingEngine';
 import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
 import { executeChatTask, parseChatTask } from './server/chatTasks';
+import { enqueueWorkTask, processWorkQueue, seedWorkQueue } from './server/workQueue';
 import type { BacktestStrategyKey } from './src/shared/indicators';
 import {
   applyDirectiveToAgents,
@@ -754,6 +755,16 @@ async function startServer() {
   });
 
   // POST owner-only fire / rehire / power toggle
+  app.post('/api/work-tasks', async (req, res) => {
+    const agent = state.agents.find((a) => a.id === req.body?.agentId) ?? state.agents.find((a)=>!a.fired&&!a.poweredOff);
+    if (!agent) return res.status(404).json({ok:false,message:'Agente non trovato'});
+    const kind = ['CODICE','REPORT','YOUTUBE','WEB','BACKTEST','MERCATI','MEMORIA','COLLABORAZIONE','MT5_DEMO','ESTERNO'].includes(req.body?.kind) ? req.body.kind : 'REPORT';
+    const task = enqueueWorkTask(state, agent, kind, typeof req.body?.input==='string'?req.body.input:undefined, 10);
+    saveDb(state);
+    if (!task.approvalRequired) void processWorkQueue(state, 1);
+    return res.json({ok:true,task,state:serializeOfficeState(state)});
+  });
+
   app.post('/api/agents/:id/action', (req, res) => {
     const agent = state.agents.find((a) => a.id === req.params.id);
     if (!agent) {
@@ -1300,6 +1311,10 @@ async function startServer() {
       });
     };
     setInterval(runAutoMeeting, state.config.autoMeetingIntervalSeconds * 1000);
+    // PC veri: coda autonoma server, 2 task ogni 25s, output/prova persistenti.
+    seedWorkQueue(state); saveDb(state);
+    setTimeout(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 4000);
+    setInterval(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 25_000);
   });
 
   let shuttingDown = false;

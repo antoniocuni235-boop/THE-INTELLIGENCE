@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyPbrSet, getPbrTextureSet, makeVolumetricConeMaterial } from './cinematic12';
 import type {
   Candle,
   MarketSnapshot,
@@ -17,6 +18,22 @@ export type MonitorAppKind =
   | 'mql5'
   | 'news'
   | 'backtest';
+
+let _pbrApplied = false;
+/** Lazily upgrade shared builder materials with procedural PBR sets. */
+function applyBuilderPbr() {
+  if (_pbrApplied || typeof document === 'undefined') return;
+  _pbrApplied = true;
+  const wood = getPbrTextureSet('wood', 8, 512, 2, 1);
+  const metal = getPbrTextureSet('brushedMetal', 8, 512, 2, 2);
+  const leather = getPbrTextureSet('leather', 8, 512, 3, 3);
+  applyPbrSet(_wsMats.desk, wood, { normalScale: 0.32, aoIntensity: 0.5 });
+  _wsMats.desk.color.set('#4a3828');
+  applyPbrSet(_wsMats.blackMetal, metal, { useMap: false, normalScale: 0.28, aoIntensity: 0.45 });
+  applyPbrSet(_wsMats.alu, metal, { useMap: false, normalScale: 0.22, aoIntensity: 0.4 });
+  applyPbrSet(_wsMats.deskEdge, metal, { useMap: false, normalScale: 0.2, aoIntensity: 0.4 });
+  applyPbrSet(_wsMats.pad, leather, { useMap: false, normalScale: 0.5, aoIntensity: 0.55 });
+}
 
 function setupTex(canvas: HTMLCanvasElement, maxAniso: number, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
@@ -1645,10 +1662,13 @@ export function buildHolographicEarthGlobe(maxAniso: number): {
 }
 
 export function buildBilliardPoolTable(): THREE.Group {
+  applyBuilderPbr();
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#2e1d13', roughness: 0.36, metalness: 0.14 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 0.72, metalness: 0.08, envMapIntensity: 0.65 });
+  applyPbrSet(woodMat, getPbrTextureSet('wood', 8, 512, 3, 1), { normalScale: 0.42, aoIntensity: 0.6 });
   const feltMat = new THREE.MeshStandardMaterial({ color: '#0f5c43', roughness: 0.88, metalness: 0.0 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: '#D4AF37', roughness: 0.24, metalness: 0.92 });
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#D4AF37', roughness: 0.42, metalness: 0.92, envMapIntensity: 1.15 });
+  applyPbrSet(brassMat, getPbrTextureSet('brushedMetal', 8, 512, 2, 2), { useMap: false, normalScale: 0.2, aoIntensity: 0.4 });
 
   // 4 carved legs
   [[-1.8, -0.82], [1.8, -0.82], [-1.8, 0.82], [1.8, 0.82]].forEach(([lx, lz]) => {
@@ -1803,6 +1823,7 @@ function arcTubeGeometry(radius: number, y: number, a0: number, a1: number, tube
 }
 
 export function buildCurvedSectionalSofa(): THREE.Group {
+  applyBuilderPbr();
   const g = new THREE.Group();
   // Soft fabric: taupe + anthracite, high roughness, gentle sheen (no hard blocks)
   const taupeMat = new THREE.MeshPhysicalMaterial({
@@ -1819,6 +1840,9 @@ export function buildCurvedSectionalSofa(): THREE.Group {
   const goldPillowMat = new THREE.MeshPhysicalMaterial({
     color: '#8a7a68', roughness: 0.97, metalness: 0.0, sheen: 0.15, sheenRoughness: 0.95, sheenColor: '#8a7a68',
   });
+  const leatherSet = getPbrTextureSet('leather', 8, 512, 4, 4);
+  [taupeMat, taupeDarkMat, anthraciteMat, goldPillowMat].forEach((m) =>
+    applyPbrSet(m, leatherSet, { useMap: false, normalScale: 0.42, aoIntensity: 0.62 }));
 
   // Same footprint/orientation as before, but one continuous curved body.
   const a0 = -Math.PI * 0.94;
@@ -1928,8 +1952,10 @@ export function buildCurvedSectionalSofa(): THREE.Group {
 }
 
 export function buildBacklitBookshelf(width: number, height: number): THREE.Group {
+  applyBuilderPbr();
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ color: '#241812', roughness: 0.42, metalness: 0.18, envMapIntensity: 0.5 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: 0.72, metalness: 0.1, envMapIntensity: 0.6 });
+  applyPbrSet(woodMat, getPbrTextureSet('wood', 8, 512, 2, 2), { normalScale: 0.4, aoIntensity: 0.62 });
   const brassMat = new THREE.MeshStandardMaterial({ color: '#b89232', roughness: 0.3, metalness: 0.9 });
   const ledMat = new THREE.MeshBasicMaterial({ color: '#fde68a' });
   // Warm backlit rear panel (the glow behind the books in the reference)
@@ -2118,13 +2144,16 @@ export function buildBistroTableSet(): THREE.Group {
 }
 
 export function buildExecutiveChair(): THREE.Group {
+  applyBuilderPbr();
   const g = new THREE.Group();
   const leatherMat = new THREE.MeshPhysicalMaterial({
     color: '#161a21', roughness: 0.42, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.5,
     sheen: 0.25, sheenColor: '#3a4356', sheenRoughness: 0.7,
   });
   const stitchMat = new THREE.MeshStandardMaterial({ color: '#2b3240', roughness: 0.65, metalness: 0.05 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.2, metalness: 0.9 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.38, metalness: 0.9, envMapIntensity: 1.1 });
+  applyPbrSet(leatherMat, getPbrTextureSet('leather', 8, 512, 3, 3), { useMap: false, normalScale: 0.5, aoIntensity: 0.6 });
+  applyPbrSet(chromeMat, getPbrTextureSet('brushedMetal', 8, 512, 2, 2), { useMap: false, normalScale: 0.2, aoIntensity: 0.4 });
 
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.36, 10), chromeMat);
   stem.position.y = 0.24;
@@ -2431,6 +2460,7 @@ export function buildProfessionalWorkstation(
   variant: number,
   detail: 'full' | 'lite' = 'full',
 ): WorkstationRefs {
+  applyBuilderPbr();
   const full = detail === 'full';
   const g = new THREE.Group();
   const ledMat = new THREE.MeshBasicMaterial({ color: accentColor });
@@ -2729,9 +2759,8 @@ export function buildCeilingLightRig(): { group: THREE.Group; cones: THREE.Mesh[
   const bronzeMat = new THREE.MeshStandardMaterial({ color: '#3a3128', roughness: 0.6, metalness: 0.7 });
   const glowWarm = new THREE.MeshBasicMaterial({ color: '#ffe9bf' });
   const glowCool = new THREE.MeshBasicMaterial({ color: '#bfdbfe' });
-  const coneMat = new THREE.MeshBasicMaterial({
-    color: '#fde68a', transparent: true, opacity: 0.032, side: THREE.DoubleSide, depthWrite: false,
-  });
+  const coneMatWarm = makeVolumetricConeMaterial('#fde68a', 0.16);
+  const coneMatCool = makeVolumetricConeMaterial('#bfdbfe', 0.13);
   const cones: THREE.Mesh[] = [];
   const FIXTURE_Y = 6.4;
   // South/centre runs + side-perimeter runs only: nothing spanning the hero wall.
@@ -2767,7 +2796,7 @@ export function buildCeilingLightRig(): { group: THREE.Group; cones: THREE.Mesh[
       canopy.position.set(rx, 0.53, 0);
       holder.add(canopy);
     });
-    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.2, 5.9, 20, 1, true), coneMat);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 2.2, 5.9, 20, 1, true), r.warm ? coneMatWarm : coneMatCool);
     cone.position.set(r.x, FIXTURE_Y - 2.97, r.z);
     cone.rotation.y = r.ry;
     cone.scale.x = r.len / 4.4;

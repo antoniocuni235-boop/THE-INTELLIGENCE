@@ -22,6 +22,7 @@ const PUBLIC_POST_PATHS = new Set([
   '/api/meeting',
   '/api/mt5/lot-calc',
   '/api/strategy-lab/compare',
+  '/api/work-tasks',
 ]);
 
 const ADMIN_POST_PATHS = new Set([

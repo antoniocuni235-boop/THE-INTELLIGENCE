@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -15,6 +16,7 @@ import type {
   PaperTrade,
   ProfitLoungeStatus,
   StudyRecord,
+  AgentWorkTask,
 } from '../shared/types';
 import {
   buildBacklitBookshelf,
@@ -48,14 +50,27 @@ import {
   type MonitorAppKind,
 } from './office3dBuilders';
 import { describeAgentWorkstationTool } from '../shared/ragEngine';
+import { buildGrandHallPanorama, drawAgentWorkScreen } from './grandHallScene';
 import { officeAudio } from './officeAudio';
 import { clampTooltip, estimateTooltipHeight, findOfficePath, isPointBlocked, separateAgents } from '../shared/liveRealism';
+import { cinematicQualityProfile } from '../shared/cinematicQuality';
+import {
+  applyPbrSet,
+  buildContactAo,
+  buildDustField,
+  buildOfficeEnvironment,
+  buildSkyDome,
+  CinematicGradeShader,
+  getPbrTextureSet,
+  type DustField,
+} from './cinematic12';
 
 interface Office3DSceneProps {
   agents: Agent[];
   markets: MarketSnapshot[];
   paperTrades: PaperTrade[];
   studies: StudyRecord[];
+  workTasks?: AgentWorkTask[];
   agentDialogues: AgentDialogue[];
   news?: NewsItem[];
   activeMeetingSummary: string | null;
@@ -82,7 +97,7 @@ interface CameraPreset {
 }
 
 const CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
-  overview: { label: 'Panoramica HQ', pos: [5.2, 21.5, 29.5], target: [-0.4, 0.1, 0.2] },
+  overview: { label: 'Grand Hall Panorama', pos: [7.5, 27, 43], target: [0, 0.2, 1.5] },
   trading_floor: { label: 'Trading Floor', pos: [0.0, 10.6, 8.8], target: [0.0, 1.4, -6.2] },
   workstation: { label: 'Postazione', pos: [-5.8, 2.35, -2.0], target: [-8.2, 1.15, -4.4] },
   profit_lounge: { label: 'Profit Lounge', pos: [-9.2, 8.2, 17.6], target: [-9.4, 0.9, 6.6] },
@@ -97,7 +112,7 @@ const CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
  * skyline, cut signs and the large black band underneath.
  */
 const MOBILE_CAMERA_PRESETS: Record<CameraPresetKey, CameraPreset> = {
-  overview: { label: 'Panoramica HQ', pos: [0, 18.6, 28.4], target: [0, 0.15, 2.35], fov: 54 },
+  overview: { label: 'Grand Hall Panorama', pos: [0, 24, 41], target: [0, 0.2, 2.2], fov: 56 },
   trading_floor: { label: 'Trading Floor', pos: [0, 11.8, 11.8], target: [0, 1.15, -5.4], fov: 50 },
   workstation: { label: 'Postazione', pos: [-4.9, 2.7, -1.2], target: [-8.0, 1.15, -4.5], fov: 48 },
   profit_lounge: { label: 'Profit Lounge', pos: [-8.9, 8.8, 18.2], target: [-9.3, 0.75, 6.3], fov: 50 },
@@ -978,6 +993,7 @@ export function Office3DScene({
   markets,
   paperTrades,
   studies,
+  workTasks = [],
   agentDialogues,
   news = [],
   mt5StatusLabel,
@@ -996,6 +1012,7 @@ export function Office3DScene({
   const marketsRef = useRef(markets);
   const tradesRef = useRef(paperTrades);
   const studiesRef = useRef(studies);
+  const workTasksRef = useRef(workTasks);
   const dialoguesRef = useRef(agentDialogues);
   const newsRef = useRef(news);
   const pausedRef = useRef(paused);
@@ -1008,6 +1025,7 @@ export function Office3DScene({
   marketsRef.current = markets;
   tradesRef.current = paperTrades;
   studiesRef.current = studies;
+  workTasksRef.current = workTasks;
   dialoguesRef.current = agentDialogues;
   newsRef.current = news;
   pausedRef.current = paused;
@@ -1032,6 +1050,7 @@ export function Office3DScene({
     cinema?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
     loungeSign?: { canvas: HTMLCanvasElement; tex: THREE.CanvasTexture };
     monitors: Array<{ kind: MonitorAppKind; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }>;
+    workScreens?: Array<{ agentId:string; canvas:HTMLCanvasElement; tex:THREE.CanvasTexture }>;
   }>({ monitors: [] });
 
   // Sync live data directly onto 3D screens & monitors whenever React data updates
@@ -1098,7 +1117,12 @@ export function Office3DScene({
       drawMonitorAppScreen(m.canvas, m.kind, markets, paperTrades, studies, news, mt5StatusLabel);
       m.tex.needsUpdate = true;
     });
-  }, [markets, paperTrades, studies, agentDialogues, news, mt5StatusLabel, mt5Connected, mt5AccountMode, profitLounge]);
+    lc.workScreens?.forEach((m) => {
+      const ag=agents.find(a=>a.id===m.agentId); if(!ag) return;
+      const task=workTasks.find(t=>t.agentId===ag.id&&(t.status==='IN_CORSO'||t.status==='IN_CODA'))??workTasks.find(t=>t.agentId===ag.id);
+      drawAgentWorkScreen(m.canvas,ag,task,workTasks); m.tex.needsUpdate=true;
+    });
+  }, [agents, workTasks, markets, paperTrades, studies, agentDialogues, news, mt5StatusLabel, mt5Connected, mt5AccountMode, profitLounge]);
 
   const applyPreset = (key: CameraPresetKey, instant = false) => {
     setActivePreset(key);
@@ -1141,7 +1165,9 @@ export function Office3DScene({
     // Deep navy, not a black void: the clean glass backdrop and south terrace
     // below fill the portrait frame even before the office walls begin.
     scene.background = new THREE.Color('#0a1220');
-    scene.fog = new THREE.Fog('#0a1220', 72, 135);
+    scene.fog = new THREE.FogExp2('#0a1424', 0.0062);
+    const skyDome = buildSkyDome();
+    scene.add(skyDome);
 
     // Adaptive quality tiers first: they drive camera intro, pixel ratio,
     // shadows, light count, label cap and whether bloom may ever run.
@@ -1153,6 +1179,9 @@ export function Office3DScene({
     const lowPower = isMobile || isSoftwareGl
       || (navigator.hardwareConcurrency ?? 8) <= 4
       || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4;
+    // Cinematic 12-step tier: desktop gets planar reflection + grade pass,
+    // phones keep dust/cones/contact-AO/soft shadows at a fluid budget.
+    const cinematic = cinematicQualityProfile({ isMobile, portraitMobile, lowPower, isSoftwareGl });
 
     // Cinematic entry: start low/wide at the south-east, then auto-dolly
     // into the overview preset (flight queued below). Reduced-motion users
@@ -1196,9 +1225,9 @@ export function Office3DScene({
     let pixelRatio = Math.min(window.devicePixelRatio, pixelCap);
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height);
-    // Shadows off on mobile/software GL (NPC contact-shadow discs remain);
-    // low-power desktop keeps a reduced 1024 map, full desktop 2048.
-    renderer.shadowMap.enabled = !isSoftwareGl && !isMobile;
+    // Soft shadows on every real GPU tier (phone map is smaller); only
+    // software GL falls back to contact-AO discs alone.
+    renderer.shadowMap.enabled = cinematic.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -1207,12 +1236,11 @@ export function Office3DScene({
     // full anisotropy on mobile.
     const screenAniso = Math.min(portraitMobile ? 8 : lowPower ? 4 : 8, maxAniso);
 
-    // Studio PBR environment reflection for dark marble, gold LED trim, and glass
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environmentIntensity = portraitMobile ? 0.72 : 0.58;
+    // HDRI-like PMREM environment generated from the office's own light
+    // colours (warm ceiling, blue screens, gold coves) for marble/glass/metal.
+    scene.environment = buildOfficeEnvironment(renderer);
+    scene.environmentIntensity = portraitMobile ? 0.78 : 0.64;
     scene.environmentRotation.y = 0.55;
-    pmrem.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     if (introFlight) controls.target.set(0, 1.35, portraitMobile ? -0.5 : -3);
@@ -1252,6 +1280,7 @@ export function Office3DScene({
     // direct rendering for the rest of the session.
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
+    let gradePass: ShaderPass | null = null;
     let bloomEnabled = false;
     let bloomFailed = false;
     const bloomPixelRatio = () => Math.min(pixelRatio, 1.6);
@@ -1262,6 +1291,7 @@ export function Office3DScene({
         composer.dispose();
         composer = null;
         bloomPass = null;
+        gradePass = null;
       }
     };
     if (!isMobile && !lowPower && !isSoftwareGl) {
@@ -1278,6 +1308,9 @@ export function Office3DScene({
         composer.addPass(new RenderPass(scene, camera));
         bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0, 0.55, 0.82);
         composer.addPass(bloomPass);
+        // Cinematic colour grade (split-tone/vignette/grain) before output.
+        gradePass = new ShaderPass(CinematicGradeShader);
+        composer.addPass(gradePass);
         composer.addPass(new OutputPass());
       } catch {
         bloomFailed = true;
@@ -1297,7 +1330,8 @@ export function Office3DScene({
     keyLight.position.set(12, 24, 18);
     if (renderer.shadowMap.enabled) {
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(lowPower ? 1024 : 1536, lowPower ? 1024 : 1536);
+      keyLight.shadow.mapSize.set(cinematic.shadowMapSize, cinematic.shadowMapSize);
+      keyLight.shadow.radius = isMobile ? 3 : 5;
       keyLight.shadow.camera.left = -22;
       keyLight.shadow.camera.right = 22;
       keyLight.shadow.camera.top = 18;
@@ -1331,6 +1365,19 @@ export function Office3DScene({
       scene.add(academyBlue);
     }
 
+    // Light-bounce approximation: low coloured fills where floor/walls would
+    // bounce lounge warmth, academy blue and hero-screen spill back up.
+    const bounceDefs: Array<[number, number, number, string, number]> = isMobile
+      ? [[-9.8, 0.7, 7.2, '#b97e2e', 0.85], [9.6, 0.7, 7.2, '#2e6ea8', 0.8]]
+      : [[-9.8, 0.7, 7.2, '#b97e2e', 1.05], [9.6, 0.7, 7.2, '#2e6ea8', 0.95], [0, 0.6, -8.6, '#3d7ab8', 0.9], [0, 0.5, 10.6, '#c99a3e', 0.7]];
+    if (!isSoftwareGl) {
+      bounceDefs.forEach(([x, y, z, color, intensity]) => {
+        const bounce = new THREE.PointLight(color, intensity, 13, 1.9);
+        bounce.position.set(x, y, z);
+        scene.add(bounce);
+      });
+    }
+
     // Cinematic ceiling spots (no extra shadow maps: key light owns shadows)
     const spotDefs: Array<[number, number, number, string, number]> = [
       [-7, 5.4, -5.5, '#dbeafe', 55],
@@ -1352,7 +1399,7 @@ export function Office3DScene({
     });
     // Suspended linear ceiling lights + volumetric cones (hidden on software GL)
     const ceilingRig = buildCeilingLightRig();
-    ceilingRig.cones.forEach((c) => { c.visible = !lowPower; });
+    ceilingRig.cones.forEach((c) => { c.visible = cinematic.volumetricCones; });
     scene.add(ceilingRig.group);
 
     // Desktop keeps the night skyline. Portrait phones use the clean glass
@@ -1380,6 +1427,12 @@ export function Office3DScene({
       envMapIntensity: portraitMobile ? 0.92 : 1.05,
       specularIntensity: 1.1,
     });
+    // Marble PBR set: real normal detail + AO in seams over the albedo map.
+    const marblePbr = getPbrTextureSet('marble', maxAniso, cinematic.textureSize, 6, 4);
+    floorMat.normalMap = marblePbr.normalMap;
+    floorMat.normalScale.setScalar(0.38);
+    floorMat.aoMap = marblePbr.aoMap;
+    floorMat.aoMapIntensity = 0.55;
     const wallPanelTex = makeWallPanelTexture(maxAniso, 10, 1);
     const wallDarkMat = new THREE.MeshPhysicalMaterial({
       map: wallPanelTex, color: portraitMobile ? '#aeb9ca' : '#c8ccd4',
@@ -1394,6 +1447,12 @@ export function Office3DScene({
       clearcoat: 0.62, clearcoatRoughness: 0.24,
       sheen: 0.12, sheenColor: '#1e3a5f', sheenRoughness: 0.65,
     });
+    const flutedPbr = getPbrTextureSet('flutedWall', maxAniso, cinematic.textureSize, 10, 1);
+    wallDarkMat.normalMap = flutedPbr.normalMap;
+    wallDarkMat.normalScale.setScalar(0.65);
+    wallDarkMat.roughnessMap = flutedPbr.roughnessMap;
+    wallDarkMat.aoMap = flutedPbr.aoMap;
+    wallDarkMat.aoMapIntensity = 0.7;
     const trimGoldMat = new THREE.MeshStandardMaterial({
       color: '#C9A23B',
       emissive: '#8A6712',
@@ -1407,6 +1466,11 @@ export function Office3DScene({
     const goldLedMat = new THREE.MeshBasicMaterial({
       color: new THREE.Color('#FDE68A').multiplyScalar(1.45),
     });
+    applyPbrSet(
+      trimGoldMat,
+      getPbrTextureSet('brushedMetal', maxAniso, cinematic.textureSize, 3, 3),
+      { useMap: false, normalScale: 0.22, aoIntensity: 0.45 },
+    );
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: '#b9dcf2',
       transparent: true,
@@ -1433,6 +1497,8 @@ export function Office3DScene({
     floorSlab.position.set(0, -0.2, 0);
     floorSlab.receiveShadow = true;
     scene.add(floorSlab);
+    const grandHall = buildGrandHallPanorama({mobile:isMobile,floorMat,goldMat:trimGoldMat,glassMat,darkMat:wallPlainMat});
+    scene.add(grandHall.group);
 
     // Glowing gold recessed floor inlay strips matching reference photo
     const ledPositions: Array<[number, number, number, number]> = [
@@ -1464,7 +1530,7 @@ export function Office3DScene({
         clearcoat: 0.78, clearcoatRoughness: 0.18, envMapIntensity: 0.86,
       });
       const backdrop = new THREE.Mesh(new THREE.BoxGeometry(46, 15.5, 0.35), backdropMat);
-      backdrop.position.set(0, 7.0, -15.2);
+      backdrop.position.set(0, 2.2, -15.2); backdrop.scale.y=0.28;
       scene.add(backdrop);
       const mullionGeo = new THREE.BoxGeometry(0.055, 15.5, 0.06);
       for (let mx = -21; mx <= 21.01; mx += 3.5) {
@@ -1498,11 +1564,11 @@ export function Office3DScene({
     }
 
     // Outer architectural penthouse walls (low cutaway height for crisp isometric view)
-    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.4), wallDarkMat);
+    const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(36.4, 5.4, 0.18), glassMat);
     wallNorth.position.set(0, 2.7, -12.0);
-    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 24.2), wallDarkMat);
+    const wallWest = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
     wallWest.position.set(-18.0, 2.6, 0);
-    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 24.2), wallDarkMat);
+    const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
     wallEast.position.set(18.0, 2.6, 0);
     scene.add(wallNorth, wallWest, wallEast);
 
@@ -1607,6 +1673,94 @@ export function Office3DScene({
     glowPool(0, 10.9, 7.5, 2.6, '#c99a3e', 0.2);
     glowPool(0, 1.6, 5.5, 3.4, '#c99a3e', 0.15);
 
+    // Planar floor reflection (desktop tiers): a real mirrored render of
+    // the room, dark-tinted and blended over the polished marble. Phones
+    // skip the second scene render and keep clearcoat/env/glow reflections.
+    let floorReflector: Reflector | null = null;
+    if (cinematic.planarReflectionSize > 0) {
+      try {
+        floorReflector = new Reflector(new THREE.PlaneGeometry(35.8, 23.8), {
+          clipBias: 0.003,
+          textureWidth: cinematic.planarReflectionSize,
+          textureHeight: cinematic.planarReflectionSize,
+          color: 0x5a6678,
+          // Custom shader: stock Reflector is an opaque mirror; polished
+          // marble needs a faint fresnel reflection over the stone.
+          shader: {
+            name: 'CentramindMarbleReflection',
+            uniforms: {
+              color: { value: null },
+              tDiffuse: { value: null },
+              textureMatrix: { value: null },
+              uOpacity: { value: 0.2 },
+            },
+            vertexShader: `
+              uniform mat4 textureMatrix;
+              varying vec4 vUvP;
+              varying float vFresnel;
+              void main() {
+                vUvP = textureMatrix * vec4(position, 1.0);
+                vec4 worldPos = modelMatrix * vec4(position, 1.0);
+                vec3 viewDir = normalize(cameraPosition - worldPos.xyz);
+                vec3 worldNormal = normalize(mat3(modelMatrix) * vec3(0.0, 0.0, 1.0));
+                vFresnel = pow(1.0 - abs(dot(viewDir, worldNormal)), 1.6);
+                gl_Position = projectionMatrix * viewMatrix * worldPos;
+              }`,
+            fragmentShader: `
+              uniform vec3 color;
+              uniform sampler2D tDiffuse;
+              uniform float uOpacity;
+              varying vec4 vUvP;
+              varying float vFresnel;
+              float blendOverlay(float base, float blend) {
+                return base < 0.5 ? 2.0 * base * blend
+                  : 1.0 - 2.0 * (1.0 - base) * (1.0 - blend);
+              }
+              vec3 blendOverlay(vec3 base, vec3 blend) {
+                return vec3(
+                  blendOverlay(base.r, blend.r),
+                  blendOverlay(base.g, blend.g),
+                  blendOverlay(base.b, blend.b));
+              }
+              void main() {
+                vec4 base = texture2DProj(tDiffuse, vUvP);
+                float alpha = uOpacity * (0.35 + 0.65 * vFresnel);
+                gl_FragColor = vec4(blendOverlay(base.rgb, color), alpha);
+              }`,
+          },
+        });
+        floorReflector.rotation.x = -Math.PI / 2;
+        floorReflector.position.y = 0.006;
+        const reflMat = floorReflector.material as THREE.ShaderMaterial;
+        reflMat.transparent = true;
+        reflMat.depthWrite = false;
+        floorReflector.renderOrder = 2;
+        scene.add(floorReflector);
+      } catch {
+        floorReflector = null; // marble clearcoat path remains
+      }
+    }
+
+    // Contact AO under every desk + hero furniture (grounds objects even
+    // with the smaller phone shadow map).
+    const contactAo = buildContactAo([
+      ...DESK_SLOTS.map((d) => ({ x: d.x, z: d.z, w: 3.1, d: 2.0, rotY: d.rotY })),
+      { x: -9.6, z: 7.0, w: 8.6, d: 6.4 },
+      { x: -9.6, z: 4.4, w: 5.6, d: 3.4 },
+      { x: 9.6, z: 6.9, w: 6.4, d: 6.4 },
+      { x: 0, z: 1.6, w: 5.2, d: 2.6 },
+      { x: -15.9, z: 6.9, w: 2.6, d: 7.2 },
+      { x: 15.9, z: -5.4, w: 2.8, d: 9.5 },
+    ], glowTex);
+    scene.add(contactAo);
+
+    // Dust motes drifting through the light (adaptive count, one draw).
+    let dust: DustField | null = null;
+    if (cinematic.dustParticles > 0) {
+      dust = buildDustField(cinematic.dustParticles, glowTex);
+      scene.add(dust.points);
+    }
+
     // Central dark glass atrium spine separating Profit Lounge (SW) and Research Academy (SE)
     const spineL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.6, 10.2), wallPlainMat);
     spineL.position.set(-1.3, 1.8, 6.8);
@@ -1683,6 +1837,18 @@ export function Office3DScene({
     );
     heroWall.position.set(-0.4, 2.8, -11.74);
     scene.add(heroWall);
+    // Huge grand-hall work board: real queue totals, readable above hero wall.
+    {
+      const c=document.createElement('canvas');c.width=1600;c.height=300;const x=c.getContext('2d')!;
+      x.fillStyle='#061426';x.fillRect(0,0,1600,300);x.strokeStyle='#f3d27a';x.lineWidth=6;x.strokeRect(8,8,1584,284);
+      x.fillStyle='#f3d27a';x.font='800 54px system-ui';x.textAlign='center';x.fillText('GRAND HALL · LAVORO AGENTI LIVE',800,72);
+      const wt=workTasksRef.current;const done=wt.filter(t=>t.status==='COMPLETATO').length;const run=wt.filter(t=>t.status==='IN_CORSO').length;const queue=wt.filter(t=>t.status==='IN_CODA').length;
+      x.fillStyle='#fff';x.font='700 48px system-ui';x.fillText(`30 PC VERI · IN CORSO ${run} · CODA ${queue} · COMPLETATI ${done}`,800,150);
+      x.fillStyle='#9fd8ff';x.font='600 38px system-ui';x.fillText(`STUDI ${studies.length} · PAPER ${paperTrades.filter(t=>t.status==='APERTO').length} APERTI · MT5 ${mt5StatusLabel}`,800,220);
+      const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=screenAniso;
+      const board=new THREE.Mesh(new THREE.PlaneGeometry(24,4.5),new THREE.MeshBasicMaterial({map:tex}));
+      board.position.set(0,8.2,-15.45);scene.add(board);
+    }
 
     // 4. Right-Center Live Candlestick Chart Wall
     const candlesCanvas = document.createElement('canvas');
@@ -1795,6 +1961,16 @@ export function Office3DScene({
       if (/mercati|analisi/.test(r)) return 'tradingview';
       return DESK_SLOTS[idx].appKind;
     };
+    const workScreenMats = new Map<string,THREE.MeshBasicMaterial>();
+    const workScreens: Array<{agentId:string;canvas:HTMLCanvasElement;tex:THREE.CanvasTexture}> = [];
+    agentsRef.current.forEach((ag)=>{
+      const c=document.createElement('canvas'); c.width=isMobile?512:640; c.height=isMobile?288:360;
+      const task=workTasksRef.current.find(t=>t.agentId===ag.id&&(t.status==='IN_CORSO'||t.status==='IN_CODA'))??workTasksRef.current.find(t=>t.agentId===ag.id);
+      drawAgentWorkScreen(c,ag,task,workTasksRef.current);
+      const tex=new THREE.CanvasTexture(c); tex.colorSpace=THREE.SRGBColorSpace; tex.anisotropy=screenAniso;
+      workScreens.push({agentId:ag.id,canvas:c,tex}); workScreenMats.set(ag.id,new THREE.MeshBasicMaterial({map:tex}));
+    });
+    liveCanvasesRef.current.workScreens = workScreens;
     const deskHitMeshes: THREE.Object3D[] = [];
     DESK_SLOTS.forEach((slot, slotIdx) => {
       const deskGroup = new THREE.Group();
@@ -1806,8 +1982,9 @@ export function Office3DScene({
       const baseIdx = kindCycle.indexOf(primaryKind);
       const sideL = kindCycle[(baseIdx + 3) % kindCycle.length];
       const sideR = kindCycle[(baseIdx + 5) % kindCycle.length];
+      const primaryAgent = agentsRef.current.find(a=>(a.visual.deskIndex??-1)===slotIdx) ?? agentsRef.current[slotIdx];
       const ws = buildProfessionalWorkstation(
-        [screenCache.get(primaryKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
+        [(primaryAgent&&workScreenMats.get(primaryAgent.id))||screenCache.get(primaryKind)!, screenCache.get(sideL)!, screenCache.get(sideR)!],
         accentByKind[primaryKind],
         slotIdx,
         lowPower ? 'lite' : 'full',
@@ -2153,6 +2330,8 @@ export function Office3DScene({
     let lastBloomCheck = 0;
     let bloomHighStrikes = 0;
     let bloomLowStrikes = 0;
+    let cinematicLowStrikes = 0;
+    let reflectorDisabled = false;
     let lastOverlaySignature = '';
 
     function afterDraw(cb: () => void) {
@@ -2201,6 +2380,23 @@ export function Office3DScene({
             renderer.setPixelRatio(pixelRatio);
             if (composer) composer.setPixelRatio(bloomPixelRatio());
           }
+        }
+        // Cinematic guard: sustained low FPS sheds the planar reflection
+        // first (second scene render), then dust/cones — never labels/chat.
+        if (now - lastQualityCheck >= 0 && fpsEma < 38) {
+          cinematicLowStrikes += 1;
+          if (cinematicLowStrikes >= 2 && floorReflector && !reflectorDisabled) {
+            reflectorDisabled = true;
+            floorReflector.visible = false;
+          }
+          if (cinematicLowStrikes >= 4) {
+            if (dust) dust.points.visible = false;
+            ceilingRig.cones.forEach((c) => { c.visible = false; });
+          }
+        } else if (fpsEma > 50) {
+          cinematicLowStrikes = 0;
+          if (dust && !dust.points.visible) dust.points.visible = true;
+          if (cinematic.volumetricCones) ceilingRig.cones.forEach((c) => { c.visible = true; });
         }
         // Bloom gate: enable only after sustained high FPS past the intro /
         // shader-compile window; auto-off permanently on sustained lag.
@@ -2569,9 +2765,20 @@ export function Office3DScene({
         drawCinemaScreen(liveCanvasesRef.current.cinema.canvas, loungeRef.current, studiesRef.current.length, dialoguesRef.current.length, {frame:Math.floor(elapsed*60), time:elapsed, markets:marketsRef.current} as never);
         liveCanvasesRef.current.cinema.tex.needsUpdate=true;
       }
-      // Bloom only when the FPS gate enabled it; every other tier (and any
-      // composer failure) renders direct.
-      if (bloomEnabled && composer) {
+      // Cinematic time-driven layers: sky twinkle, cone shimmer, dust drift,
+      // grade grain. All cheap uniform/position updates, no allocations.
+      (skyDome.material as THREE.ShaderMaterial).uniforms.uTime.value = elapsed;
+      ceilingRig.cones.forEach((c) => {
+        const m = c.material as THREE.ShaderMaterial;
+        if (m.uniforms?.uTime) m.uniforms.uTime.value = elapsed;
+      });
+      if (dust && dust.points.visible && !pausedRef.current) dust.update(elapsed);
+      grandHall.update(elapsed);
+      if (gradePass) gradePass.uniforms.uTime.value = elapsed;
+
+      // Composer (grade + gated bloom) on full desktop; direct ACES render
+      // on every other tier and after any composer failure.
+      if (composer && cinematic.colorGradePass) {
         try {
           composer.render();
         } catch {
@@ -2713,6 +2920,16 @@ export function Office3DScene({
       renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('resize', handleResize);
       disposeBloom();
+      dust?.dispose();
+      if (floorReflector) {
+        floorReflector.geometry.dispose();
+        (floorReflector.material as THREE.Material).dispose();
+        floorReflector.getRenderTarget().dispose();
+      }
+      skyDome.geometry.dispose();
+      (skyDome.material as THREE.Material).dispose();
+      contactAo.geometry.dispose();
+      (contactAo.material as THREE.Material).dispose();
       scene.environment?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
@@ -2741,6 +2958,17 @@ export function Office3DScene({
         className="w-full h-full"
         role="img"
         aria-label="Centramind Intelligence City 3D — 30 AI Trading Agents in ufficio finanziario di lusso"
+      />
+
+      {/* Mobile cinematic grade: CSS vignette/split-tone wash over the
+          canvas (desktop uses the shader grade pass). Labels stay above. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse 90% 78% at 50% 44%, transparent 58%, rgba(2,8,18,0.42) 100%), linear-gradient(180deg, rgba(56,130,190,0.05), transparent 34%, transparent 72%, rgba(190,138,52,0.06))',
+        }}
       />
 
       <div className="pointer-events-none absolute top-2 left-2 z-10 hidden rounded-full border border-[#38bdf8]/60 bg-[#07111f]/85 px-2.5 py-0.5 text-[10px] font-bold tracking-wide text-[#bae6fd] sm:block">

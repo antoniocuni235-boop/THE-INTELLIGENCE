@@ -15,14 +15,16 @@ import { OperationsView } from './components/OperationsView';
 import { Mt5AndRulesView } from './components/Mt5AndRulesView';
 import { OwnerChatDrawer } from './components/OwnerChatDrawer';
 import { TransparencyTable } from './components/TransparencyTable';
+import { GrandAgentTable } from './components/GrandAgentTable';
 import type { BacktestStrategyKey } from './shared/indicators';
 import type { Agent, BacktestMetrics, OfficeConfig, OfficeStateResponse } from './shared/types';
 import { apiFetch, subscribeOwnerApiToken } from './api';
 
-type TabKey = 'ufficio' | 'mercati' | 'biblioteca' | 'operazioni' | 'mt5';
+type TabKey = 'ufficio' | 'tabella' | 'mercati' | 'biblioteca' | 'operazioni' | 'mt5';
 
 const NAV_TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'ufficio', label: 'Ufficio' },
+  { key: 'tabella', label: 'Tabella' },
   { key: 'mercati', label: 'Mercati' },
   { key: 'biblioteca', label: 'Biblioteca' },
   { key: 'operazioni', label: 'Operazioni' },
@@ -481,6 +483,7 @@ export default function App() {
                 markets={state.markets}
                 paperTrades={state.paperTrades}
                 studies={state.studies}
+                workTasks={state.workTasks}
                 agentDialogues={state.agentDialogues}
                 news={state.news}
                 activeMeetingSummary={state.activeMeetingSummary}
@@ -621,6 +624,9 @@ export default function App() {
                   </div>
                 </section>
 
+                {activeTab === 'tabella' && (
+                  <GrandAgentTable state={state} onAgentClick={(id)=>{setFocusedAgentId(id);setBottomChatTarget(id);setActiveTab('ufficio');}} />
+                )}
                 {activeTab === 'mercati' && (
                   <MarketsView
                     markets={state.markets}
@@ -711,6 +717,7 @@ export default function App() {
           library={state.library}
           agentDialogues={state.agentDialogues}
           decisions={state.decisions}
+          workTasks={state.workTasks}
           structuredMemories={state.structuredMemories}
           onClose={() => setSelectedAgentId(null)}
           onFocusCamera={(id) => {
