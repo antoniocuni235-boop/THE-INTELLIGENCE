@@ -17,5 +17,9 @@ export const FLAT_SHELL = {
   windowPhotoOriginal: true,
   windowPhotoAnimated: true,
   windowPhotoCoversGlass: true,
+  windowPhotoWholeContain: true,
+  windowPhotoWidthMeters: 20.2,
+  windowPhotoEdgeBlurExtension: true,
+  windowPhotoNoStretch: true,
   contents: [] as const,
 } as const;

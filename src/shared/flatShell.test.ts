@@ -20,5 +20,9 @@ test('huge shell is empty, tall, camera inside, glass front only and solid other
   assert.equal(FLAT_SHELL.windowPhotoAnimated, true);
   assert.equal(FLAT_SHELL.length, 100);
   assert.equal(FLAT_SHELL.windowPhotoCoversGlass, true);
+  assert.equal(FLAT_SHELL.windowPhotoWholeContain, true);
+  assert.equal(FLAT_SHELL.windowPhotoEdgeBlurExtension, true);
+  assert.equal(FLAT_SHELL.windowPhotoNoStretch, true);
+  assert.ok(Math.abs(FLAT_SHELL.windowPhotoWidthMeters - 36 * 736 / 1313) < 0.05);
   assert.equal(FLAT_SHELL.contents.length, 0);
 });

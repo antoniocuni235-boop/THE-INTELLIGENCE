@@ -104,12 +104,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
       vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
       fragmentShader: `
         uniform sampler2D uMap; uniform float uTime; varying vec2 vUv;
-        void main(){
-          // Cover crop: foto originale riempie tutta la vetrata, niente pannelli blu, niente stretch.
-          float planeAspect = 90.0 / 36.0;
-          float photoAspect = 736.0 / 1313.0;
-          vec2 uv = vUv;
-          uv.y = (uv.y - 0.5) * (photoAspect / planeAspect) + 0.60;
+        vec3 samplePhoto(vec2 uv){
           float water = smoothstep(0.52, 0.08, uv.y);
           uv.x += sin(uv.y*110.0 + uTime*1.25) * 0.0018 * water;
           uv.y += sin(uv.x*80.0 + uTime*0.8) * 0.0010 * water;
@@ -118,12 +113,39 @@ export function Office3DScene(_props: Office3DSceneProps) {
           float sky = smoothstep(0.72, 1.0, uv.y);
           uv.x += uTime * 0.00035 * sky;
           float shimmer = 1.0 + sin(uv.x*190.0 + uv.y*140.0 + uTime*2.2) * 0.022 * water;
-          vec4 c = texture2D(uMap, clamp(uv, 0.001, 0.999));
-          gl_FragColor = vec4(c.rgb * shimmer, 1.0);
+          return texture2D(uMap, clamp(uv, 0.001, 0.999)).rgb * shimmer;
+        }
+        void main(){
+          // Foto INTERA senza crop/stretch: proporzione originale 736x1313,
+          // altezza = vetrata 36 m, larghezza reale 20,2 m centrata.
+          // Ai lati estensione sfumata dai bordi veri della foto (cielo/acqua/
+          // spiaggia continuano), nessun pannello blu/fake.
+          float photoAspect = 736.0 / 1313.0;
+          float photoWidthFrac = (36.0 * photoAspect) / 90.0; // 0.224
+          float x0 = 0.5 - photoWidthFrac * 0.5;
+          float x1 = 0.5 + photoWidthFrac * 0.5;
+          vec3 col;
+          if (vUv.x >= x0 && vUv.x <= x1) {
+            vec2 puv = vec2((vUv.x - x0) / photoWidthFrac, vUv.y);
+            col = samplePhoto(puv);
+          } else {
+            float edgeX = vUv.x < x0 ? 0.012 : 0.988;
+            float dist = vUv.x < x0 ? (x0 - vUv.x) : (vUv.x - x1);
+            float blur = 0.004 + dist * 0.10;
+            vec3 acc = vec3(0.0);
+            for (int i = -4; i <= 4; i++) {
+              float fi = float(i);
+              acc += samplePhoto(vec2(edgeX + (vUv.x < x0 ? fi : -fi) * blur * 0.35, vUv.y + fi * blur));
+            }
+            col = acc / 9.0;
+            col *= 1.0 - smoothstep(0.0, 0.39, dist) * 0.10;
+          }
+          gl_FragColor = vec4(col, 1.0);
         }`,
     });
     const photo = new THREE.Mesh(new THREE.PlaneGeometry(W, H), photoMat);
-    photo.position.set(0, H / 2, -D / 2 - 0.8); // copre intera vetrata davanti scene.add(photo);
+    photo.position.set(0, H / 2, -D / 2 - 0.8);
+    scene.add(photo);
 
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
