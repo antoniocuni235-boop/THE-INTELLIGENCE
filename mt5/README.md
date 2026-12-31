@@ -32,3 +32,13 @@ Questa cartella contiene il bridge esterno indipendente per collegare **Centrami
    ```
 7. Imposta `MT5_BRIDGE_URL` (l'URL HTTPS del tunnel) e lo stesso `MT5_BRIDGE_TOKEN` nelle variabili d'ambiente / Secrets del backend Centramind.
 8. Apri la scheda **MT5 & Regole** nell'app e premi **Test connessione MT5**.
+
+## Heartbeat, separazione PAPER/DEMO/LIVE e verifica
+
+- **PAPER**: simulazione interna Nexus, nessun broker, ticket paper separati.
+- **DEMO**: solo terminale MT5 con `ACCOUNT_TRADE_MODE_DEMO`; bridge rifiuta conti reali.
+- **LIVE**: bloccato lato server (`realMoneyLocked=true`), nessun ordine reale automatico.
+- Il backend considera MT5 collegato solo con `MT5_BRIDGE_URL` impostato **e** heartbeat/test bridge riuscito recente; senza heartbeat mostra `NON COLLEGATO`.
+- Verifica in ordine: `GET /health` bridge, `GET /status` con Bearer token (conto DEMO/server/balance/equity/margine), `GET /positions`, poi in app **MT5 & Regole → Test connessione MT5**.
+- Prima operazione solo DEMO, lotto minimo, rischio autorizzato max 2%, SL/TP obbligatori, controllo spread/volume/margine/duplicati; ticket reale deve tornare da MT5.
+- Windows/VPS deve restare acceso con MT5 loggato DEMO, Algo Trading attivo, bridge Python e tunnel HTTPS attivi. Se PC/VPS/tunnel cade, heartbeat scade e app torna `NON COLLEGATO`.

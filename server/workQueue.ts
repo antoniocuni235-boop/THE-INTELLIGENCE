@@ -6,6 +6,7 @@ const EXTERNAL = /\b(invia email|manda email|pubblica|push github|deploy|compra|
 let processing = false; let rerunRequested = false;
 const id = () => `work_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
 const now = () => new Date().toISOString();
+const taskLog=(task:AgentWorkTask,event:string,detail:string)=>{task.log=[...(task.log??[]),{timestamp:now(),event,detail}].slice(-80);};
 
 function kindFor(agent:Agent, round:number):AgentWorkKind {
   const r=`${agent.department} ${agent.role}`.toLowerCase();
@@ -43,7 +44,7 @@ export function enqueueWorkTask(state:PersistentDbState, agent:Agent, kind:Agent
     output:approvalRequired?'Non eseguito: azione esterna/importante richiede approvazione proprietario Admin.':null,proof:[],sources:[],error:null,
     approvalRequired,approvalReason:approvalRequired?'Email/GitHub/pubblicazione/pagamento/ordine MT5/LIVE: solo proprietario.':null,
     progressPct:approvalRequired?0:5,phase:approvalRequired?'Bloccato: approvazione proprietario':'In coda persistente',updatedAt:now(),attempts:0,
-    blockedReason:approvalRequired?'Azione esterna/importante: serve approvazione proprietario Admin.':null,artifact:null};
+    blockedReason:approvalRequired?'Azione esterna/importante: serve approvazione proprietario Admin.':null,artifact:null,dependencies:collaborators.map(id=>`collaboratore:${id}`),log:[{timestamp:now(),event:approvalRequired?'BLOCCATO':'CREATO',detail:approvalRequired?'Approvazione proprietario richiesta':'Task persistente in coda'}]};
   state.workTasks.unshift(task); state.workTasks=state.workTasks.slice(0,1000); return task;
 }
 export function seedWorkQueue(state:PersistentDbState){
@@ -58,7 +59,7 @@ export function seedWorkQueue(state:PersistentDbState){
   return added;
 }
 function setProgress(state:PersistentDbState,task:AgentWorkTask,pct:number,phase:string){
-  task.progressPct=Math.max(0,Math.min(100,Math.round(pct))); task.phase=phase; task.updatedAt=now(); saveDb(state);
+  task.progressPct=Math.max(0,Math.min(100,Math.round(pct))); task.phase=phase; task.updatedAt=now(); taskLog(task,'PROGRESSO',`${task.progressPct}% · ${phase}`); saveDb(state);
 }
 function internalOutput(state:PersistentDbState,agent:Agent,task:AgentWorkTask){
   const studies=state.studies.filter(s=>s.agentId===agent.id);
@@ -102,13 +103,14 @@ async function runOne(state:PersistentDbState,task:AgentWorkTask):Promise<boolea
     task.status='COMPLETATO'; task.completedAt=now(); task.blockedReason=null; task.error=null;
     setProgress(state,task,100,'Fase 4/4 completato: artefatto salvato');
     agent.currentTask=`Completato: ${task.title}`; agent.updatedAt=task.completedAt;
+    taskLog(task,'COMPLETATO',`Artefatto ${task.artifact.kind} apribile in Operazioni`);
     appendAgentMemory(state,agent.id,`Task ${task.kind} completato: ${task.title}. Artefatto ${task.artifact.kind}. Prova: ${proof.join('; ')}`);
     appendAuditLog(state,{category:'SISTEMA',agentId:agent.id,agentName:`${agent.name} (${agent.role})`,message:`Lavoro ${task.kind} completato 100%: ${task.title}`,details:proof.join('; ')});
     return true;
   }catch(err){
     task.status='FALLITO';task.error=err instanceof Error?err.message:String(err);task.completedAt=now();task.updatedAt=now();
     task.blockedReason=`Errore reale: ${task.error}`;task.phase='Fallito: motivo salvato';task.progressPct=Math.min(task.progressPct??0,80);
-    task.output='Task fallito, nessun risultato inventato. Motivo in blockedReason/error.';
+    task.output='Task fallito, nessun risultato inventato. Motivo in blockedReason/error.'; taskLog(task,'FALLITO',task.error);
     appendAuditLog(state,{category:'SISTEMA',agentId:agent.id,agentName:`${agent.name} (${agent.role})`,message:`Lavoro ${task.kind} fallito: ${task.title}`,details:task.error});
     return false;
   }

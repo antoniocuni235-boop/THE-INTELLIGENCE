@@ -128,7 +128,7 @@ export function OperationsView({
           {workTasks.slice(0,120).map(t=>{const pct=t.progressPct??(t.status==='COMPLETATO'?100:t.status==='IN_CORSO'?50:5);return (
             <article key={t.id} className="p-4 space-y-2">
               <div className="flex flex-wrap justify-between gap-2">
-                <strong>{t.agentName} · {t.kind}</strong>
+                <strong>{t.agentName} · {t.kind}</strong><span className="font-mono text-[11px] text-slate-400">ID {t.id}</span>
                 <span className="font-mono text-xs">{t.status} · {pct}%</span>
               </div>
               <div className="text-sm">{t.title}</div>
@@ -136,6 +136,8 @@ export function OperationsView({
               <div className="text-xs text-slate-300">{t.phase??t.status} · creato {t.createdAt.slice(0,16).replace('T',' ')} UTC{t.completedAt?` · finito ${t.completedAt.slice(0,16).replace('T',' ')} UTC`:''}</div>
               {(t.blockedReason||t.error)&&<p className="text-xs text-red-300">Bloccato/motivo: {t.blockedReason||t.error}</p>}
               {t.proof?.length>0&&<p className="text-xs text-emerald-300">Prove: {t.proof.join(' · ')}</p>}
+              {(t.dependencies?.length??0)>0&&<p className="text-xs text-slate-400">Dipendenze/collaboratori: {(t.dependencies??[]).join(' · ')}</p>}
+              {(t.log?.length??0)>0&&<details><summary className="cursor-pointer text-xs font-bold text-slate-300">Log task ({t.log?.length})</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.log?.map(l=>`${l.timestamp} ${l.event}: ${l.detail}`).join('\n')}</pre></details>}
               {t.sources?.map(src=><div key={src.url}><a className="text-xs text-sky-300 underline" href={src.url} target="_blank" rel="noreferrer">{src.title}</a></div>)}
               {t.artifact&&<details><summary className="cursor-pointer text-xs font-bold text-amber-300">Artefatto {t.artifact.kind}: {t.artifact.title}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.artifact.content}</pre>{t.artifact.url&&<a className="text-xs text-sky-300 underline" href={t.artifact.url} target="_blank" rel="noreferrer">Link artefatto/fonte</a>}</details>}
               {!t.artifact&&t.output&&<details><summary className="cursor-pointer text-xs font-bold">Output</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.output}</pre></details>}

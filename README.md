@@ -174,3 +174,14 @@ Il PostgreSQL gratuito Render scade il **28 gennaio 2027**: senza migrazione mem
 5. Switch definitivo prima del 28/01/2027: su Render imposta `DATABASE_URL` = URL PostgreSQL permanente (ex backup), riavvia, verifica health `mode:"postgres"`, `healthy:true`, memorie/agenti presenti; poi rimuovi o sostituisci `BACKUP_DATABASE_URL` con un secondo backup. Non aspettare cancellazione Render.
 
 Capital/MT5 non sono toccati da questa protezione; `realMoneyLocked=true` resta forzato.
+
+## Nexus Aurelia — Master Rebuild
+
+- Mondo 3D Three.js navigabile: cupola vetro/mare 3D, balconi curvi, scale salibili/scale mobili, cascate/laghetti, piscina, globo, pod, Academy/Biblioteca/MT5/Quant/Directors/Server/Cinema/Bar-Lounge, 30 workstation multi-monitor con task/output reali, personaggio WASD/joystick/collisioni/quota scale.
+- Agenti/API: 30 ruoli Nexus, modelli NVIDIA Kimi/MiniMax/GLM/Nemotron + Gemini e squadra opzionale Microsoft/OpenRouter/Groq/ecc. `GET /api/health` e `GET /api/master-audit` mostrano provider, endpoint, configurazione, agenti assegnati; `POST /api/ai/providers/test` (Admin) esegue test reali con latenza/errori. Chiavi solo env server.
+- Memoria: livelli short/episodic/semantic/procedural/strategy/error/shared/individuale, BM25 + archivio PostgreSQL; vettoriale esterno dichiarato non attivo senza embedding provider.
+- Ricerca: `POST /api/research/search` GitHub/arXiv/Wikipedia senza chiave; YouTube Data API e Web Brave/Tavily con chiavi server. Trascrizioni/libri solo accessibili legalmente.
+- Task: ID, agente, date, %, log, dipendenze/collaboratori, prove/fonti, output e artefatto apribili in Operazioni; bloccati con motivo.
+- Rischio: richiesto PAPER 0.5/1/2/5/10/50/100% con conferma; autorizzato MT5 DEMO max 2%; LIVE/soldi reali bloccati.
+- Report: `GET /api/master-audit` e `GET /api/verification-report` tabella COMPONENTE | STATO | TEST | RISULTATO | PROBLEMA | SOLUZIONE. PDF agenti in `docs/Nexus-Aurelia-Master-Rebuild-Report.pdf`.
+- Limiti onesti: Three.js web non è Unreal/MetaHuman/fotorealismo; MT5 non collegato senza Windows/VPS bridge heartbeat DEMO; provider senza chiave non lavorano.

@@ -4,7 +4,8 @@ import { fetchRealPublicStudyContext } from './markets.js';
 import type { Agent, LibraryBook, MarketSnapshot } from '../src/shared/types.js';
 import { REAL_LIBRARY_CATALOG } from '../src/shared/rosterAndLibrary.js';
 import { CENTRAMIND_PHOTO_BRIEF, PROVIDER_ROLES } from '../src/shared/centramindPhotoBrief.js';
-import { apiTeamStatus, callApiProvider, configuredTeam, modelOf } from './apiTeam.js';
+import { API_TEAM, apiTeamStatus, callApiProvider, configuredTeam, isProviderConfigured, modelOf } from './apiTeam.js';
+import { nexusAssignments } from '../src/shared/nexusAurelia.js';
 import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from '../src/shared/ragEngine.js';
 
 function createGeminiClient(): GoogleGenAI | null {
@@ -64,6 +65,38 @@ export function aiProvidersStatus() {
     })),
     ...apiTeamStatus(),
   ];
+}
+
+export interface ProviderDiagnostic { id:string; label:string; provider:string; model:string; endpoint:string; configured:boolean; status:'OK'|'ERRORE'|'CONFIGURAZIONE NECESSARIA'|'NON TESTATO'; latencyMs:number|null; testedAt:string|null; error:string|null; limits:string; assignedAgents:string[] }
+const providerDiagnostics = new Map<string, ProviderDiagnostic>();
+function assignedAgentsFor(id:string){ return nexusAssignments(30).filter(a=>a.modelId===id).map(a=>`${String(a.index+1).padStart(2,'0')} ${a.role}`); }
+export function aiProviderDiagnostics(): ProviderDiagnostic[] {
+  const models=getNvidiaModels(); const base=(process.env.NVIDIA_BASE_URL?.trim()||'https://integrate.api.nvidia.com/v1').replace(/\/+$/,'');
+  const rows:ProviderDiagnostic[] = PROVIDER_ROLES.map((r,i)=>{
+    const configured=r.id==='gemini'?isGeminiConfigured():isNvidiaConfigured();
+    const fallback:ProviderDiagnostic={id:r.id,label:r.label,provider:r.id==='gemini'?'Google':'NVIDIA Build',model:r.id==='gemini'?'gemini-helium':(models[i]??models[0]),endpoint:r.id==='gemini'?'Google GenAI interactions (server SDK)':`${base}/chat/completions`,configured,status:configured?'NON TESTATO':'CONFIGURAZIONE NECESSARIA',latencyMs:null,testedAt:null,error:configured?null:`Impostare ${r.id==='gemini'?'GEMINI_API_KEY':'NVIDIA_API_KEY'} solo env server`,limits:r.id==='gemini'?'free tier Google AI Studio':'NVIDIA free endpoint, limiti/rotazione modelli, locale max 30 rpm default',assignedAgents:r.id==='gemini'?['verifica web/fonti squadra']:assignedAgentsFor(r.id)};
+    return providerDiagnostics.get(r.id) ?? fallback;
+  });
+  for(const p of API_TEAM){
+    const configured=isProviderConfigured(p);
+    rows.push(providerDiagnostics.get(p.id) ?? {id:p.id,label:p.label,provider:p.label,model:modelOf(p)||'(deployment da impostare)',endpoint:p.kind==='azure'?'Azure OpenAI deployment chat/completions':`${p.baseUrl}/chat/completions`,configured,status:configured?'NON TESTATO':'CONFIGURAZIONE NECESSARIA',latencyMs:null,testedAt:null,error:configured?null:`Impostare ${p.keyEnvs.join(' o ')} solo env server`,limits:p.freeNote,assignedAgents:['squadra opzionale / fallback orchestrazione']});
+  }
+  return rows;
+}
+export async function testAiProviders(timeoutMs=30_000): Promise<ProviderDiagnostic[]> {
+  const deadline=Date.now()+timeoutMs; const models=getNvidiaModels();
+  const run=async(row:ProviderDiagnostic,fn:()=>Promise<string>)=>{
+    if(!row.configured){providerDiagnostics.set(row.id,row);return row;}
+    const start=Date.now();
+    try{ const text=await fn(); const done={...row,status:'OK' as const,latencyMs:Date.now()-start,testedAt:new Date().toISOString(),error:text?null:'risposta vuota'}; providerDiagnostics.set(row.id,done); return done; }
+    catch(e){ const done={...row,status:'ERRORE' as const,latencyMs:Date.now()-start,testedAt:new Date().toISOString(),error:e instanceof Error?e.message:String(e)}; providerDiagnostics.set(row.id,done); return done; }
+  };
+  const rows=aiProviderDiagnostics(); const jobs:Promise<ProviderDiagnostic>[]=[];
+  PROVIDER_ROLES.filter(r=>r.id!=='gemini').forEach((r,i)=>{ const row=rows.find(x=>x.id===r.id)!; jobs.push(run(row,()=>callNvidiaModel(models[i]??models[0],'Rispondi solo: OK','Test connessione Nexus Aurelia.',deadline))); });
+  const geminiRow=rows.find(x=>x.id==='gemini')!;
+  jobs.push(run(geminiRow,async()=>{ const ai=createGeminiClient(); if(!ai) throw new Error('GEMINI_API_KEY non configurata'); const interaction=await Promise.race([ai.interactions.create({model:'gemini-helium',input:'Rispondi solo: OK',store:false}),new Promise<never>((_,rej)=>setTimeout(()=>rej(new Error('Gemini timeout')),Math.max(1000,deadline-Date.now())))]); return (interaction.output_text??'').trim(); }));
+  for(const p of API_TEAM){ const row=rows.find(x=>x.id===p.id)!; jobs.push(run(row,()=>callApiProvider(p,'Rispondi solo: OK','Test connessione Nexus Aurelia.',deadline))); }
+  await Promise.all(jobs); return aiProviderDiagnostics();
 }
 
 export interface OrchestratedResult {

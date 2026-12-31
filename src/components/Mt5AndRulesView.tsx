@@ -229,10 +229,10 @@ export function Mt5AndRulesView({
           </button>}
         </div>
 
-        {/* Presets rischio max 2%, solo Admin */}
+        {/* Preset PAPER richiesti fino 100%; MT5 DEMO autorizzato max 2%, LIVE bloccato */}
         {adminUnlocked ? <div className="space-y-2">
           <div className="text-xs font-semibold text-[#334155]">
-            Preset rapidi rischio simulazione PAPER (richiede sempre conferma esplicita):
+            Preset rischio richiesto simulazione PAPER (conferma esplicita; oltre 2% estremo solo PAPER, MT5 DEMO max 2%, LIVE bloccato):
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {PAPER_RISK_PRESETS.map((pct) => {
@@ -265,7 +265,7 @@ export function Mt5AndRulesView({
                 id="custom-risk-input"
                 type="number"
                 min={0.25}
-                max={2}
+                max={100}
                 step={0.25}
                 value={customRisk}
                 onChange={(e) => setCustomRisk(e.target.value)}

@@ -23,6 +23,7 @@ const PUBLIC_POST_PATHS = new Set([
   '/api/mt5/lot-calc',
   '/api/strategy-lab/compare',
   '/api/work-tasks',
+  '/api/research/search',
 ]);
 
 const ADMIN_POST_PATHS = new Set([
@@ -32,6 +33,7 @@ const ADMIN_POST_PATHS = new Set([
   '/api/risk/cancel',
   '/api/kill-switch',
   '/api/mt5/test',
+  '/api/ai/providers/test',
 ]);
 
 const ADMIN_POST_PATTERNS = [

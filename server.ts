@@ -11,7 +11,9 @@ import {
   initPersistence,
   saveDb,
 } from './server/db.js';
-import { activeAiProvider, aiProvidersStatus, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply } from './server/aiEngine.js';
+import { activeAiProvider, aiProviderDiagnostics, aiProvidersStatus, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply, testAiProviders } from './server/aiEngine.js';
+import { masterAuditRows, memoryLevels, premiumRewards, riskPolicy } from './server/masterAudit.js';
+import { researchConnectorStatus, searchResearchSources } from './server/researchConnectors.js';
 import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary.js';
 import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine.js';
 import {
@@ -135,6 +137,10 @@ async function createApp() {
       nvidiaModel: nvidiaStatus().model,
       aiProvider: activeAiProvider(),
       aiProviders: aiProvidersStatus(),
+      aiProviderDiagnostics: aiProviderDiagnostics(),
+      researchConnectors: researchConnectorStatus(),
+      memoryLevels: memoryLevels(state),
+      riskPolicy: riskPolicy(state),
       mt5Connected,
       realMoneyLocked: state.config.realMoneyLocked,
       killSwitchActive: state.killSwitchActive,
@@ -999,8 +1005,8 @@ async function createApp() {
   // POST request PAPER simulation risk change (creates confirmation gate)
   app.post('/api/risk/request', (req, res) => {
     const rawPct = Number(req.body?.riskPct);
-    if (!Number.isFinite(rawPct) || rawPct < 0.25 || rawPct > 2) {
-      res.status(400).json({ ok: false, message: 'Percentuale rischio non valida: guardia massima 2% (range 0.25% – 2%).' });
+    if (!Number.isFinite(rawPct) || rawPct < 0.25 || rawPct > 100) {
+      res.status(400).json({ ok: false, message: 'Percentuale rischio non valida: richiesta PAPER 0.25%–100%; MT5 DEMO autorizzato max 2%, LIVE bloccato.' });
       return;
     }
     state.pendingRiskConfirmation = buildPendingRiskConfirmation(rawPct, 'PANNELLO');
@@ -1114,6 +1120,24 @@ async function createApp() {
     }
   });
 
+
+  app.get('/api/master-audit', (_req,res)=>{
+    const diagnostics=aiProviderDiagnostics();
+    res.json({generatedAt:new Date().toISOString(),rows:masterAuditRows(state,{providersConfigured:diagnostics.filter(d=>d.configured).length,providersTotal:diagnostics.length,providerTests:diagnostics.filter(d=>d.testedAt).length,mt5Connected:Boolean(process.env.MT5_BRIDGE_URL?.trim())&&Boolean(state.mt5HeartbeatAt),persistenceMode:getPersistenceStatus().mode}),providers:diagnostics,researchConnectors:researchConnectorStatus(),memoryLevels:memoryLevels(state),premiumRewards:premiumRewards(state),riskPolicy:riskPolicy(state),workQueue:workQueueSummary(state)});
+  });
+  app.post('/api/ai/providers/test', async (_req,res)=>{
+    const providers=await testAiProviders(45_000);
+    appendAuditLog(state,{category:'SISTEMA',agentId:null,agentName:'Proprietario',message:`Test provider AI: ${providers.filter(p=>p.status==='OK').length}/${providers.length} OK`,details:providers.map(p=>`${p.id}:${p.status}${p.latencyMs!==null?` ${p.latencyMs}ms`:''}`).join('; ')});
+    saveDb(state); res.json({ok:true,providers});
+  });
+  app.post('/api/research/search', async (req,res)=>{
+    const query=typeof req.body?.query==='string'?req.body.query.trim().slice(0,220):'';
+    if(!query){res.status(400).json({ok:false,message:'Query ricerca mancante.'});return;}
+    const result=await searchResearchSources(query);
+    appendAuditLog(state,{category:'STUDIO',agentId:null,agentName:'Research connectors',message:`Ricerca multi-fonte: ${query}`,details:`${result.hits.length} fonti reali; errori/config: ${result.errors.join(' | ')||'nessuno'}`});
+    saveDb(state); res.json({ok:true,...result});
+  });
+
   // GET Live Technical Verification Report (exact honest status audit)
   app.get('/api/verification-report', (_req, res) => {
     const activeAgents = state.agents.filter((a) => !a.fired && !a.poweredOff);
@@ -1214,10 +1238,9 @@ async function createApp() {
       },
     ];
 
-    res.json({
-      generatedAt: new Date().toISOString(),
-      rows,
-    });
+    const diagnostics=aiProviderDiagnostics();
+    const masterRows=masterAuditRows(state,{providersConfigured:diagnostics.filter(d=>d.configured).length,providersTotal:diagnostics.length,providerTests:diagnostics.filter(d=>d.testedAt).length,mt5Connected:mt5Ok,persistenceMode:getPersistenceStatus().mode});
+    res.json({generatedAt:new Date().toISOString(),rows:[...masterRows,...rows.map(r=>({...r,problem:r.issue,solution:r.issue}))],providers:diagnostics,researchConnectors:researchConnectorStatus(),memoryLevels:memoryLevels(state),premiumRewards:premiumRewards(state),riskPolicy:riskPolicy(state)});
   });
 
   // GET Individual 30-Agent Verification Matrix

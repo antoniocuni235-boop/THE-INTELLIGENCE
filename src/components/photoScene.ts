@@ -8,7 +8,7 @@ export interface PhotoSceneRefs {
   group: THREE.Group;
   colliders: Array<{ x: number; z: number; r: number; y?: number }>;
   update: (t: number) => void;
-  counts: { agents: number; desks: number; balconies: number; pods: number; waterfalls: number; stairs: number };
+  counts: { agents: number; desks: number; balconies: number; pods: number; waterfalls: number; stairs: number; rooms: number };
 }
 
 const M = {
@@ -429,13 +429,23 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       mon.position.set(mx, 1.28, -0.32); mon.rotation.y = -mx * 0.32; w.add(mon);
     }
     w.add(box(M.dark, 0.95, 0.04, 0.34, 0, 0.86, 0.18)); // keyboard
+    w.add(sph(M.dark, 0.055, 0.68, 0.88, 0.2, 0.8, 0.45, 1.25)); // mouse
+    w.add(box(M.whiteMatte, 0.34, 0.025, 0.46, -0.82, 0.86, 0.16)); // documenti
+    w.add(box(M.dark, 0.09, 0.025, 0.19, 0.92, 0.86, -0.12)); // telefono
+    const headset = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 18, Math.PI), M.dark);
+    headset.position.set(-1.02, 1.02, -0.18); headset.rotation.z = 0; w.add(headset);
+    for (const hs of [-1,1]) w.add(cyl(M.dark, 0.075, 0.05, -1.02 + hs*0.17, 1.0, -0.18, 12));
     w.add(box(M.dark, 0.42, 0.78, 0.85, 1.45, 0.4, -0.05)); // PC tower
     w.add(box(new THREE.MeshBasicMaterial({ color: 0x39d5ff }), 0.36, 0.06, 0.7, 1.45, 0.72, -0.05));
     const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
     const statusLight = sph(new THREE.MeshBasicMaterial({ color: task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12 }), 0.045, 1.45, 0.86, -0.05);
     w.add(statusLight);
     const person = seatedAgent(idx, mobile ? undefined : agent ? `${agent.name} · ${nexusAssignment(idx).modelLabel}` : undefined);
-    person.position.set(0, 0, 0.95); w.add(person);
+    person.position.set(0, 0, 0.95);
+    if (agent?.status === 'pausa' || agent?.status === 'riunione' || task?.kind === 'COLLABORAZIONE') {
+      person.position.set(1.85, 0.18, 0.75); person.rotation.y = -0.7; // in piedi vicino postazione: stato reale riunione/pausa/collaborazione
+    }
+    w.add(person);
     // lavoro visibile: digitazione sulle tastiere + testa che segue gli schermi
     const arms = (person.userData.arms ?? []) as THREE.Group[];
     const headMesh = person.userData.head as THREE.Mesh | undefined;
@@ -479,9 +489,49 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     shelf.position.set(-24 + i * 8, 0, 47.5); shelf.rotation.y = Math.PI; g.add(shelf);
   }
 
+  // --- Sale funzionali firmate: Academy, Biblioteca, MT5, Quant, Server,
+  // Cinema, Bar/Ristorante, Directors, Research. Ambienti aperti navigabili,
+  // arredi reali semplici e insegne leggibili, non stanze decorative chiuse.
+  const roomSign = (text: string, x: number, y: number, z: number, ry = Math.PI) => {
+    const tex = canvasTex(768, 96, (c) => { c.fillStyle = '#10233c'; c.fillRect(0,0,768,96); c.fillStyle = '#f3d27a'; c.font = 'bold 38px sans-serif'; c.textAlign='center'; c.fillText(text,384,62); });
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.125), new THREE.MeshBasicMaterial({ map: tex }));
+    signMesh.position.set(x,y,z); signMesh.rotation.y = ry; g.add(signMesh);
+  };
+  const roomFrame = (label: string, x: number, z: number, w: number, d: number, ry = 0) => {
+    const room = new THREE.Group();
+    room.add(box(M.woodLight, w, 0.18, d, 0, 0.09, 0));
+    room.add(box(M.glassRail, w, 3.1, 0.08, 0, 1.65, d/2));
+    room.add(box(M.glassRail, 0.08, 3.1, d, -w/2, 1.65, 0));
+    room.add(box(M.glassRail, 0.08, 3.1, d, w/2, 1.65, 0));
+    room.add(box(M.gold, w, 0.12, 0.12, 0, 3.25, d/2));
+    room.position.set(x,0,z); room.rotation.y = ry; g.add(room);
+    roomSign(label, x, 3.9, z + Math.cos(ry)*(d/2+0.15), Math.PI + ry);
+    colliders.push({ x: x-w/2, z, r: 0.7 }, { x: x+w/2, z, r: 0.7 });
+  };
+  roomFrame('AI RESEARCH ACADEMY', -30, 43, 17, 9);
+  roomFrame('KNOWLEDGE LIBRARY', -8, 44, 15, 8);
+  roomFrame('MT5 OPERATIONS CENTER', 14, 44, 16, 8);
+  roomFrame('QUANTITATIVE LAB', 34, 42, 15, 9);
+  roomFrame('AI DIRECTORS ROOM', -38, -38, 14, 8, 0.25);
+  roomFrame('SERVER & TECHNOLOGY', 38, 34, 13, 8, -0.2);
+  roomFrame('EXECUTIVE CINEMA', -38, 24, 13, 8, 0.35);
+  roomFrame('BAR · RISTORANTE · LOUNGE', 34, -42, 17, 8, -0.15);
+  // server racks with real status lights, cinema screen, academy tables
+  for (let i=0;i<6;i++){ g.add(box(M.dark,1.1,2.6,0.8,33+i*1.7,1.3,36.5)); for(let r=0;r<5;r++) g.add(sph(new THREE.MeshBasicMaterial({color:r%2?0x2ecc71:0x39d5ff}),0.035,33+i*1.7,0.65+r*0.42,36.05)); }
+  const cinema = new THREE.Mesh(new THREE.PlaneGeometry(9,4.4), screens[1]); cinema.position.set(-38,2.6,27.6); cinema.rotation.y=Math.PI+0.35; g.add(cinema);
+  for (let i=0;i<4;i++){ g.add(cyl(M.white,1.15,0.12,-36+i*4.2,0.78,43,20)); g.add(cyl(M.steel,0.09,0.75,-36+i*4.2,0.38,43,10)); }
+  // Exterior 3D sea/beach/palms beyond front glass (photo remains backdrop,
+  // but water/land are navigable-depth geometry, animated shader-like opacity).
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(170, 70, mobile?24:48, mobile?10:20),
+    new THREE.MeshPhysicalMaterial({ color: 0x1597b8, transparent: true, opacity: 0.9, roughness: 0.08, clearcoat: 1 }));
+  sea.rotation.x = -Math.PI/2; sea.position.set(0, -0.25, -88); g.add(sea);
+  const beach = box(new THREE.MeshStandardMaterial({ color: 0xe8d3a2, roughness: 0.9 }), 170, 0.35, 16, 0, -0.05, -58); g.add(beach);
+  anim.push((t)=>{ sea.position.y=-0.25+Math.sin(t*0.7)*0.08; (sea.material as THREE.MeshPhysicalMaterial).opacity=0.86+Math.sin(t*1.3)*0.05; });
+  for (let i=0;i<(mobile?8:16);i++){ const x=-72+i*9.5; plant(x,-56-(i%3)*2,1.7); }
+
   return {
     group: g, colliders,
     update: (t) => { for (const fn of anim) fn(t); },
-    counts: { agents: Math.min(30, deskCount), desks: deskCount, balconies: balconyCount, pods: podCount, waterfalls: waterfallCount, stairs: STAIR_FLIGHTS.length },
+    counts: { agents: Math.min(30, deskCount), desks: deskCount, balconies: balconyCount, pods: podCount, waterfalls: waterfallCount, stairs: STAIR_FLIGHTS.length, rooms: 8 },
   };
 }

@@ -509,7 +509,7 @@ export interface OwnerActionLog {
 export interface OfficeConfig {
   paperCapitalEur: number;
   maxRiskPerTradePct: number; // hard capped 0.25 - 2.0 for MT5/live safety
-  paperSimulationRiskPct?: number; // owner-selected 0.25% - 2% hard cap for PAPER/MT5 Demo
+  paperSimulationRiskPct?: number; // owner requested PAPER simulation 0.25%-100%; MT5 DEMO authorized hard cap 2%
   maxOpenPositions: number;
   maxDailyStopPct: number; // -6%
   lossCooldownMinutes: number;
@@ -621,6 +621,7 @@ export interface AgentWorkTask {
   approvalRequired:boolean; approvalReason:string|null;
   progressPct?:number; phase?:string; updatedAt?:string; attempts?:number;
   blockedReason?:string|null;
+  dependencies?:string[]; log?:Array<{timestamp:string;event:string;detail:string}>;
   artifact?:{kind:'CODICE'|'REPORT'|'BACKTEST'|'RICERCA'|'MEMORIA'|'COLLABORAZIONE'|'MERCATI'|'MT5';title:string;content:string;url?:string|null}|null;
 }
 export interface OfficeStateResponse {

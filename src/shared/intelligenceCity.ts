@@ -17,10 +17,10 @@ import type {
   StudyRecord,
   TradeReviewRecord,
   WalkForwardSegment,
-} from './types.js';
-import { calculateDailyPnlEur, HARD_MAX_RISK_PCT } from './riskEngine.js';
+} from './types';
+import { calculateDailyPnlEur, HARD_MAX_RISK_PCT } from './riskEngine';
 
-export const PAPER_RISK_PRESETS = [0.25, 0.5, 0.75, 1, 1.5, 2] as const;
+export const PAPER_RISK_PRESETS = [0.5, 1, 2, 5, 10, 50, 100] as const;
 
 export function classifyMemoryCategory(text: string, fallback: MemoryCategory = 'EPISODIC'): MemoryCategory {
   const s = text.toLowerCase();

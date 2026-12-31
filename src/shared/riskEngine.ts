@@ -4,7 +4,7 @@ import type {
   PaperTrade,
   PerformanceStats,
   TradeProposal,
-} from './types.js';
+} from './types';
 
 export const HARD_MAX_RISK_PCT = 2.0;
 export const HARD_MIN_RISK_PCT = 0.25;
@@ -55,8 +55,8 @@ export function sanitizeConfig(input: Partial<OfficeConfig>, base: OfficeConfig)
 
   const paperSimRiskRaw =
     typeof input.paperSimulationRiskPct === 'number' && Number.isFinite(input.paperSimulationRiskPct)
-      ? Math.max(HARD_MIN_RISK_PCT, Math.min(HARD_MAX_RISK_PCT, input.paperSimulationRiskPct))
-      : Math.min(HARD_MAX_RISK_PCT, base.paperSimulationRiskPct ?? risk);
+      ? Math.max(HARD_MIN_RISK_PCT, Math.min(100, input.paperSimulationRiskPct))
+      : Math.min(100, base.paperSimulationRiskPct ?? risk);
 
   const maxPos =
     typeof input.maxOpenPositions === 'number' && Number.isFinite(input.maxOpenPositions)

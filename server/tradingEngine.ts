@@ -438,7 +438,7 @@ export function refreshAgentMotivation(state: PersistentDbState): void {
 }
 
 export function serializeOfficeState(state: PersistentDbState): OfficeStateResponse {
-  state.config.paperSimulationRiskPct = Math.min(2, Math.max(0.25, state.config.paperSimulationRiskPct ?? state.config.maxRiskPerTradePct));
+  state.config.paperSimulationRiskPct = Math.min(100, Math.max(0.25, state.config.paperSimulationRiskPct ?? state.config.maxRiskPerTradePct));
   state.config.maxRiskPerTradePct = Math.min(2, Math.max(0.25, state.config.maxRiskPerTradePct));
   state.config.realMoneyLocked = true;
   const activeAgents = state.agents.filter((a) => !a.fired && !a.poweredOff).length;
@@ -1399,15 +1399,15 @@ export function buildPendingRiskConfirmation(
   requestedPct: number,
   requestedBy: 'CHAT' | 'PANNELLO',
 ): PendingRiskConfirmation {
-  const clamped = Math.max(0.25, Math.min(2, Number(requestedPct.toFixed(2))));
+  const clamped = Math.max(0.25, Math.min(100, Number(requestedPct.toFixed(2))));
   return {
     id: `rconf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     requestedAt: new Date().toISOString(),
     requestedRiskPct: clamped,
     targetScope: 'PAPER_SIMULATION',
-    effectiveMt5RiskPct: clamped,
-    severity: clamped >= 1.5 ? 'ALTO' : 'NORMALE',
-    warningMessage: `Guardia rischio: massimo 2% per trade (richiesta ricondotta a ${clamped}%). Solo PAPER/MT5 Demo, soldi reali bloccati. Confermi?`,
+    effectiveMt5RiskPct: Math.min(2, clamped),
+    severity: clamped > 10 ? 'ESTREMO' : clamped >= 1.5 ? 'ALTO' : 'NORMALE',
+    warningMessage: `Richiesto ${clamped}%: autorizzato solo simulazione PAPER dopo conferma; MT5 DEMO max ${Math.min(2,clamped)}%, LIVE/soldi reali bloccati. Nessuna garanzia profitto. Confermi?`,
     sourceCommand: requestedBy,
   };
 }
