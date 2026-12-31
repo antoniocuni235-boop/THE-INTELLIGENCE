@@ -10,7 +10,8 @@ import {
 import { extractFocusSymbol } from '../src/shared/ownerDirectives.js';
 import type { BacktestStrategyKey } from '../src/shared/indicators.js';
 import type { Agent, AgentWorkTask, StudyRecord } from '../src/shared/types.js';
-import { CENTRAMIND_PHOTO_BRIEF, isCentramindBuildCommand } from '../src/shared/centramindPhotoBrief.js';
+import { CENTRAMIND_PHOTO_BRIEF, NEXUS_AURELIA_BRIEF, isCentramindBuildCommand } from '../src/shared/centramindPhotoBrief.js';
+import { nexusAssignment } from '../src/shared/nexusAurelia.js';
 import { orchestrateAllApis } from './aiEngine.js';
 
 export type ChatIntent =
@@ -228,12 +229,13 @@ export async function executeChatTask(params: {
   let sources: ChatTaskResult['sources'] = [];
 
   if (task.intent === 'CENTRAMIND_BUILD') {
-    const zones = ['cupola vetro/mare', 'balconi curvi livelli', 'scale e scale mobili', 'cascate e laghetti koi', 'pod vetro riunioni', 'piscina e lounge', 'globo Terra centro', 'scrivanie curve PC agenti', 'luce/materiali PBR', 'mobile fluido LOD/test'];
+    const zones = ['cupola vetro/sfondo mare vero', 'balconi curvi livelli', 'scale dritte salibili e scale mobili', 'camminata naturale personaggio', 'cascate e laghetti koi', 'pod vetro riunioni', 'piscina e lounge', 'globo Terra centro', 'PC veri monitor dati/task agenti', 'luce/materiali PBR Unreal/Blender package', 'mobile fluido LOD/test'];
     let created = 0; let existing = 0;
     const taskIds: string[] = [];
     active.forEach((a, i) => {
       const zone = zones[i % zones.length];
-      appendAgentMemory(state, a.id, CENTRAMIND_PHOTO_BRIEF, { category: 'SHARED', source: 'comando proprietario foto Centramind' });
+      const asg = nexusAssignment(i);
+      appendAgentMemory(state, a.id, `${NEXUS_AURELIA_BRIEF}\nTUO RUOLO NEXUS: ${asg.role}. MODELLO NVIDIA ASSEGNATO: ${asg.modelLabel} (${asg.model}) — ${asg.modelJob}.\n${CENTRAMIND_PHOTO_BRIEF}`, { category: 'SHARED', source: 'comando proprietario Nexus Aurelia foto' });
       const collaborators = [active[(i + 1) % active.length], active[(i + 7) % active.length]].filter((x) => x && x.id !== a.id);
       const found = state.workTasks.find((t) => t.agentId === a.id && t.input.includes('CENTRAMIND FOTO') && (t.status === 'IN_CODA' || t.status === 'IN_CORSO'));
       if (found) { existing++; taskIds.push(found.id); }
@@ -241,15 +243,15 @@ export async function executeChatTask(params: {
         const wt: AgentWorkTask = {
           id: `work_${Date.now()}_${a.id}`, agentId: a.id, agentName: a.name,
           collaboratorIds: collaborators.map((x) => x.id),
-          kind: 'REPORT', title: `Centramind foto — ${zone}: ${a.role}`,
-          input: `CENTRAMIND FOTO — zona assegnata: ${zone}. Collaboratori: ${collaborators.map((x) => x.name).join(', ')}. Comando proprietario: ${message.slice(0, 200)}\n${CENTRAMIND_PHOTO_BRIEF}`,
+          kind: 'REPORT', title: `Nexus Aurelia — ${zone}: ${asg.role} · ${asg.modelLabel}`,
+          input: `CENTRAMIND FOTO NEXUS AURELIA — ruolo ${asg.role}, modello NVIDIA ${asg.modelLabel} (${asg.model}). Zona assegnata: ${zone}. Collaboratori: ${collaborators.map((x) => x.name).join(', ')}. Comando proprietario: ${message.slice(0, 200)}\n${CENTRAMIND_PHOTO_BRIEF}`,
           status: 'IN_CODA', priority: 10, createdAt: new Date().toISOString(),
           startedAt: null, completedAt: null, output: null, proof: [], sources: [],
           error: null, approvalRequired: false, approvalReason: null,
         };
         state.workTasks.unshift(wt); created++; taskIds.push(wt.id);
       }
-      a.currentTask = `Centramind foto: ${zone} (${a.role})`;
+      a.currentTask = `Nexus Aurelia: ${zone} (${asg.role} · ${asg.modelLabel})`;
       a.currentZone = i % 3 === 1 ? 'biblioteca' : 'scrivanie';
       a.status = 'attivo';
       a.updatedAt = new Date().toISOString();
@@ -276,7 +278,7 @@ export async function executeChatTask(params: {
     appendAuditLog(state, { category: 'SISTEMA', agentId: speaker.id, agentName: speaker.name, message: `Comando foto eseguito: brief a ${active.length} agenti, task creati ${created}, già in coda ${existing}, collaborazioni visibili ${collabs}.` });
     let apiLine: string;
     try {
-      const orch = await orchestrateAllApis(`Costruire Centramind uguale alla foto. Comando proprietario: ${message}`);
+      const orch = await orchestrateAllApis(`${NEXUS_AURELIA_BRIEF}\nCostruire Nexus Aurelia uguale alla foto, scale salibili, camminata naturale, PC veri. Comando proprietario: ${message}`);
       const okProviders = orch.contributions.filter((c) => c.ok).map((c) => `${c.provider}/${c.model}`);
       const failed = orch.contributions.filter((c) => !c.ok).map((c) => c.provider);
       apiLine = `API insieme in parallelo: ${okProviders.length}/${orch.contributions.length} risposte (${okProviders.join(', ') || 'nessuna'})${failed.length ? `; fallite dichiarate: ${failed.join(', ')}` : ''}.\n${orch.text}`;

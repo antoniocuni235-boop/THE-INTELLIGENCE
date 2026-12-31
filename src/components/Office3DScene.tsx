@@ -5,6 +5,7 @@ import { FLAT_SHELL } from '../shared/flatShell';
 import windowPhotoUrl from '../assets/window-photo.webp';
 import { buildOwnerCharacter } from './ownerWalkCity';
 import { buildPhotoScene } from './photoScene';
+import { resolveGroundY } from '../shared/nexusAurelia';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -72,14 +73,24 @@ export function Office3DScene(props: Office3DSceneProps) {
     let dragging = false; let lastX = 0; let lastY = 0;
     const el = renderer.domElement;
     el.style.touchAction = 'none'; el.style.cursor = 'grab';
-    const onPointerDown = (e: PointerEvent) => { dragging = true; lastX = e.clientX; lastY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
+    const onPointerDown = (e: PointerEvent) => { dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
     const onPointerMove = (e: PointerEvent) => {
       if (!dragging) return;
       yaw -= (e.clientX - lastX) * 0.0042;
       pitch = THREE.MathUtils.clamp(pitch - (e.clientY - lastY) * 0.0032, -0.55, 0.75);
       lastX = e.clientX; lastY = e.clientY;
     };
-    const onPointerUp = () => { dragging = false; el.style.cursor = 'grab'; };
+    let downX = 0; let downY = 0;
+    const onPointerUp = (e: PointerEvent) => {
+      dragging = false; el.style.cursor = 'grab';
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) return; // era trascinamento camera
+      const rect = el.getBoundingClientRect();
+      const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObjects(photoScene.group.children, true).find((h) => h.object.userData.agentId);
+      const agent = hit ? props.agents.find((a) => a.id === hit.object.userData.agentId) : undefined;
+      if (agent) props.onSelectAgent(agent);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
@@ -252,7 +263,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       seam.position.set(i * bw / 5, by, bz); scene.add(seam);
     }
 
-    const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents });
+    const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
 
     // Personaggio padrone: capelli scuri ondulati, barba, felpa nera con
@@ -283,11 +294,17 @@ export function Office3DScene(props: Office3DSceneProps) {
       const mag = Math.hypot(ix, iz);
       if (mag > 1) { ix /= mag; iz /= mag; }
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
-      const speed = (run ? 10.5 : 4.6) * Math.min(1, mag);
+      const speed = (run ? 7.2 : 3.4) * Math.min(1, mag); // camminata/corsa umane, non scivolata
       const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
       if (mag > 0.08 && move.lengthSq() > 0) {
         move.normalize();
+        const prevX = owner.group.position.x, prevZ = owner.group.position.z, prevY = owner.group.position.y;
         owner.group.position.addScaledVector(move, speed * dt);
+        // Scale/balconi salibili: quota dal suolo vero (gradini/piani).
+        // Bordo balcone senza scala = parapetto: passo bloccato, niente cadute.
+        const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
+        if (prevY - groundY > 1.2) { owner.group.position.x = prevX; owner.group.position.z = prevZ; }
+        else owner.group.position.y += (groundY - owner.group.position.y) * Math.min(1, dt * 14);
         // Collisioni: muri laterali/dietro e vetrata davanti.
         owner.group.position.x = THREE.MathUtils.clamp(owner.group.position.x, -W / 2 + 1.2, W / 2 - 1.2);
         owner.group.position.z = THREE.MathUtils.clamp(owner.group.position.z, -D / 2 + 1.2, D / 2 - 1.2);
@@ -301,7 +318,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         for (const c of photoScene.colliders) {
           const dx = owner.group.position.x - c.x, dz = owner.group.position.z - c.z;
           const d = Math.hypot(dx, dz);
-          if (d < c.r && d > 0.001) { owner.group.position.x = c.x + (dx / d) * c.r; owner.group.position.z = c.z + (dz / d) * c.r; }
+          if (Math.abs(owner.group.position.y - (c.y ?? 0)) < 2.2 && d < c.r && d > 0.001) { owner.group.position.x = c.x + (dx / d) * c.r; owner.group.position.z = c.z + (dz / d) * c.r; }
         }
         const targetHeading = Math.atan2(move.x, move.z);
         let dh = targetHeading - ownerHeading;
@@ -309,8 +326,8 @@ export function Office3DScene(props: Office3DSceneProps) {
         while (dh < -Math.PI) dh += Math.PI * 2;
         ownerHeading += dh * Math.min(1, dt * 10);
         owner.group.rotation.y = ownerHeading;
-        walkPhase += dt * (run ? 1.9 : 1.25);
-        owner.setWalk(walkPhase * 4.4, Math.min(speed, 6));
+        walkPhase += (speed * dt) / (run ? 1.05 : 0.78) * Math.PI; // un passo = mezza oscillazione
+        owner.setWalk(walkPhase, speed);
       } else {
         owner.setWalk(now / 1000, 0);
       }
@@ -318,14 +335,14 @@ export function Office3DScene(props: Office3DSceneProps) {
       const dist = portrait ? 9.5 : 7.5;
       const camTarget = new THREE.Vector3(
         owner.group.position.x - fwd.x * dist,
-        3.1 + pitch * 5.5,
+        owner.group.position.y + 3.1 + pitch * 5.5,
         owner.group.position.z - fwd.z * dist,
       );
       camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 1.5, W / 2 - 1.5);
       camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.5, D / 2 - 1.5);
-      camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 22);
+      camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 30);
       camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
-      camera.lookAt(owner.group.position.x, 1.55 + pitch * 2.2, owner.group.position.z);
+      camera.lookAt(owner.group.position.x, owner.group.position.y + 1.55 + pitch * 2.2, owner.group.position.z);
       photoScene.update(now / 1000);
       renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
@@ -370,7 +387,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       >
         <div className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
       </div>
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · trascina gira</div>
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · scale salibili · clic PC/agente dettaglio</div>
     </div>
   );
 }

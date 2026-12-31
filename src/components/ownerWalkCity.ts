@@ -292,27 +292,44 @@ export function buildOwnerCharacter(): OwnerRig {
   }
   [-1, 1].forEach((s) => head.add(sph(0.1, hairMat, 0.105 * s, 0.13, -0.01, 0.32, 0.85, 0.9)));
   head.add(sph(0.115, hairMat, 0, 0.14, -0.075, 0.95, 0.9, 0.55));
+  // Andatura naturale: t = fase in radianti avanzata dalla DISTANZA percorsa
+  // (un passo = pi greco), cosi piedi e suolo restano sincronizzati a ogni
+  // velocita. Ginocchio piega solo in oscillazione, braccia opposte alle
+  // gambe, bacino oscilla, testa stabile, corsa con fase di volo.
   const setWalk = (t: number, speed: number) => {
     if (speed < 0.05) {
-      const br = Math.sin(t * 1.6) * 0.012;
-      body.position.y = br; torso.rotation.x = 0.02;
+      const br = Math.sin(t * 1.6) * 0.008;
+      body.position.y = br; body.rotation.z *= 0.85; torso.rotation.x = 0.02; torso.rotation.y *= 0.85;
       legL.hip.rotation.x *= 0.8; legR.hip.rotation.x *= 0.8;
       legL.knee.rotation.x *= 0.8; legR.knee.rotation.x *= 0.8;
-      armL.sh.rotation.x = Math.sin(t * 1.6) * 0.05; armR.sh.rotation.x = -Math.sin(t * 1.6) * 0.05;
-      armL.el.rotation.x = -0.16; armR.el.rotation.x = -0.16;
-      head.rotation.y = Math.sin(t * 0.55) * 0.16;
+      armL.sh.rotation.x = Math.sin(t * 1.6) * 0.04; armR.sh.rotation.x = -Math.sin(t * 1.6) * 0.04;
+      armL.sh.rotation.z = -0.1; armR.sh.rotation.z = 0.1;
+      armL.el.rotation.x = -0.18; armR.el.rotation.x = -0.18;
+      head.rotation.y = Math.sin(t * 0.55) * 0.14; head.rotation.x = 0;
       return;
     }
-    const f = 5.4 + speed * 1.15; const s = Math.sin(t * f);
-    body.position.y = Math.abs(Math.cos(t * f)) * 0.045;
-    body.rotation.z = s * 0.035; torso.rotation.x = 0.07 + speed * 0.012; torso.rotation.y = s * 0.06;
-    legL.hip.rotation.x = s * 0.55; legR.hip.rotation.x = -s * 0.55;
-    legL.knee.rotation.x = Math.max(0, -Math.cos(t * f)) * 0.75;
-    legR.knee.rotation.x = Math.max(0, Math.cos(t * f)) * 0.75;
-    armL.sh.rotation.x = -s * 0.5; armR.sh.rotation.x = s * 0.5;
-    armL.el.rotation.x = -0.35 - Math.max(0, s) * 0.3;
-    armR.el.rotation.x = -0.35 - Math.max(0, -s) * 0.3;
-    head.rotation.y = Math.sin(t * f * 0.5) * 0.05; head.rotation.x = 0.03;
+    const run = speed > 4.5;
+    const s = Math.sin(t), c = Math.cos(t);
+    const hipAmp = run ? 0.82 : 0.48;
+    legL.hip.rotation.x = s * hipAmp;
+    legR.hip.rotation.x = -s * hipAmp;
+    // ginocchio: piega quando la gamba avanza (oscillazione), dritto in appoggio
+    legL.knee.rotation.x = Math.max(0, -c) * (run ? 1.55 : 0.85) + Math.max(0, s) * 0.12;
+    legR.knee.rotation.x = Math.max(0, c) * (run ? 1.55 : 0.85) + Math.max(0, -s) * 0.12;
+    // bacino: sale a ogni appoggio (2x frequenza), rollio laterale dolce
+    body.position.y = Math.abs(c) * (run ? 0.075 : 0.032) - (run ? 0.02 : 0);
+    body.rotation.z = s * (run ? 0.045 : 0.03);
+    torso.rotation.y = s * 0.07;              // spalle contro-rotano al bacino
+    torso.rotation.x = run ? 0.16 : 0.045;    // inclinazione corsa
+    // braccia opposte alle gambe, gomito piegato naturale
+    const armAmp = run ? 0.75 : 0.42;
+    armL.sh.rotation.x = -s * armAmp;
+    armR.sh.rotation.x = s * armAmp;
+    armL.sh.rotation.z = -0.1 - Math.abs(c) * 0.03;
+    armR.sh.rotation.z = 0.1 + Math.abs(c) * 0.03;
+    armL.el.rotation.x = run ? -1.05 + s * 0.25 : -0.32 + Math.max(0, -s) * 0.22;
+    armR.el.rotation.x = run ? -1.05 - s * 0.25 : -0.32 + Math.max(0, s) * 0.22;
+    head.rotation.y = -s * 0.04; head.rotation.x = run ? -0.06 : 0.01; // sguardo avanti stabile
   };
   return { group: g, setWalk };
 }

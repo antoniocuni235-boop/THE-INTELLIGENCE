@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { Agent } from '../shared/types';
+import type { Agent, AgentWorkTask, MarketSnapshot, PaperTrade, StudyRecord } from '../shared/types';
+import { STAIR_FLIGHTS, WALKWAYS, STEP_TREAD, nexusAssignment } from '../shared/nexusAurelia';
 
 // Centramind photo scene inside the 90x100x36 m shell. Procedural Three.js,
 // shared geometries/materials + instancing for repeated items, LOD on mobile.
 export interface PhotoSceneRefs {
   group: THREE.Group;
-  colliders: Array<{ x: number; z: number; r: number }>;
+  colliders: Array<{ x: number; z: number; r: number; y?: number }>;
   update: (t: number) => void;
-  counts: { agents: number; desks: number; balconies: number; pods: number; waterfalls: number };
+  counts: { agents: number; desks: number; balconies: number; pods: number; waterfalls: number; stairs: number };
 }
 
 const M = {
@@ -115,13 +116,15 @@ function seatedAgent(i: number, label?: string) {
     const thigh = cyl(cloth, 0.085, 0.46, 0.13 * s, 0.52, -0.12); thigh.rotation.x = Math.PI / 2; g.add(thigh);
     g.add(cyl(cloth, 0.06, 0.48, 0.13 * s, 0.26, -0.34));
     g.add(box(M.dark, 0.11, 0.07, 0.27, 0.13 * s, 0.04, -0.4));
-    const arm = cyl(cloth, 0.055, 0.52, 0.3 * s, 0.92, -0.2); arm.rotation.x = 1.05; arm.rotation.z = -0.18 * s; g.add(arm);
-    g.add(sph(skin, 0.055, 0.24 * s, 0.8, -0.46, 0.9, 0.55, 1.25));
+    const armPivot = new THREE.Group(); armPivot.position.set(0.3 * s, 1.14, -0.02); g.add(armPivot);
+    const arm = cyl(cloth, 0.055, 0.52, 0, -0.2, -0.14); arm.rotation.x = 0.85; armPivot.add(arm);
+    const hand = sph(skin, 0.055, -0.05 * s, -0.34, -0.42, 0.9, 0.55, 1.25); armPivot.add(hand);
+    (g.userData.arms ??= []).push(armPivot);
   }
   const torso = cyl(cloth, 0.21, 0.62, 0, 0.92, 0.05, 16); torso.scale.z = 0.72; g.add(torso);
   g.add(sph(cloth, 0.21, 0, 1.2, 0.05, 1.18, 0.55, 0.78));
   g.add(box(M.whiteMatte, 0.13, 0.34, 0.03, 0, 1.02, -0.13));
-  g.add(sph(skin, 0.135, 0, 1.48, 0.02, 0.92, 1.12, 0.98));
+  const headMesh = sph(skin, 0.135, 0, 1.48, 0.02, 0.92, 1.12, 0.98); g.add(headMesh); g.userData.head = headMesh;
   const cap = sph(hair, 0.142, 0, 1.54, 0.05, 0.96, 0.82, 1); g.add(cap);
   if (i % 3 === 0) g.add(box(hair, 0.2, 0.34, 0.08, 0, 1.34, 0.15)); // long hair
   if (label) {
@@ -136,8 +139,62 @@ function seatedAgent(i: number, label?: string) {
   return g;
 }
 
-export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): PhotoSceneRefs {
+
+// Monitor VERO dell'agente: nome, ruolo Nexus, modello NVIDIA assegnato,
+// task/stato/output reali dal server, mercato reale. Niente dati inventati:
+// se manca il dato scrive NON PROVATO / in attesa.
+function agentScreenTexture(agent: Agent | undefined, idx: number, task: AgentWorkTask | undefined, market: MarketSnapshot | undefined, studyCount: number, mt5Label: string) {
+  const asg = nexusAssignment(idx);
+  return canvasTex(512, 288, (x) => {
+    x.fillStyle = '#081426'; x.fillRect(0, 0, 512, 288);
+    x.fillStyle = '#10294d'; x.fillRect(0, 0, 512, 44);
+    x.fillStyle = '#39d5ff'; x.font = 'bold 19px sans-serif';
+    x.fillText((agent?.name ?? `Agente ${idx + 1}`).slice(0, 26), 14, 29);
+    x.fillStyle = '#f3d27a'; x.font = 'bold 15px sans-serif'; x.textAlign = 'right';
+    x.fillText(asg.modelLabel, 498, 29); x.textAlign = 'left';
+    x.fillStyle = '#cfe8ff'; x.font = '15px sans-serif';
+    x.fillText(asg.role.slice(0, 44), 14, 68);
+    const status = task ? task.status.replace('_', ' ') : (agent?.status ?? 'in attesa');
+    x.fillStyle = task?.status === 'IN_CORSO' ? '#2ecc71' : task?.status === 'FALLITO' ? '#e74c3c' : '#f39c12';
+    x.beginPath(); x.arc(22, 92, 7, 0, 7); x.fill();
+    x.fillStyle = '#ffffff'; x.font = 'bold 16px sans-serif';
+    x.fillText(`STATO: ${status} · studi ${studyCount} · PnL misurato ${agent ? agent.measuredPnl.toFixed(2) : '0.00'} EUR (${agent?.measuredTrades ?? 0} chiusi)`, 38, 98);
+    x.fillStyle = '#9fd8ff'; x.font = '14px sans-serif';
+    const taskText = (task?.title ?? agent?.currentTask ?? 'In attesa di task').slice(0, 96);
+    x.fillText(taskText.slice(0, 52), 14, 128);
+    if (taskText.length > 52) x.fillText(taskText.slice(52), 14, 148);
+    const out = (task?.output ?? agent?.lastDecision ?? 'Output: NON PROVATO, nessun risultato ancora').replace(/\s+/g, ' ').slice(0, 110);
+    x.fillStyle = '#8fb8d8';
+    x.fillText(out.slice(0, 54), 14, 176);
+    if (out.length > 54) x.fillText(out.slice(54), 14, 196);
+    // mercato reale assegnato a rotazione
+    x.fillStyle = '#0e2c52'; x.fillRect(0, 216, 512, 72);
+    if (market && market.price !== null) {
+      x.fillStyle = '#ffffff'; x.font = 'bold 20px sans-serif';
+      x.fillText(`${market.symbol} ${market.price}`, 14, 246);
+      x.fillStyle = (market.change24hPct ?? 0) >= 0 ? '#2ecc71' : '#e74c3c'; x.font = 'bold 17px sans-serif';
+      x.fillText(`${(market.change24hPct ?? 0) >= 0 ? '+' : ''}${(market.change24hPct ?? 0).toFixed(2)}% 24h`, 250, 246);
+      x.fillStyle = '#8fb8d8'; x.font = '12px sans-serif';
+      x.fillText(`fonte ${market.source} · ${market.timestamp.slice(11, 19)} UTC · MT5 ${mt5Label}`, 14, 270);
+      const pts = (market.candles?.map((c) => c.close) ?? market.recentPrices ?? []).slice(-36);
+      if (pts.length > 2) {
+        const mn = Math.min(...pts), mx = Math.max(...pts), rg = mx - mn || 1;
+        x.strokeStyle = '#f3d27a'; x.lineWidth = 2; x.beginPath();
+        pts.forEach((v, i) => { const px = 330 + i * (168 / (pts.length - 1)); const py = 282 - ((v - mn) / rg) * 52; i ? x.lineTo(px, py) : x.moveTo(px, py); });
+        x.stroke();
+      }
+    } else {
+      x.fillStyle = '#f39c12'; x.font = 'bold 17px sans-serif';
+      x.fillText('MERCATO: DATA UNAVAILABLE', 14, 250);
+      x.fillStyle = '#8fb8d8'; x.font = '12px sans-serif'; x.fillText(`MT5 ${mt5Label} · nessun prezzo inventato`, 14, 272);
+    }
+  });
+}
+
+export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; markets?: MarketSnapshot[]; workTasks?: AgentWorkTask[]; studies?: StudyRecord[]; paperTrades?: PaperTrade[]; mt5Label?: string }): PhotoSceneRefs {
   const { mobile, agents } = opts;
+  const markets = opts.markets ?? []; const workTasks = opts.workTasks ?? [];
+  const studies = opts.studies ?? []; void (opts.paperTrades ?? []);
   const g = new THREE.Group(); g.name = 'centramind-photo-scene';
   const colliders: PhotoSceneRefs['colliders'] = [];
   const anim: Array<(t: number) => void> = [];
@@ -180,11 +237,11 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): Pho
     edge.rotation.x = Math.PI / 2; edge.rotation.z = -start; edge.position.set(cx, y - 0.1, cz); g.add(edge);
   };
   // left sweeping levels
-  balcony(-58, 6, 34, 7, -0.5, 1.9);
-  balcony(-60, 4, 36, 14, -0.45, 1.85);
-  balcony(-62, 2, 38, 21, -0.4, 1.8);
+  balcony(-58, 6, 34, 7, -0.5, 2.05);
+  balcony(-60, 4, 36, 14, -0.45, 2.25);
+  balcony(-62, 2, 40, 21, -0.4, 2.5);
   // back-right levels
-  balcony(58, 34, 36, 7.5, 2.2, 1.7);
+  balcony(58, 34, 36, 7.5, 2.2, 2.55);
   balcony(60, 36, 38, 15, 2.25, 1.65);
   balcony(62, 38, 40, 22.5, 2.3, 1.6);
   // columns under balconies
@@ -193,37 +250,45 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): Pho
     colliders.push({ x, z, r: 1 });
   }
 
-  // --- Stairs (curved steps) + escalators ---
-  const stepGeo = new THREE.BoxGeometry(2.6, 0.22, 0.85);
-  const steps = new THREE.InstancedMesh(stepGeo, M.whiteMatte, mobile ? 48 : 72);
+  // --- Scale dritte allineate SALIBILI + scale mobili (geometria nexusAurelia:
+  // stessi numeri della superficie camminabile, alzata 0,175 pedata 0,30) ---
+  const totalSteps = STAIR_FLIGHTS.reduce((n, f) => n + f.steps, 0);
+  const stepInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.whiteMatte, totalSteps);
   const dummy = new THREE.Object3D(); let si = 0;
-  const stairRun = (cx: number, cz: number, r: number, a0: number, a1: number, y0: number, y1: number, n: number) => {
-    for (let i = 0; i < n && si < steps.count; i++) {
-      const a = a0 + (a1 - a0) * (i / Math.max(1, n - 1));
-      dummy.position.set(cx + Math.cos(a) * r, y0 + (y1 - y0) * (i / Math.max(1, n - 1)), cz + Math.sin(a) * r);
-      dummy.rotation.set(0, -a, 0); dummy.updateMatrix(); steps.setMatrixAt(si++, dummy.matrix);
+  for (const f of STAIR_FLIGHTS) {
+    const dir = Math.sign(f.zEnd - f.zStart);
+    for (let i = 0; i < f.steps; i++) {
+      const t = (i + 0.5) / f.steps;
+      dummy.position.set(f.x, f.yStart + (f.yEnd - f.yStart) * ((i + 1) / f.steps) - 0.09, f.zStart + (f.zEnd - f.zStart) * t);
+      dummy.scale.set(f.width, 0.18, STEP_TREAD + 0.04); dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix(); stepInst.setMatrixAt(si++, dummy.matrix);
     }
-  };
-  stairRun(-30, 30, 13, 2.6, 1.2, 0.2, 7, 18);
-  stairRun(-32, 28, 14, 2.4, 1.1, 7.2, 14, 18);
-  stairRun(30, 44, 12, -2.2, -0.9, 0.2, 7.5, 18);
-  if (!mobile) stairRun(8, -34, 15, 0.4, 1.8, 0.2, 7.5, 18);
-  steps.count = si; steps.castShadow = steps.receiveShadow = true; g.add(steps);
-  const escalator = (x: number, z: number, ry: number, rise: number) => {
-    const e = new THREE.Group(); const len = 17;
-    const ramp = box(M.dark, 2.2, 0.5, len, 0, rise / 2, 0); ramp.rotation.x = -Math.atan2(rise, len * 0.86); e.add(ramp);
-    for (const s of [-1, 1]) {
-      const side = box(M.glassRail, 0.1, 1, len, 1.15 * s, rise / 2 + 0.55, 0);
-      side.rotation.x = ramp.rotation.x; e.add(side);
-      const handrail = box(M.dark, 0.16, 0.1, len, 1.15 * s, rise / 2 + 1.08, 0);
-      handrail.rotation.x = ramp.rotation.x; e.add(handrail);
+    dummy.scale.set(1, 1, 1);
+    // cosciali + parapetti vetro + corrimano oro lungo la rampa
+    const run = Math.abs(f.zEnd - f.zStart), rise = f.yEnd - f.yStart;
+    const len = Math.hypot(run, rise), ang = Math.atan2(rise, run) * dir;
+    for (const side of [-1, 1]) {
+      const stringer = box(M.white, 0.18, 0.55, len, f.x + side * (f.width / 2 + 0.09), (f.yStart + f.yEnd) / 2 - 0.32, (f.zStart + f.zEnd) / 2);
+      stringer.rotation.x = ang; g.add(stringer);
+      const railGlass = box(M.glassRail, 0.06, 0.95, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 0.5, (f.zStart + f.zEnd) / 2);
+      railGlass.rotation.x = ang; g.add(railGlass);
+      const hand = box(M.gold, 0.1, 0.08, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 1.0, (f.zStart + f.zEnd) / 2);
+      hand.rotation.x = ang; g.add(hand);
     }
-    for (let i = 0; i < 12; i++) e.add(box(M.steel, 2, 0.14, 0.8, 0, 0.3 + (rise - 0.4) * (i / 11), len / 2 - 1 - i * (len - 2) / 11));
-    e.position.set(x, 0, z); e.rotation.y = ry; g.add(e);
-    colliders.push({ x, z, r: 2.4 });
-  };
-  escalator(16, 18, 0.5, 7.5);
-  escalator(-14, 34, -0.4, 7);
+    // pianerottoli piatti alle estremità, a filo dei piani balcone
+    g.add(box(M.woodLight, f.width + 0.6, 0.22, 1.6, f.x, f.yStart - 0.11, f.zStart - dir * 0.8));
+    g.add(box(M.woodLight, f.width + 0.6, 0.22, 1.6, f.x, f.yEnd - 0.11, f.zEnd + dir * 0.8));
+    if (f.escalator) { // gradini mobili: striscia luminosa animata sul corrimano
+      const strip = box(new THREE.MeshBasicMaterial({ color: 0x39d5ff }), 0.08, 0.05, len, f.x, (f.yStart + f.yEnd) / 2 + 0.06, (f.zStart + f.zEnd) / 2);
+      strip.rotation.x = ang; g.add(strip);
+    }
+  }
+  stepInst.count = si; stepInst.castShadow = stepInst.receiveShadow = true; g.add(stepInst);
+  for (const w of WALKWAYS) { // passerelle piatte scala mobile -> balcone
+    g.add(box(M.woodLight, w.x1 - w.x0, 0.24, w.z1 - w.z0, (w.x0 + w.x1) / 2, w.y - 0.12, (w.z0 + w.z1) / 2));
+    g.add(box(M.glassRail, w.x1 - w.x0, 0.95, 0.06, (w.x0 + w.x1) / 2, w.y + 0.48, w.z0));
+    g.add(box(M.glassRail, w.x1 - w.x0, 0.95, 0.06, (w.x0 + w.x1) / 2, w.y + 0.48, w.z1));
+  }
 
   // --- Waterfalls, rock walls, koi ponds, bridge ---
   const fallsTex = fallsTexture();
@@ -349,12 +414,16 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): Pho
     const top = box(M.white, 2.5, 0.12, 1.05, 0, 0.78, 0); w.add(top);
     w.add(box(M.woodLight, 2.5, 0.72, 0.1, 0, 0.4, 0.48));
     for (const s of [-1, 1]) w.add(box(M.white, 0.1, 0.74, 0.95, 1.18 * s, 0.39, 0));
+    const task = agent ? workTasks.find((t) => t.agentId === agent.id && (t.status === 'IN_CORSO' || t.status === 'IN_CODA')) ?? workTasks.find((t) => t.agentId === agent.id) : undefined;
+    const market = markets.length ? markets[idx % markets.length] : undefined;
+    const agentScreen = new THREE.MeshBasicMaterial({ map: agentScreenTexture(agent, idx, task, market, agent ? studies.filter((st) => st.agentId === agent.id).length : 0, opts.mt5Label ?? 'NON COLLEGATO') });
     const monCount = mobile ? 2 : 3;
     for (let i = 0; i < monCount; i++) {
-      const mx = (i - (monCount - 1) / 2) * 0.78;
+      const mx = (i - (monCount - 1) / 2) * 0.82;
+      const center = i === Math.floor(monCount / 2);
       const mon = new THREE.Group();
-      mon.add(box(M.dark, 0.72, 0.46, 0.05, 0, 0, 0));
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.4), screens[(idx + i) % screens.length]);
+      mon.add(box(M.dark, center ? 0.92 : 0.72, center ? 0.56 : 0.46, 0.05, 0, 0, 0));
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(center ? 0.86 : 0.66, center ? 0.5 : 0.4), center ? agentScreen : screens[(idx + i) % screens.length]);
       scr.position.z = 0.032; mon.add(scr);
       mon.add(box(M.dark, 0.08, 0.3, 0.08, 0, -0.36, -0.04));
       mon.position.set(mx, 1.28, -0.32); mon.rotation.y = -mx * 0.32; w.add(mon);
@@ -362,10 +431,23 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): Pho
     w.add(box(M.dark, 0.95, 0.04, 0.34, 0, 0.86, 0.18)); // keyboard
     w.add(box(M.dark, 0.42, 0.78, 0.85, 1.45, 0.4, -0.05)); // PC tower
     w.add(box(new THREE.MeshBasicMaterial({ color: 0x39d5ff }), 0.36, 0.06, 0.7, 1.45, 0.72, -0.05));
-    const person = seatedAgent(idx, mobile ? undefined : agent?.name);
+    const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
+    const statusLight = sph(new THREE.MeshBasicMaterial({ color: task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12 }), 0.045, 1.45, 0.86, -0.05);
+    w.add(statusLight);
+    const person = seatedAgent(idx, mobile ? undefined : agent ? `${agent.name} · ${nexusAssignment(idx).modelLabel}` : undefined);
     person.position.set(0, 0, 0.95); w.add(person);
+    // lavoro visibile: digitazione sulle tastiere + testa che segue gli schermi
+    const arms = (person.userData.arms ?? []) as THREE.Group[];
+    const headMesh = person.userData.head as THREE.Mesh | undefined;
+    anim.push((t) => {
+      const speed = working ? 9 : 2.2; const amp = working ? 0.16 : 0.04;
+      arms.forEach((a, ai) => { a.rotation.x = Math.sin(t * speed + idx * 1.7 + ai * Math.PI) * amp; a.position.y = 1.14 + Math.abs(Math.sin(t * speed * 0.5 + ai)) * (working ? 0.02 : 0.005); });
+      if (headMesh) headMesh.rotation.y = Math.sin(t * 0.7 + idx * 2.1) * 0.28;
+      statusLight.scale.setScalar(1 + Math.sin(t * 3 + idx) * 0.18);
+    });
+    if (agent) w.traverse((o) => { o.userData.agentId = agent.id; });
     w.position.set(x, y, z); w.rotation.y = ry; g.add(w);
-    if (y < 1) colliders.push({ x, z, r: 1.7 });
+    colliders.push({ x, z, r: 1.7, y });
   };
   const active = agents.filter((a) => !a.fired && !a.poweredOff).slice(0, 30);
   let idx = 0;
@@ -400,6 +482,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[] }): Pho
   return {
     group: g, colliders,
     update: (t) => { for (const fn of anim) fn(t); },
-    counts: { agents: Math.min(30, deskCount), desks: deskCount, balconies: balconyCount, pods: podCount, waterfalls: waterfallCount },
+    counts: { agents: Math.min(30, deskCount), desks: deskCount, balconies: balconyCount, pods: podCount, waterfalls: waterfallCount, stairs: STAIR_FLIGHTS.length },
   };
 }
