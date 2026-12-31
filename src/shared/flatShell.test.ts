@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FLAT_SHELL } from './flatShell.js';
 
-test('huge shell is empty, tall, camera inside, glass front only and solid other walls', () => {
+test('huge shell tall, owner walks inside, glass front only and solid other walls', () => {
   assert.equal(FLAT_SHELL.width, 90);
   assert.equal(FLAT_SHELL.depth, 100);
   assert.equal(FLAT_SHELL.height, 36);
@@ -24,5 +24,11 @@ test('huge shell is empty, tall, camera inside, glass front only and solid other
   assert.equal(FLAT_SHELL.windowPhotoEdgeBlurExtension, true);
   assert.equal(FLAT_SHELL.windowPhotoNoStretch, true);
   assert.ok(Math.abs(FLAT_SHELL.windowPhotoWidthMeters - 36 * 736 / 1313) < 0.05);
-  assert.equal(FLAT_SHELL.contents.length, 0);
+  assert.equal(FLAT_SHELL.ownerCharacter, true);
+  assert.equal(FLAT_SHELL.ownerWalkAnywhere, true);
+  assert.equal(FLAT_SHELL.ownerJoystickMobile, true);
+  assert.equal(FLAT_SHELL.ownerCameraFollowBehind, true);
+  assert.equal(FLAT_SHELL.ownerRunShift, true);
+  assert.equal(FLAT_SHELL.ownerCollisionsWallsGlass, true);
+  assert.deepEqual(FLAT_SHELL.contents, ['owner-character']);
 });

@@ -21,5 +21,11 @@ export const FLAT_SHELL = {
   windowPhotoWidthMeters: 20.2,
   windowPhotoEdgeBlurExtension: true,
   windowPhotoNoStretch: true,
-  contents: [] as const,
+  ownerCharacter: true,
+  ownerWalkAnywhere: true,
+  ownerJoystickMobile: true,
+  ownerCameraFollowBehind: true,
+  ownerRunShift: true,
+  ownerCollisionsWallsGlass: true,
+  contents: ['owner-character'] as const,
 } as const;

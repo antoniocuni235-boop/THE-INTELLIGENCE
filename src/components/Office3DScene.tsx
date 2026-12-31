@@ -1,8 +1,9 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, ProfitLoungeStatus, StudyRecord, AgentWorkTask } from '../shared/types';
 import { FLAT_SHELL } from '../shared/flatShell';
 import windowPhotoUrl from '../assets/window-photo.webp';
+import { buildOwnerCharacter } from './ownerWalkCity';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -40,6 +41,8 @@ function marbleTexture() {
 
 export function Office3DScene(_props: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
+  const joyRef = useRef({ x: 0, y: 0 });
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -50,7 +53,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     const portrait = mount.clientHeight > mount.clientWidth;
     camera.fov = portrait ? 74 : 58; camera.updateProjectionMatrix();
-    camera.position.set(0, FLAT_SHELL.cameraEyeHeight, 38); // 88 m dalla vetrata, muro dietro 12 m alle spalle
+    camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.5 : 1.85));
@@ -76,7 +79,11 @@ export function Office3DScene(_props: Office3DSceneProps) {
       lastX = e.clientX; lastY = e.clientY;
     };
     const onPointerUp = () => { dragging = false; el.style.cursor = 'grab'; };
-    const onKeyDown = (e: KeyboardEvent) => { if (/^(Key[WASD]|Arrow)/.test(e.code)) keys.add(e.code); };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) keys.add(e.code);
+    };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
@@ -244,6 +251,16 @@ export function Office3DScene(_props: Office3DSceneProps) {
       seam.position.set(i * bw / 5, by, bz); scene.add(seam);
     }
 
+    // Personaggio padrone: capelli scuri ondulati, barba, felpa nera con
+    // cappuccio, orologio oro polso sinistro, scarpe bianche (sue foto).
+    const owner = buildOwnerCharacter();
+    owner.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
+    owner.group.position.set(0, 0, 38);
+    owner.group.rotation.y = Math.PI; // guarda la vetrata (-Z)
+    scene.add(owner.group);
+    let ownerHeading = Math.PI;
+    let walkPhase = 0;
+
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
       camera.aspect = w / h; camera.updateProjectionMatrix();
@@ -254,22 +271,52 @@ export function Office3DScene(_props: Office3DSceneProps) {
     let raf = 0; let lastT = performance.now();
     const tick = () => {
       const now = performance.now(); photoUniforms.uTime.value = now / 1000; const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
-      const speed = 9 * dt;
+      // Movimento padrone relativo alla camera: WASD/frecce + joystick mobile.
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-      if (keys.has('KeyW') || keys.has('ArrowUp')) camera.position.addScaledVector(fwd, speed);
-      if (keys.has('KeyS') || keys.has('ArrowDown')) camera.position.addScaledVector(fwd, -speed);
-      if (keys.has('KeyA') || keys.has('ArrowLeft')) camera.position.addScaledVector(right, -speed);
-      if (keys.has('KeyD') || keys.has('ArrowRight')) camera.position.addScaledVector(right, speed);
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -W / 2 + 4, W / 2 - 4);
-      camera.position.y = FLAT_SHELL.cameraEyeHeight;
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -D / 2 + 4, D / 2 - 4);
-      const look = new THREE.Vector3(
-        camera.position.x - Math.sin(yaw) * Math.cos(pitch),
-        camera.position.y + Math.sin(pitch),
-        camera.position.z - Math.cos(yaw) * Math.cos(pitch),
+      let ix = ((keys.has('KeyD') || keys.has('ArrowRight')) ? 1 : 0) - ((keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : 0) + joyRef.current.x;
+      let iz = ((keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0) - ((keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0) - joyRef.current.y;
+      const mag = Math.hypot(ix, iz);
+      if (mag > 1) { ix /= mag; iz /= mag; }
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      const speed = (run ? 10.5 : 4.6) * Math.min(1, mag);
+      const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
+      if (mag > 0.08 && move.lengthSq() > 0) {
+        move.normalize();
+        owner.group.position.addScaledVector(move, speed * dt);
+        // Collisioni: muri laterali/dietro e vetrata davanti.
+        owner.group.position.x = THREE.MathUtils.clamp(owner.group.position.x, -W / 2 + 1.2, W / 2 - 1.2);
+        owner.group.position.z = THREE.MathUtils.clamp(owner.group.position.z, -D / 2 + 1.2, D / 2 - 1.2);
+        // Collisioni colonne laterali.
+        for (let cz = -44; cz <= 44; cz += 11) for (const sx of [-1, 1]) {
+          const cx = sx * (W / 2 - 0.8);
+          const dx = owner.group.position.x - cx, dz = owner.group.position.z - cz;
+          const d = Math.hypot(dx, dz);
+          if (d < 1.1 && d > 0.001) { owner.group.position.x = cx + (dx / d) * 1.1; owner.group.position.z = cz + (dz / d) * 1.1; }
+        }
+        const targetHeading = Math.atan2(move.x, move.z);
+        let dh = targetHeading - ownerHeading;
+        while (dh > Math.PI) dh -= Math.PI * 2;
+        while (dh < -Math.PI) dh += Math.PI * 2;
+        ownerHeading += dh * Math.min(1, dt * 10);
+        owner.group.rotation.y = ownerHeading;
+        walkPhase += dt * (run ? 1.9 : 1.25);
+        owner.setWalk(walkPhase * 4.4, Math.min(speed, 6));
+      } else {
+        owner.setWalk(now / 1000, 0);
+      }
+      // Camera segue dietro il padrone, gira 360 con trascinamento.
+      const dist = portrait ? 9.5 : 7.5;
+      const camTarget = new THREE.Vector3(
+        owner.group.position.x - fwd.x * dist,
+        3.1 + pitch * 5.5,
+        owner.group.position.z - fwd.z * dist,
       );
-      camera.lookAt(look);
+      camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 1.5, W / 2 - 1.5);
+      camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.5, D / 2 - 1.5);
+      camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 22);
+      camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
+      camera.lookAt(owner.group.position.x, 1.55 + pitch * 2.2, owner.group.position.z);
       renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
     tick();
@@ -291,5 +338,29 @@ export function Office3DScene(_props: Office3DSceneProps) {
     };
   }, []);
 
-  return <div ref={mountRef} className="w-full h-full min-h-0" aria-label="Struttura enorme vuota vista da dentro: trascina per girare la camera a 360 gradi, vetrata davanti, muro dietro enorme, pavimento in marmo, tetto alto chiuso" />;
+  const joyPointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+    let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    joyRef.current = { x: dx, y: dy };
+    setKnob({ x: dx * 34, y: dy * 34 });
+  };
+  const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
+  return (
+    <div className="relative w-full h-full min-h-0">
+      <div ref={mountRef} className="absolute inset-0" aria-label="Struttura enorme vista da dentro: il padrone cammina ovunque con WASD o joystick, camera segue dietro e gira a 360 gradi, vetrata davanti, pavimento in marmo" />
+      <div
+        role="application" aria-label="Joystick per camminare"
+        className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); joyPointer(e); }}
+        onPointerMove={(e) => { if (e.buttons) joyPointer(e); }}
+        onPointerUp={joyEnd} onPointerCancel={joyEnd}
+      >
+        <div className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
+      </div>
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · trascina gira</div>
+    </div>
+  );
 }
