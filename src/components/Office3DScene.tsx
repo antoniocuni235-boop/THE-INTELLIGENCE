@@ -1420,7 +1420,7 @@ export function Office3DScene({
     // Suspended linear ceiling lights + volumetric cones (hidden on software GL)
     const ceilingRig = buildCeilingLightRig();
     ceilingRig.cones.forEach((c) => { c.visible = cinematic.volumetricCones; });
-    scene.add(ceilingRig.group);
+    ceilingRig.group.visible=false; scene.add(ceilingRig.group);
 
     // Desktop keeps the night skyline. Portrait phones use the clean glass
     // backdrop built with the architecture below: towers were covering the
@@ -1507,7 +1507,7 @@ export function Office3DScene({
       depthWrite: false,
     });
     const deskDarkMat = new THREE.MeshPhysicalMaterial({
-      color: '#161b24', roughness: 0.28, metalness: 0.3,
+      color: '#f2ede2', roughness: 0.42, metalness: 0.3,
       clearcoat: 0.55, clearcoatRoughness: 0.32, envMapIntensity: 0.8,
       sheen: 0.2, sheenColor: '#475569', sheenRoughness: 0.65,
     });
@@ -1516,7 +1516,7 @@ export function Office3DScene({
     const floorSlab = new THREE.Mesh(new THREE.BoxGeometry(36.4, 0.4, 24.4), floorMat);
     floorSlab.position.set(0, -0.2, 0);
     floorSlab.receiveShadow = true;
-    scene.add(floorSlab);
+    floorSlab.visible=false; scene.add(floorSlab);
     const ownerCity = buildOwnerWalkCity({ mobile: isMobile });
     scene.add(ownerCity.group);
     let ownerHeading = Math.PI; let ownerSpeed = 0;
@@ -1538,11 +1538,11 @@ export function Office3DScene({
     ];
     ledPositions.forEach(([x, z, w, d]) => {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.025, d), goldLedMat);
-      strip.position.set(x, 0.015, z);
+      strip.position.set(x, 0.015, z); strip.visible=false;
       scene.add(strip);
     });
 
-    if (portraitMobile) {
+    if (false && portraitMobile) {
       // Clean portrait backdrop: tall blue-black glass with fine gold
       // mullions behind the hero wall. This replaces the skyline towers and
       // fills the upper frame with architecture, not empty black.
@@ -1591,7 +1591,7 @@ export function Office3DScene({
     wallWest.position.set(-18.0, 2.6, 0);
     const wallEast = new THREE.Mesh(new THREE.BoxGeometry(0.18, 5.2, 24.2), glassMat);
     wallEast.position.set(18.0, 2.6, 0);
-    scene.add(wallNorth, wallWest, wallEast);
+    wallNorth.visible=wallWest.visible=wallEast.visible=false; scene.add(wallNorth, wallWest, wallEast);
 
     // Warm gold LED cove trims along top of outer walls
     const coveN = new THREE.Mesh(new THREE.BoxGeometry(36.5, 0.12, 0.18), trimGoldMat);
@@ -1600,7 +1600,7 @@ export function Office3DScene({
     coveW.position.set(-17.9, 5.25, 0);
     const coveE = coveW.clone();
     coveE.position.x = 17.9;
-    scene.add(coveN, coveW, coveE);
+    coveN.visible=coveW.visible=coveE.visible=false; scene.add(coveN, coveW, coveE);
 
     // Structural south divider separating Trading Floor from Profit Lounge & Research Academy
     const divLeft = new THREE.Mesh(new THREE.BoxGeometry(16.2, 1.35, 0.35), wallPlainMat);
@@ -1611,7 +1611,7 @@ export function Office3DScene({
     divLeftTop.position.set(-9.9, 1.38, 1.6);
     const divRightTop = divLeftTop.clone();
     divRightTop.position.x = 9.9;
-    scene.add(divLeft, divRight, divLeftTop, divRightTop);
+    divLeft.visible=divRight.visible=divLeftTop.visible=divRightTop.visible=false; scene.add(divLeft, divRight, divLeftTop, divRightTop);
 
     // Rounded cinematic corner posts with warm LED seams (reference silhouette)
     [[-17.9, -11.9], [17.9, -11.9], [-17.9, 11.9], [17.9, 11.9]].forEach(([cx, cz]) => {
@@ -1835,7 +1835,7 @@ export function Office3DScene({
     );
     mt5WallScreen.position.set(-15.8, 2.7, -9.4);
     mt5WallScreen.rotation.y = Math.PI * 0.25;
-    scene.add(mt5WallScreen);
+    mt5WallScreen.visible=false; scene.add(mt5WallScreen);
 
     // 2. Cyan Neural Brain Wireframe Screen (north left-center)
     const brainTex = makeBrainWallTexture(maxAniso);
@@ -1844,7 +1844,7 @@ export function Office3DScene({
       new THREE.MeshBasicMaterial({ map: brainTex }),
     );
     brainScreen.position.set(-9.4, 2.8, -11.74);
-    scene.add(brainScreen);
+    brainScreen.visible=false; scene.add(brainScreen);
 
     // 3. Center Hero Wordmark ("30 AI TRADING AGENTS · THE INTELLIGENCE CITY")
     const heroWallTex = makeGoldWallSignTexture('30 AI TRADING AGENTS', 'THE INTELLIGENCE CITY · 24 CORE + 6 SPEC', maxAniso, {
@@ -1857,7 +1857,7 @@ export function Office3DScene({
       new THREE.MeshBasicMaterial({ map: heroWallTex }),
     );
     heroWall.position.set(-0.4, 2.8, -11.74);
-    scene.add(heroWall);
+    heroWall.visible=false; scene.add(heroWall);
     // Huge grand-hall work board: real queue totals, readable above hero wall.
     {
       const c=document.createElement('canvas');c.width=1600;c.height=300;const x=c.getContext('2d')!;
@@ -1868,7 +1868,7 @@ export function Office3DScene({
       x.fillStyle='#9fd8ff';x.font='600 38px system-ui';x.fillText(`STUDI ${studies.length} · PAPER ${paperTrades.filter(t=>t.status==='APERTO').length} APERTI · MT5 ${mt5StatusLabel}`,800,220);
       const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=screenAniso;
       const board=new THREE.Mesh(new THREE.PlaneGeometry(24,4.5),new THREE.MeshBasicMaterial({map:tex}));
-      board.position.set(0,8.2,-15.45);scene.add(board);
+      board.visible=false;board.position.set(0,8.2,-15.45);scene.add(board);
     }
 
     // 4. Right-Center Live Candlestick Chart Wall
@@ -1885,7 +1885,7 @@ export function Office3DScene({
       new THREE.MeshBasicMaterial({ map: candlesTex }),
     );
     candlesWall.position.set(8.6, 2.8, -11.74);
-    scene.add(candlesWall);
+    candlesWall.visible=false; scene.add(candlesWall);
 
     // 5. Tall Backlit Walnut Bookshelf (top-right corner)
     const northShelf = buildBacklitBookshelf(3.5, 3.55);
@@ -1907,7 +1907,7 @@ export function Office3DScene({
     );
     worldWall.position.set(17.74, 2.65, -6.2);
     worldWall.rotation.y = -Math.PI / 2;
-    scene.add(worldWall);
+    worldWall.visible=false; scene.add(worldWall);
 
     const quotesTex = makeFeatureQuotesTexture(maxAniso);
     const quotesWall = new THREE.Mesh(
@@ -1916,7 +1916,7 @@ export function Office3DScene({
     );
     quotesWall.position.set(17.74, 2.4, 0.0);
     quotesWall.rotation.y = -Math.PI / 2;
-    scene.add(quotesWall);
+    quotesWall.visible=false; scene.add(quotesWall);
 
     // Architectural screen frames: black bezel slab + brass pinline + top LED
     const frameMat = new THREE.MeshStandardMaterial({ color: '#0a0d13', roughness: 0.32, metalness: 0.65, envMapIntensity: 0.7 });
@@ -1949,7 +1949,7 @@ export function Office3DScene({
     execTable.position.set(-12.5, 0.45, -0.6);
     const execBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.55, 0.42, 16), wallDarkMat);
     execBase.position.set(-12.5, 0.21, -0.6);
-    scene.add(receptionDesk, recCrown, execTable, execBase);
+    receptionDesk.visible=recCrown.visible=execTable.visible=execBase.visible=false; scene.add(receptionDesk, recCrown, execTable, execBase);
 
     // ---------- 30 REALISTIC MULTI-MONITOR TRADING & RESEARCH DESKS ----------
     const monitorScreenBank: Array<{ kind: MonitorAppKind; canvas: HTMLCanvasElement; tex: THREE.CanvasTexture }> = [];
@@ -2078,13 +2078,13 @@ export function Office3DScene({
       new THREE.MeshBasicMaterial({ map: loungeSignTex }),
     );
     loungeSign.position.set(loungeSignX, 2.8, 2.28);
-    scene.add(loungeSign);
+    loungeSign.visible=false; scene.add(loungeSign);
     addScreenFrame(loungeSignW, 2.05, loungeSignX, 2.8, 2.28, 0);
 
     // Back bar wall behind lounge header
     const loungeBack = new THREE.Mesh(new THREE.BoxGeometry(15.6, 3.8, 0.25), wallPlainMat);
     loungeBack.position.set(-9.6, 1.9, 2.08);
-    scene.add(loungeBack);
+    loungeBack.visible=false; scene.add(loungeBack);
 
     // Left Cinema Wall + Curved Bar Counter & Stools
     const cinemaCanvas = document.createElement('canvas');
@@ -2101,7 +2101,7 @@ export function Office3DScene({
     );
     cinemaWall.position.set(-17.7, 2.4, 7.0);
     cinemaWall.rotation.y = Math.PI / 2;
-    scene.add(cinemaWall);
+    cinemaWall.visible=false; scene.add(cinemaWall);
     addScreenFrame(7.2, 2.85, -17.7, 2.4, 7.0, Math.PI / 2);
 
     const barCounter = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.05, 6.4), deskDarkMat);
@@ -2126,7 +2126,7 @@ export function Office3DScene({
 
     const sofa = buildCurvedSectionalSofa();
     sofa.position.set(-10.2, 0, 5.6);
-    scene.add(sofa);
+    sofa.visible=false; scene.add(sofa);
 
     const poolTable = buildBilliardPoolTable();
     poolTable.position.set(-10.2, 0, 9.7);

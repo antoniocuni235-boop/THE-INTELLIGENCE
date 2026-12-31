@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { createServer as createViteServer } from 'vite';
 import { sanitizeConfig } from './src/shared/riskEngine';
 import {
   appendAgentMemory,
@@ -54,7 +53,10 @@ import {
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
-async function startServer() {
+export const isServerless = Boolean(process.env.VERCEL);
+let appPromise: Promise<{app:express.Express;state:Awaited<ReturnType<typeof initPersistence>>;startBackground:()=>void;closeLiveFeed:()=>void}>|null=null;
+export function getApp(){ if(!appPromise) appPromise=createApp(); return appPromise; }
+async function createApp() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
   app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
@@ -138,8 +140,27 @@ async function startServer() {
   });
 
   // GET full persisted state
-  app.get('/api/state', (_req, res) => {
+  let lastOnRequestWorkAt = 0;
+  app.get('/api/state', async (_req, res) => {
+    // Serverless (Vercel): no always-on timers, so advance the real work
+    // queue on request, throttled per warm instance. Render uses timers.
+    if (isServerless && !state.config.autoScanPaused && Date.now() - lastOnRequestWorkAt > 25_000) {
+      lastOnRequestWorkAt = Date.now();
+      seedWorkQueue(state);
+      await Promise.race([processWorkQueue(state, 1), new Promise((r) => setTimeout(r, 8000))]).catch(() => undefined);
+    }
     res.json(serializeOfficeState(state));
+  });
+  // Vercel Cron (Hobby: daily) + manual protected tick: scan/work/collab.
+  app.get('/api/cron/tick', async (req, res) => {
+    const secret = process.env.CRON_SECRET?.trim();
+    if (secret && req.headers.authorization !== `Bearer ${secret}`) { res.status(401).json({ ok: false }); return; }
+    if (state.config.autoScanPaused) { res.json({ ok: true, paused: true }); return; }
+    seedWorkQueue(state);
+    const work = await Promise.race([processWorkQueue(state, 2), new Promise((r) => setTimeout(() => r('timeout'), 20000))]).catch(() => 'error');
+    await Promise.race([runFastMarketTick(state), new Promise((r) => setTimeout(r, 10000))]).catch(() => undefined);
+    saveDb(state);
+    res.json({ ok: true, work, agents: state.agents.length, mt5Connected: false, realMoneyLocked: state.config.realMoneyLocked });
   });
 
   // GET live feed SSE: tick 1s con prezzi reali correnti, agenti (zona/task/
@@ -1227,13 +1248,14 @@ async function startServer() {
   });
 
   // Serve Vite or built static assets
-  if (!isProd) {
+  if (!isProd && !isServerless) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (!isServerless) {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir, {
       setHeaders: (res, filePath) => {
@@ -1251,8 +1273,7 @@ async function startServer() {
     });
   }
 
-  const httpServer = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[The Intelligence City] Server attivo su http://localhost:${PORT}`);
+  const startBackground = () => {
     // Trigger initial real market scan shortly after boot (without blocking startup)
     setTimeout(() => {
       if (!state.config.autoScanPaused) {
@@ -1320,26 +1341,27 @@ async function startServer() {
     seedWorkQueue(state); saveDb(state);
     setTimeout(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 4000);
     setInterval(()=>{ if(!state.config.autoScanPaused) void processWorkQueue(state,2); }, 25_000);
-  });
+  };
+  const closeLiveFeed = () => {
+    if (liveFeedTimer) { clearInterval(liveFeedTimer); liveFeedTimer = null; }
+    for (const client of [...liveFeedClients]) { try { client.end(); } catch { /* closed */ } }
+    liveFeedClients.clear();
+  };
+  return { app, state, startBackground, closeLiveFeed };
+}
 
+async function startServer() {
+  const { app, startBackground, closeLiveFeed } = await getApp();
+  const httpServer = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[The Intelligence City] Server attivo su http://localhost:${PORT}`);
+    startBackground();
+  });
   let shuttingDown = false;
   const shutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[Server] ${signal}: salvo memoria e chiudo.`);
-    // Chiudi i client SSE live-feed, altrimenti httpServer.close() resta appeso.
-    if (liveFeedTimer) {
-      clearInterval(liveFeedTimer);
-      liveFeedTimer = null;
-    }
-    for (const client of [...liveFeedClients]) {
-      try {
-        client.end();
-      } catch {
-        // Client già disconnesso
-      }
-    }
-    liveFeedClients.clear();
+    closeLiveFeed();
     httpServer.close(() => {
       void closePersistence().finally(() => process.exit(0));
     });
@@ -1349,4 +1371,5 @@ async function startServer() {
   process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
-void startServer();
+if (!isServerless) void startServer();
+export default async function handler(req: express.Request, res: express.Response) { const { app } = await getApp(); return app(req, res); }

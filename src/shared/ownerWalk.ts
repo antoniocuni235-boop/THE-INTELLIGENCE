@@ -41,4 +41,4 @@ export function stepOwner(pos: Vec2, keys: OwnerKeys, joystick: Vec2, dt: number
   const next = clampOwnerPosition({ x: pos.x + v.x * speed * dt, z: pos.z + v.z * speed * dt });
   return { pos: next, moving: true, heading: Math.atan2(v.x, v.z), speed };
 }
-export const CITY_FEATURES = ['cupola-vetro','oceano-spiaggia','palme','cascate','stagni-koi','balconi-curvi','scale','scale-mobili','pod-vetro','piscina-lounge','globo-terra','scrivanie-circolari','file-pc','insegna-centramind'] as const;
+export const CITY_FEATURES = ['cupola-vetro','oceano-spiaggia','palme','cascate','stagni-koi','balconi-curvi','scale','scale-mobili','pod-vetro','piscina-lounge','globo-terra','scrivanie-circolari','file-pc','insegna-centramind','executive-algorithmic','profit-lounge-billiardo','risk-compliance','data-analysis','ponte-stagno','file-pc-curve','insegna-mt5'] as const;

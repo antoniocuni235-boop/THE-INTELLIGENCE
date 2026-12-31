@@ -509,6 +509,50 @@ export function buildOwnerWalkCity(opts: { mobile: boolean }): OwnerWalkCityRefs
     g.add(box(3.4, 0.1, 1.1, M.white, x, y + 0.75, z));
     [-1.1, 0, 1.1].forEach((off) => g.add(box(0.8, 0.5, 0.05, new THREE.MeshBasicMaterial({ color: '#123a5e' }), x + off, y + 1.15, z)));
   });
+
+  // ---- photo-clean zones: signs, billiard/bar, pond bridge, curved PC rows ----
+  const zoneSign = (text: string, sub: string, x: number, y: number, z: number, ry: number, w = 6.4) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.19), new THREE.MeshBasicMaterial({ map: canvasTex(1400, 270, (c) => {
+      c.fillStyle = '#10151d'; c.fillRect(0, 0, 1400, 270); c.strokeStyle = '#c9a23b'; c.lineWidth = 5; c.strokeRect(12, 12, 1376, 246);
+      c.textAlign = 'center'; c.fillStyle = '#f3d27a'; c.font = '700 72px Georgia, serif'; c.fillText(text, 700, 118);
+      c.fillStyle = '#e8eef5'; c.font = '600 46px system-ui, sans-serif'; c.fillText(sub, 700, 205);
+    }), side: THREE.DoubleSide }));
+    m.position.set(x, y, z); m.rotation.y = ry; g.add(m);
+  };
+  zoneSign('EXECUTIVE & ALGORITHMIC', 'TRADING SUITES', -13.5, 5.1, -6.5, Math.PI * 0.32, 7.2);
+  zoneSign('THE PROFIT LOUNGE', 'PRIVATE REWARD CLUB', 15.5, 5.6, -3.5, -Math.PI * 0.38, 7.2);
+  zoneSign('RISK & COMPLIANCE', 'DATA ANALYSIS', 14.5, 2.6, 2.5, -Math.PI * 0.42, 6.2);
+  zoneSign('♛ CENTRAMIND', 'THE INTELLIGENCE CITY', -6.5, 2.4, -4.5, Math.PI * 0.18, 6.2);
+  zoneSign('MT5', 'DEMO · NON COLLEGATO', -1.5, 2.7, -6.8, Math.PI * 0.05, 5.2);
+  // billiard + bar in Profit Lounge (photo top-right)
+  const billiard = new THREE.Group(); billiard.position.set(17.5, 4.85, -7.5); billiard.rotation.y = 0.35;
+  billiard.add(box(2.9, 0.18, 1.55, new THREE.MeshStandardMaterial({ color: '#1d7a4a', roughness: 0.7 }), 0, 0.82, 0));
+  billiard.add(box(3.1, 0.22, 1.75, M.wood, 0, 0.68, 0));
+  [[-1.35,-0.7],[1.35,-0.7],[-1.35,0.7],[1.35,0.7]].forEach(([lx,lz]) => billiard.add(box(0.16, 0.68, 0.16, M.wood, lx, 0.34, lz)));
+  for (let i = 0; i < 7; i++) billiard.add(sph(0.055, new THREE.MeshStandardMaterial({ color: ['#ffffff','#e33','#36c','#fc3','#222'][i % 5], roughness: 0.3 }), -0.7 + (i % 4) * 0.22, 0.96, -0.25 + Math.floor(i / 4) * 0.24));
+  g.add(billiard);
+  const loungeBar = cyl(1.5, 1.65, 1.05, M.wood, 12.5, 5.35, -9.5, 24); g.add(loungeBar);
+  for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; g.add(cyl(0.24, 0.24, 0.08, M.whiteMatte, 12.5 + Math.cos(a) * 2.05, 5.55, -9.5 + Math.sin(a) * 2.05, 14)); }
+  // wooden bridge over koi pond (photo centre-right)
+  const bridge = new THREE.Group(); bridge.position.set(1.8, 0.28, 10.8); bridge.rotation.y = -0.5;
+  for (let i = 0; i < 9; i++) { const plank = box(0.42, 0.09, 1.7, M.woodLight, -1.7 + i * 0.43, Math.sin(i / 8 * Math.PI) * 0.32, 0); plank.rotation.z = Math.cos(i / 8 * Math.PI) * 0.28; bridge.add(plank); }
+  [-0.82, 0.82].forEach((off) => { const rail = box(3.9, 0.07, 0.07, M.wood, 0, 0.78, off); bridge.add(rail); });
+  g.add(bridge);
+  // curved white PC rows west/south (photo arcs), clean screens
+  const arcRow = (cx: number, cz: number, radius: number, start: number, count: number, y = 0) => {
+    for (let i = 0; i < count; i++) {
+      const a = start + i * 0.16; const x = cx + Math.cos(a) * radius, z = cz + Math.sin(a) * radius;
+      const desk = box(1.55, 0.09, 0.66, M.white, x, y + 0.76, z); desk.rotation.y = -a + Math.PI / 2; g.add(desk);
+      g.add(box(0.09, 0.72, 0.55, M.whiteMatte, x, y + 0.38, z));
+      const scr = box(0.92, 0.54, 0.04, new THREE.MeshBasicMaterial({ color: '#16406e' }), x - Math.cos(a) * 0.18, y + 1.18, z - Math.sin(a) * 0.18);
+      scr.rotation.y = -a - Math.PI / 2; g.add(scr);
+      const chair = box(0.5, 0.08, 0.5, M.whiteMatte, x + Math.cos(a) * 0.62, y + 0.5, z + Math.sin(a) * 0.62);
+      chair.rotation.y = -a; g.add(chair);
+    }
+  };
+  arcRow(-4, 3, 17.6, Math.PI * 0.72, 9);
+  arcRow(-4, 3, 16.2, Math.PI * 0.78, 8, 3.35);
+  arcRow(4.5, 7.5, 10.8, Math.PI * 0.95, 8);
   // ---- owner character ----
   const owner = buildOwnerCharacter();
   owner.group.position.set(0, 0.06, 13.5); owner.group.rotation.y = Math.PI;
