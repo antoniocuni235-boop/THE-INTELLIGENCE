@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, ProfitLoungeStatus, StudyRecord, AgentWorkTask } from '../shared/types';
 import { FLAT_SHELL } from '../shared/flatShell';
 
@@ -64,7 +63,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     scene.background = new THREE.Color(0xbfe6f7);
     const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
     const portrait = mount.clientHeight > mount.clientWidth;
-    camera.position.set(0, portrait ? 5 : 4.2, portrait ? 31 : 29);
+    camera.position.set(0, portrait ? 5 : 4.2, portrait ? 16 : 14);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.5 : 1.85));
@@ -74,14 +73,30 @@ export function Office3DScene(_props: Office3DSceneProps) {
     renderer.toneMappingExposure = 1.08;
     mount.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 8, -D / 2);
-    controls.enableDamping = true;
-    controls.minPolarAngle = Math.PI * 0.28;
-    controls.maxPolarAngle = Math.PI * 0.62;
-    controls.minAzimuthAngle = -0.85; controls.maxAzimuthAngle = 0.85;
-    controls.minDistance = 18; controls.maxDistance = 68;
-    controls.enablePan = true; controls.panSpeed = 0.55; controls.rotateSpeed = 0.55;
+    // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.
+    // WASD/frecce muovono piano dentro la struttura, sempre restando dentro.
+    let yaw = 0; // 0 = vetrata davanti (-Z); PI = muro dietro (+Z)
+    let pitch = 0.06;
+    const keys = new Set<string>();
+    let dragging = false; let lastX = 0; let lastY = 0;
+    const el = renderer.domElement;
+    el.style.touchAction = 'none'; el.style.cursor = 'grab';
+    const onPointerDown = (e: PointerEvent) => { dragging = true; lastX = e.clientX; lastY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      yaw -= (e.clientX - lastX) * 0.0042;
+      pitch = THREE.MathUtils.clamp(pitch - (e.clientY - lastY) * 0.0032, -0.55, 0.75);
+      lastX = e.clientX; lastY = e.clientY;
+    };
+    const onPointerUp = () => { dragging = false; el.style.cursor = 'grab'; };
+    const onKeyDown = (e: KeyboardEvent) => { if (/^(Key[WASD]|Arrow)/.test(e.code)) keys.add(e.code); };
+    const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
+    el.addEventListener('pointerdown', onPointerDown);
+    el.addEventListener('pointermove', onPointerMove);
+    el.addEventListener('pointerup', onPointerUp);
+    el.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c8d0, 2.2));
     const sun = new THREE.DirectionalLight(0xfff2d8, 3.2);
@@ -166,6 +181,23 @@ export function Office3DScene(_props: Office3DSceneProps) {
     addSolidWall(W, 0, D / 2, 0);
     addSolidWall(D, -W / 2, 0, -Math.PI / 2);
     addSolidWall(D, W / 2, 0, Math.PI / 2);
+    // Parete dietro completa, enorme e pulita come la vetrata davanti:
+    // grande pannello centrale a tutta altezza con cornice oro sottile.
+    const backPanel = new THREE.Mesh(
+      new THREE.BoxGeometry(W * 0.62, H * 0.78, 0.18),
+      new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.6 }),
+    );
+    backPanel.position.set(0, H * 0.47, D / 2 - 0.42); backPanel.receiveShadow = true; scene.add(backPanel);
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.32, metalness: 0.75 });
+    const bw = W * 0.62, bh = H * 0.78, by = H * 0.47, bz = D / 2 - 0.55;
+    for (const [w2, h2, x2, y2] of [[bw, 0.18, 0, by + bh / 2], [bw, 0.18, 0, by - bh / 2], [0.18, bh, -bw / 2, by], [0.18, bh, bw / 2, by]] as const) {
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, 0.1), goldMat);
+      trim.position.set(x2, y2, bz); scene.add(trim);
+    }
+    for (let i = -2; i <= 2; i++) {
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.1, bh, 0.06), wallTrimMat);
+      seam.position.set(i * bw / 5, by, bz); scene.add(seam);
+    }
 
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
@@ -174,11 +206,36 @@ export function Office3DScene(_props: Office3DSceneProps) {
     };
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
-    let raf = 0;
-    const tick = () => { controls.update(); camera.position.x = THREE.MathUtils.clamp(camera.position.x, -52, 52); camera.position.y = THREE.MathUtils.clamp(camera.position.y, 1.6, 22); camera.position.z = THREE.MathUtils.clamp(camera.position.z, -27, 32); controls.target.x = THREE.MathUtils.clamp(controls.target.x, -45, 45); controls.target.y = THREE.MathUtils.clamp(controls.target.y, 1, 24); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -D / 2, 20); renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
+    let raf = 0; let lastT = performance.now();
+    const tick = () => {
+      const now = performance.now(); const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+      const speed = 14 * dt;
+      const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      if (keys.has('KeyW') || keys.has('ArrowUp')) camera.position.addScaledVector(fwd, speed);
+      if (keys.has('KeyS') || keys.has('ArrowDown')) camera.position.addScaledVector(fwd, -speed);
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) camera.position.addScaledVector(right, -speed);
+      if (keys.has('KeyD') || keys.has('ArrowRight')) camera.position.addScaledVector(right, speed);
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -W / 2 + 4, W / 2 - 4);
+      camera.position.y = portrait ? 5 : 4.2;
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -D / 2 + 4, D / 2 - 4);
+      const look = new THREE.Vector3(
+        camera.position.x - Math.sin(yaw) * Math.cos(pitch),
+        camera.position.y + Math.sin(pitch),
+        camera.position.z - Math.cos(yaw) * Math.cos(pitch),
+      );
+      camera.lookAt(look);
+      renderer.render(scene, camera); raf = requestAnimationFrame(tick);
+    };
     tick();
     return () => {
-      cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+      cancelAnimationFrame(raf); ro.disconnect();
+      el.removeEventListener('pointerdown', onPointerDown);
+      el.removeEventListener('pointermove', onPointerMove);
+      el.removeEventListener('pointerup', onPointerUp);
+      el.removeEventListener('pointercancel', onPointerUp);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose?.();
@@ -189,5 +246,5 @@ export function Office3DScene(_props: Office3DSceneProps) {
     };
   }, []);
 
-  return <div ref={mountRef} className="w-full h-full min-h-0" aria-label="Struttura enorme vuota vista da dentro, pavimento in marmo, tetto alto chiuso, vetrate davanti e muri sugli altri lati" />;
+  return <div ref={mountRef} className="w-full h-full min-h-0" aria-label="Struttura enorme vuota vista da dentro: trascina per girare la camera a 360 gradi, vetrata davanti, muro dietro enorme, pavimento in marmo, tetto alto chiuso" />;
 }

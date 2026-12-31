@@ -10,6 +10,10 @@ test('huge shell is empty, tall, camera inside, glass front only and solid other
   assert.equal(FLAT_SHELL.flatFloor, true);
   assert.equal(FLAT_SHELL.closedCeiling, true);
   assert.equal(FLAT_SHELL.cameraInside, true);
+  assert.equal(FLAT_SHELL.cameraLook360, true);
+  assert.equal(FLAT_SHELL.backWallComplete, true);
+  assert.equal(FLAT_SHELL.backWallWidth, FLAT_SHELL.width);
+  assert.equal(FLAT_SHELL.backWallHeight, FLAT_SHELL.height);
   assert.deepEqual(FLAT_SHELL.glassSides, ['front']);
   assert.deepEqual(FLAT_SHELL.solidSides, ['back', 'left', 'right']);
   assert.equal(FLAT_SHELL.contents.length, 0);
