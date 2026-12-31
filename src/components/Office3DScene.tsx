@@ -2998,11 +2998,11 @@ export function Office3DScene({
       {/* Clean city: only panorama/follow toggle + mobile joystick.
           No side panels, tables or agent labels over the scene. */}
       <div className="absolute top-2 right-2 z-10 flex gap-1.5">
-        <button type="button" onClick={() => { setWalkMode('panorama'); applyPreset('overview'); }}
+        <button type="button" onClick={() => { walkModeRef.current = 'panorama'; ownerKeysRef.current = {}; joystickRef.current = { x: 0, z: 0 }; setJoyKnob({ x: 0, z: 0 }); setWalkMode('panorama'); applyPreset('overview'); }}
           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold shadow ${walkMode === 'panorama' ? 'bg-[#0e7490] text-white' : 'bg-white/90 text-[#164e63]'}`}>
           <Globe2 className="w-3.5 h-3.5" /> Panoramica
         </button>
-        <button type="button" onClick={() => setWalkMode('follow')}
+        <button type="button" onClick={() => { walkModeRef.current = 'follow'; desiredPresetRef.current = null; setWalkMode('follow'); }}
           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold shadow ${walkMode === 'follow' ? 'bg-[#0e7490] text-white' : 'bg-white/90 text-[#164e63]'}`}>
           <Footprints className="w-3.5 h-3.5" /> Cammina
         </button>

@@ -1,0 +1,29 @@
+name: Keepalive Render Free
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keepalive-render
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping health (wake Render free)
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -sS -o /tmp/health.json -w "%{http_code}" --max-time 90 https://the-intelligence-centramind.onrender.com/api/health || echo 000)
+            echo "attempt $i HTTP $code"
+            if [ "$code" = "200" ]; then cat /tmp/health.json; exit 0; fi
+            sleep 15
+          done
+          echo "Health non risponde dopo 5 tentativi" >&2
+          exit 1

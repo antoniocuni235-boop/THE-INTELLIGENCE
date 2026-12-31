@@ -477,6 +477,38 @@ export function buildOwnerWalkCity(opts: { mobile: boolean }): OwnerWalkCityRefs
   const sun = new THREE.DirectionalLight('#fff3dd', opts.mobile ? 1.5 : 1.9);
   sun.position.set(26, 30, -14); sun.target.position.set(-4, 0, 8); g.add(sun, sun.target);
   const fill = new THREE.HemisphereLight('#dff2ff', '#c9a876', opts.mobile ? 0.75 : 0.6); g.add(fill);
+  // ---- photo extras: curved reception, lounge sofas, signs, glass bridges ----
+  const reception = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 1.05, 32, 1, false, Math.PI * 0.9, Math.PI * 0.85), M.white);
+  reception.position.set(-18.5, 0.55, 11); reception.castShadow = true; g.add(reception);
+  const recTop = new THREE.Mesh(new THREE.CylinderGeometry(2.75, 2.75, 0.09, 32, 1, false, Math.PI * 0.9, Math.PI * 0.85), M.woodLight);
+  recTop.position.set(-18.5, 1.12, 11); g.add(recTop);
+  [[19.5, 13.5, 0.4], [21, 11, 0.9], [18, 15.5, -0.2]].forEach(([x, z, r]) => {
+    const sofa = box(2.4, 0.5, 0.95, M.whiteMatte, x, 0.35, z); sofa.rotation.y = r; g.add(sofa);
+    const back = box(2.4, 0.6, 0.18, M.whiteMatte, x, 0.75, z - 0.45); back.rotation.y = r; g.add(back);
+    g.add(cyl(0.55, 0.55, 0.06, M.woodLight, x, 0.42, z + 1.05, 20));
+  });
+  const algoSign = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 7.5, 0.85, 36, 1, true, Math.PI * 1.25, Math.PI * 0.5),
+    new THREE.MeshBasicMaterial({ map: canvasTex(1600, 200, (x) => {
+      x.fillStyle = '#10151d'; x.fillRect(0, 0, 1600, 200); x.textAlign = 'center';
+      x.fillStyle = '#f3d27a'; x.font = '700 64px Georgia, serif';
+      x.fillText('ALGORITHMIC INNOVATION LINE', 800, 92);
+      x.fillStyle = '#e8eef5'; x.font = '600 42px system-ui, sans-serif';
+      x.fillText('MT5 · FOREX · STRATEGIE · BACKTEST', 800, 160);
+    }), side: THREE.DoubleSide }));
+  algoSign.position.set(-2, 2.2, 6); g.add(algoSign);
+  // glass bridges between balconies (photo walkways)
+  [[-10, 3.45, 8, 0.6], [-8, 6.55, -2, -0.5], [8, 4.75, -9, 0.9]].forEach(([x, y, z, r]) => {
+    const bridge = box(7, 0.16, 1.7, M.white, x, y, z); bridge.rotation.y = r; g.add(bridge);
+    [-0.8, 0.8].forEach((off) => {
+      const rail = box(7, 0.8, 0.06, M.glass, x + Math.sin(r) * off, y + 0.48, z + Math.cos(r) * off);
+      rail.rotation.y = r; g.add(rail);
+    });
+  });
+  // upper-level office desks behind glass (photo top floors)
+  [[-17, 6.7, -7], [-15, 9.7, 2], [14, 5.0, -12]].forEach(([x, y, z]) => {
+    g.add(box(3.4, 0.1, 1.1, M.white, x, y + 0.75, z));
+    [-1.1, 0, 1.1].forEach((off) => g.add(box(0.8, 0.5, 0.05, new THREE.MeshBasicMaterial({ color: '#123a5e' }), x + off, y + 1.15, z)));
+  });
   // ---- owner character ----
   const owner = buildOwnerCharacter();
   owner.group.position.set(0, 0.06, 13.5); owner.group.rotation.y = Math.PI;
