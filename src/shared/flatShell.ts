@@ -1,10 +1,12 @@
 export const FLAT_SHELL = {
-  width: 64,
-  depth: 40,
-  height: 9,
+  width: 120,
+  depth: 70,
+  height: 28,
   rectangular: true,
   flatFloor: true,
   closedCeiling: true,
-  glassSides: ['north', 'south', 'east', 'west'] as const,
+  cameraInside: true,
+  glassSides: ['front'] as const,
+  solidSides: ['back', 'left', 'right'] as const,
   contents: [] as const,
 } as const;

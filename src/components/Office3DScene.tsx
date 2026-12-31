@@ -32,7 +32,7 @@ function marbleTexture() {
     x.beginPath(); x.moveTo(0, i * 256); x.lineTo(1024, i * 256); x.stroke();
   }
   const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 3);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 5);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
   return t;
 }
@@ -62,9 +62,9 @@ export function Office3DScene(_props: Office3DSceneProps) {
     const { width: W, depth: D, height: H } = FLAT_SHELL;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xbfe6f7);
-    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 500);
+    const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 600);
     const portrait = mount.clientHeight > mount.clientWidth;
-    camera.position.set(portrait ? 0 : 42, portrait ? 34 : 30, portrait ? 72 : 58);
+    camera.position.set(0, portrait ? 5 : 4.2, portrait ? 31 : 29);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.5 : 1.85));
@@ -75,26 +75,28 @@ export function Office3DScene(_props: Office3DSceneProps) {
     mount.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 2.5, 0);
+    controls.target.set(0, 8, -D / 2);
     controls.enableDamping = true;
-    controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minDistance = 18; controls.maxDistance = 130;
+    controls.minPolarAngle = Math.PI * 0.28;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    controls.minAzimuthAngle = -0.85; controls.maxAzimuthAngle = 0.85;
+    controls.minDistance = 18; controls.maxDistance = 68;
+    controls.enablePan = true; controls.panSpeed = 0.55; controls.rotateSpeed = 0.55;
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c8d0, 2.2));
     const sun = new THREE.DirectionalLight(0xfff2d8, 3.2);
-    sun.position.set(45, 55, 25); sun.castShadow = true;
+    sun.position.set(35, 70, -90); sun.castShadow = true;
     sun.shadow.mapSize.set(portrait ? 1024 : 2048, portrait ? 1024 : 2048);
-    sun.shadow.camera.left = -55; sun.shadow.camera.right = 55;
-    sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45;
+    sun.shadow.camera.left = -75; sun.shadow.camera.right = 75;
+    sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
     scene.add(sun);
 
-    // Panorama mare intorno, fuori dalla struttura.
-    const sea = seaTexture();
+    // Panorama mare solo davanti, oltre la parete vetrata.
     const backdrop = new THREE.Mesh(
-      new THREE.CylinderGeometry(150, 150, 80, 64, 1, true),
-      new THREE.MeshBasicMaterial({ map: sea, side: THREE.BackSide }),
+      new THREE.PlaneGeometry(340, 130),
+      new THREE.MeshBasicMaterial({ map: seaTexture() }),
     );
-    backdrop.position.y = 24; scene.add(backdrop);
+    backdrop.position.set(0, 38, -105); scene.add(backdrop);
 
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
@@ -117,9 +119,9 @@ export function Office3DScene(_props: Office3DSceneProps) {
 
     // Luci soffitto dritte e pulite.
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
-    for (let ix = -3; ix <= 3; ix++) {
+    for (let ix = -5; ix <= 5; ix++) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, D - 5), lightMat);
-      strip.position.set(ix * 8, H - 0.08, 0); scene.add(strip);
+      strip.position.set(ix * 10, H - 0.08, 0); scene.add(strip);
     }
 
     // Vetrate dritte su tutti i lati + montanti puliti.
@@ -142,10 +144,28 @@ export function Office3DScene(_props: Office3DSceneProps) {
       const mid = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, 0.12), frameMat); mid.position.y = H * 0.55; g.add(mid);
       g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
     };
+    // Solo davanti vetro. Dietro e lati: muri solidi puliti.
     addGlassWall(W, 0, -D / 2, 0);
-    addGlassWall(W, 0, D / 2, Math.PI);
-    addGlassWall(D, -W / 2, 0, Math.PI / 2);
-    addGlassWall(D, W / 2, 0, -Math.PI / 2);
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.72 });
+    const wallTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.5, metalness: 0.12 });
+    const addSolidWall = (w: number, x: number, z: number, rotY: number) => {
+      const g = new THREE.Group();
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, H, 0.55), wallMat);
+      wall.position.y = H / 2; wall.receiveShadow = true; g.add(wall);
+      const panels = Math.max(4, Math.round(w / 12));
+      for (let i = 0; i <= panels; i++) {
+        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.14, H, 0.08), wallTrimMat);
+        seam.position.set(-w / 2 + (i * w) / panels, H / 2, -0.32); g.add(seam);
+      }
+      for (const y of [0.35, H * 0.52, H - 0.35]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, 0.08), wallTrimMat);
+        rail.position.set(0, y, -0.32); g.add(rail);
+      }
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+    };
+    addSolidWall(W, 0, D / 2, 0);
+    addSolidWall(D, -W / 2, 0, -Math.PI / 2);
+    addSolidWall(D, W / 2, 0, Math.PI / 2);
 
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
@@ -155,7 +175,7 @@ export function Office3DScene(_props: Office3DSceneProps) {
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
     let raf = 0;
-    const tick = () => { controls.update(); renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
+    const tick = () => { controls.update(); camera.position.x = THREE.MathUtils.clamp(camera.position.x, -52, 52); camera.position.y = THREE.MathUtils.clamp(camera.position.y, 1.6, 22); camera.position.z = THREE.MathUtils.clamp(camera.position.z, -27, 32); controls.target.x = THREE.MathUtils.clamp(controls.target.x, -45, 45); controls.target.y = THREE.MathUtils.clamp(controls.target.y, 1, 24); controls.target.z = THREE.MathUtils.clamp(controls.target.z, -D / 2, 20); renderer.render(scene, camera); raf = requestAnimationFrame(tick); };
     tick();
     return () => {
       cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
@@ -169,5 +189,5 @@ export function Office3DScene(_props: Office3DSceneProps) {
     };
   }, []);
 
-  return <div ref={mountRef} className="w-full h-full min-h-0" aria-label="Struttura grande piatta vuota con pavimento in marmo, tetto chiuso e finestre su tutti i lati" />;
+  return <div ref={mountRef} className="w-full h-full min-h-0" aria-label="Struttura enorme vuota vista da dentro, pavimento in marmo, tetto alto chiuso, vetrate davanti e muri sugli altri lati" />;
 }
