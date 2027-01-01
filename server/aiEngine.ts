@@ -85,7 +85,7 @@ export function aiProviderDiagnostics(): ProviderDiagnostic[] {
   }
   return rows;
 }
-export async function testAiProviders(timeoutMs=30_000): Promise<ProviderDiagnostic[]> {
+export async function testAiProviders(timeoutMs=75_000): Promise<ProviderDiagnostic[]> {
   const deadline=Date.now()+timeoutMs; const models=getNvidiaModels();
   const run=async(row:ProviderDiagnostic,fn:()=>Promise<string>)=>{
     if(!row.configured){providerDiagnostics.set(row.id,row);return row;}
@@ -230,7 +230,7 @@ async function callNvidiaModel(
       err.status = res.status;
       throw err;
     }
-    const data = (await res.json()) as {
+    const data = (await parseRes(res)) as {
       choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
     };
     const content = data.choices?.[0]?.message?.content;
@@ -728,3 +728,5 @@ if (process.env.AUTO_PROVIDER_TEST !== '0' && aiProviderDiagnostics().some(p => 
   const timer = setTimeout(() => { void runInternalProviderTests(); }, 12000);
   (timer as unknown as { unref?: () => void }).unref?.();
 }
+
+async function parseRes(res: Response): Promise<any> { const t = await res.text(); try { return JSON.parse(t); } catch { return { choices: [{ message: { content: t } }] }; } }

@@ -81,7 +81,7 @@ export async function callApiProvider(p: ApiProviderDef, prompt: string, system:
         const err = new Error(`${p.label}: ${detail}`) as Error & { status?: number };
         err.status = res.status; throw err;
       }
-      const data = await res.json() as { choices?: Array<{ message?: { content?: string } }>; content?: Array<{ type?: string; text?: string }> };
+      const data = await parseRes(res) as { choices?: Array<{ message?: { content?: string } }>; content?: Array<{ type?: string; text?: string }> };
       const text = (p.kind === 'anthropic'
         ? (data.content ?? []).map((c) => c.text ?? '').join('')
         : data.choices?.[0]?.message?.content ?? '').trim();
@@ -90,3 +90,5 @@ export async function callApiProvider(p: ApiProviderDef, prompt: string, system:
     } finally { clearTimeout(timer); }
   });
 }
+
+async function parseRes(res: Response): Promise<any> { const t = await res.text(); try { return JSON.parse(t); } catch { return { choices: [{ message: { content: t } }] }; } }
