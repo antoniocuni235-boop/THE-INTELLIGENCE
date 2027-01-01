@@ -1,5 +1,5 @@
 {
-  "name": "NPC Trading Office",
+  "name": "Nexus Aurelia",
   "description": "Centro operativo professionale con 24 agenti AI/NPC per ricerca mercati 24/7, studio di fonti reali, backtest fuori campione, gestione rischio duro e trading paper interno con stato bridge MT5 trasparente.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -61,33 +61,105 @@ export const WATCHLIST: SymbolDefinition[] = [
   { symbol: 'NATGAS', displayName: 'Gas Naturale', assetClass: 'Materie Prime', spreadPctDeclared: 0.18, yahooTicker: 'NG=F', mt5Eligible: true },
 ];
 
-const FETCH_TIMEOUT_MS = 7000;
+/**
+ * Dedupe simboli: prima definizione vince. Una watchlist con duplicati (o
+ * snapshot persistiti duplicati) non deve generare fetch doppi né far
+ * sovrascrivere un prezzo reale con un duplicato DATA UNAVAILABLE.
+ */
+export function dedupeSymbolDefinitions(defs: SymbolDefinition[]): SymbolDefinition[] {
+  const seen = new Set<string>();
+  const out: SymbolDefinition[] = [];
+  for (const def of defs) {
+    const key = def.symbol.trim().toUpperCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(def);
+  }
+  return out;
+}
 
-async function fetchJsonWithTimeout<T>(url: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; NPCTradingOffice/1.0)',
-        Accept: 'application/json, text/xml, application/rss+xml, */*',
-      },
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+export const UNIQUE_WATCHLIST: SymbolDefinition[] = dedupeSymbolDefinitions(WATCHLIST);
+
+/**
+ * Dedupe snapshot per simbolo: vince il prezzo reale più recente; un
+ * duplicato con price=null non cancella mai un prezzo reale noto.
+ */
+export function dedupeSnapshotsBySymbol(snapshots: MarketSnapshot[]): MarketSnapshot[] {
+  const bySymbol = new Map<string, MarketSnapshot>();
+  for (const snap of snapshots) {
+    const key = snap.symbol.trim().toUpperCase();
+    if (!key) continue;
+    const current = bySymbol.get(key);
+    if (!current) {
+      bySymbol.set(key, snap);
+      continue;
     }
-    return (await res.json()) as T;
-  } finally {
-    clearTimeout(timer);
+    const snapReal = snap.price !== null && Number.isFinite(snap.price) && snap.price > 0;
+    const currentReal = current.price !== null && Number.isFinite(current.price) && current.price > 0;
+    if (snapReal && !currentReal) {
+      bySymbol.set(key, snap);
+    } else if (snapReal === currentReal && Date.parse(snap.timestamp) > Date.parse(current.timestamp)) {
+      bySymbol.set(key, snap);
+    }
+  }
+  return [...bySymbol.values()];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fetch con timeout per tentativo, retry solo transient, dedupe in-flight    */
+/* -------------------------------------------------------------------------- */
+
+const FETCH_TIMEOUT_MS = 5000;
+const FETCH_RETRIES = 1; // 1 retry = 2 tentativi totali, poi fallback/cache
+const FETCH_RETRY_DELAY_MS = 300;
+const MAX_RETRY_AFTER_MS = 2000;
+
+export interface MarketFetchOptions {
+  timeoutMs?: number;
+  /** Retry aggiuntivi dopo il primo tentativo (solo errori transient). */
+  retries?: number;
+  retryDelayMs?: number;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+}
+
+/** Solo questi HTTP meritano un retry: 4xx definitivi (es. 451 geo, 404) no. */
+export function isRetryableHttpStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500;
+}
+
+class HttpFetchError extends Error {
+  readonly status: number;
+  readonly retryAfterMs?: number;
+  constructor(status: number, retryAfterMs?: number) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
-async function fetchTextWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS, accept = 'application/rss+xml, application/xml, text/xml, */*'): Promise<string> {
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+  const at = Date.parse(header);
+  if (Number.isFinite(at)) return Math.min(Math.max(at - Date.now(), 0), MAX_RETRY_AFTER_MS);
+  return undefined;
+}
+
+const defaultSleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function fetchBodyOnce(url: string, accept: string, timeoutMs: number, fetchImpl: typeof fetch): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`Timeout ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+  const request = (async (): Promise<string> => {
+    const res = await fetchImpl(url, {
       signal: controller.signal,
       headers: {
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36',
@@ -95,11 +167,138 @@ async function fetchTextWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS, a
         Accept: accept,
       },
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
+    if (!res.ok) {
+      throw new HttpFetchError(res.status, parseRetryAfterMs(res.headers?.get?.('retry-after') ?? null));
+    }
+    return res.text();
+  })();
+  // Se vince il timeout, la request abortita non deve diventare unhandled.
+  request.catch(() => undefined);
+  try {
+    return await Promise.race([request, timeout]);
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
+}
+
+async function fetchBodyWithRetry(url: string, accept: string, options: MarketFetchOptions): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const retries = Math.max(0, options.retries ?? FETCH_RETRIES);
+  const retryDelayMs = options.retryDelayMs ?? FETCH_RETRY_DELAY_MS;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const sleep = options.sleepImpl ?? defaultSleep;
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await fetchBodyOnce(url, accept, timeoutMs, fetchImpl);
+    } catch (err) {
+      lastError = err;
+      const retryable = !(err instanceof HttpFetchError) || isRetryableHttpStatus(err.status);
+      if (!retryable || attempt === retries) throw err;
+      const backoff = retryDelayMs * 2 ** attempt;
+      const retryAfter = err instanceof HttpFetchError ? err.retryAfterMs ?? 0 : 0;
+      await sleep(Math.max(backoff, retryAfter));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Fetch fallita');
+}
+
+/**
+ * Richieste identiche concorrenti (scan + tick veloce, batch sovrapposti)
+ * condividono una sola fetch in-flight invece di colpire la fonte N volte.
+ */
+const inFlightBodies = new Map<string, Promise<string>>();
+
+function fetchBodyDeduped(url: string, accept: string, options: MarketFetchOptions): Promise<string> {
+  const key = `${accept}\n${url}`;
+  const existing = inFlightBodies.get(key);
+  if (existing) return existing;
+  const promise = fetchBodyWithRetry(url, accept, options).finally(() => {
+    if (inFlightBodies.get(key) === promise) inFlightBodies.delete(key);
+  });
+  inFlightBodies.set(key, promise);
+  return promise;
+}
+
+export async function fetchJsonWithTimeout<T>(url: string, options: MarketFetchOptions = {}): Promise<T> {
+  const body = await fetchBodyDeduped(url, 'application/json, text/xml, application/rss+xml, */*', options);
+  return JSON.parse(body) as T;
+}
+
+async function fetchTextWithTimeout(
+  url: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
+  accept = 'application/rss+xml, application/xml, text/xml, */*',
+  options: MarketFetchOptions = {},
+): Promise<string> {
+  return fetchBodyDeduped(url, accept, { ...options, timeoutMs });
+}
+
+/**
+ * Binance: host principale, poi mirror pubblico ufficiale data-api
+ * (stessi dati reali; utile quando api.binance.com risponde 451/geo o cade).
+ */
+const BINANCE_HOSTS = ['https://api.binance.com', 'https://data-api.binance.vision'];
+
+async function fetchBinanceJson<T>(path: string): Promise<T> {
+  let lastError: unknown;
+  for (let i = 0; i < BINANCE_HOSTS.length; i++) {
+    try {
+      return await fetchJsonWithTimeout<T>(`${BINANCE_HOSTS[i]}${path}`, { retries: i === 0 ? FETCH_RETRIES : 0 });
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Binance non raggiungibile');
+}
+
+export interface Binance24hrTicker {
+  lastPrice: number;
+  priceChangePercent: number;
+  highPrice: number;
+  lowPrice: number;
+}
+
+/** Ticker 24h Binance in una chiamata, pair dedupate, solo righe reali valide. */
+async function fetchBinance24hrTickers(defs: SymbolDefinition[]): Promise<Map<string, Binance24hrTicker>> {
+  const pairs = [...new Set(defs.map((d) => d.binancePair).filter((p): p is string => Boolean(p)))];
+  const map = new Map<string, Binance24hrTicker>();
+  if (pairs.length === 0) return map;
+  const symbolsParam = pairs.map((p) => `"${p}"`).join(',');
+  const rows = await fetchBinanceJson<
+    Array<{ symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string }>
+  >(`/api/v3/ticker/24hr?symbols=[${symbolsParam}]`);
+  if (Array.isArray(rows)) {
+    for (const r of rows) {
+      const lastPrice = Number(r.lastPrice);
+      if (!r.symbol || map.has(r.symbol) || !Number.isFinite(lastPrice) || lastPrice <= 0) continue;
+      map.set(r.symbol, {
+        lastPrice,
+        priceChangePercent: Number(r.priceChangePercent),
+        highPrice: Number(r.highPrice),
+        lowPrice: Number(r.lowPrice),
+      });
+    }
+  }
+  return map;
+}
+
+/** Yahoo chart: query1, poi query2 (stessa API reale) se il primo host cade. */
+const YAHOO_HOSTS = ['https://query1.finance.yahoo.com', 'https://query2.finance.yahoo.com'];
+
+async function fetchYahooChartJson<T>(ticker: string, interval: string, range: string): Promise<T> {
+  let lastError: unknown;
+  for (const host of YAHOO_HOSTS) {
+    try {
+      return await fetchJsonWithTimeout<T>(
+        `${host}/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`,
+        { retries: 0 },
+      );
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Yahoo Finance non raggiungibile');
 }
 
 export function isTraditionalMarketWeekendClosed(date: Date, assetClass: MarketAssetClass): boolean {
@@ -126,8 +325,9 @@ export function isEquitySessionOpen(date: Date, symbol: string): boolean {
 }
 
 async function fetchBinanceKlines(pair: string, interval: '15m' | '1h' | '4h' | '1d', limit = 120): Promise<Candle[]> {
-  const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`;
-  const raw = await fetchJsonWithTimeout<Array<[number, string, string, string, string, string]>>(url);
+  const raw = await fetchBinanceJson<Array<[number, string, string, string, string, string]>>(
+    `/api/v3/klines?symbol=${encodeURIComponent(pair)}&interval=${interval}&limit=${limit}`,
+  );
   if (!Array.isArray(raw)) return [];
   return raw.map((row) => ({
     time: Number(row[0]),
@@ -168,8 +368,7 @@ async function fetchYahooCandles(ticker: string, interval: '15m' | '1h' | '1d', 
   candles: Candle[];
   meta?: NonNullable<NonNullable<YahooChartResponse['chart']>['result']>[number]['meta'];
 }> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?interval=${interval}&range=${range}`;
-  const data = await fetchJsonWithTimeout<YahooChartResponse>(url);
+  const data = await fetchYahooChartJson<YahooChartResponse>(ticker, interval, range);
   const result = data.chart?.result?.[0];
   if (!result || !result.timestamp || !result.indicators?.quote?.[0]) {
     return { candles: [], meta: result?.meta };
@@ -235,7 +434,7 @@ export async function fetchHistoricalCandlesForBacktest(
   symbol: string,
   timeframe: '15m' | '1h' | '4h' | '1d' = '1h',
 ): Promise<{ candles: Candle[]; source: string; spreadPct: number }> {
-  const def = WATCHLIST.find((w) => w.symbol === symbol);
+  const def = UNIQUE_WATCHLIST.find((w) => w.symbol === symbol);
   if (!def) throw new Error(`Simbolo ${symbol} non presente in watchlist.`);
   const attempts: Array<{ candles: Candle[]; source: string }> = [];
   const remember = (candles: Candle[], source: string) => {
@@ -304,6 +503,207 @@ function snapshotCandles(candles: Candle[] | undefined): Candle[] | undefined {
 
 function prevCandles(prev: MarketSnapshot | undefined): Candle[] | undefined {
   return snapshotCandles((prev as MarketSnapshotWithCandles | undefined)?.candles);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Cache ultimo prezzo REALE noto: mai prezzi inventati                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Se tutte le fonti live falliscono, si mostra l'ultimo prezzo reale
+ * osservato con il SUO timestamp originale e fonte dichiarata "cache":
+ * status DATA UNAVAILABLE (o CHIUSO fuori sessione), mtf vuota, così
+ * nessun segnale eseguibile nasce da un dato vecchio. Oltre l'età massima
+ * il prezzo torna null / DATA UNAVAILABLE: meglio nessun prezzo che uno
+ * troppo vecchio spacciato per attuale.
+ */
+export const CRYPTO_LAST_PRICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const TRADITIONAL_LAST_PRICE_MAX_AGE_MS = 96 * 60 * 60 * 1000; // copre weekend lungo/festivi
+/** Nel tick veloce, oltre questa età senza aggiornamento live: DATA UNAVAILABLE. */
+export const LIVE_PRICE_STALE_MS = 15 * 60 * 1000;
+export const LAST_REAL_PRICE_SOURCE_PREFIX = 'Ultimo prezzo reale noto (cache)';
+
+export interface LastRealPrice {
+  symbol: string;
+  price: number;
+  change24hPct: number | null;
+  high24h: number | null;
+  low24h: number | null;
+  /** Timestamp originale della quotazione reale, mai riscritto a "ora". */
+  timestamp: string;
+  source: string;
+  recentPrices?: number[];
+  candles?: Candle[];
+  candlesSource?: string;
+}
+
+const lastRealPriceBySymbol = new Map<string, LastRealPrice>();
+
+export function lastPriceMaxAgeMs(assetClass: MarketAssetClass): number {
+  return assetClass === 'Crypto' ? CRYPTO_LAST_PRICE_MAX_AGE_MS : TRADITIONAL_LAST_PRICE_MAX_AGE_MS;
+}
+
+function isValidRealPrice(price: number | null | undefined, timestamp: string, nowMs: number): boolean {
+  if (price === null || price === undefined || !Number.isFinite(price) || price <= 0) return false;
+  const at = Date.parse(timestamp);
+  // Timestamp illeggibile o troppo nel futuro: non è una quotazione fidabile.
+  return Number.isFinite(at) && at <= nowMs + 60 * 60 * 1000;
+}
+
+/** Registra un prezzo reale; un dato più vecchio non sovrascrive uno più nuovo. */
+export function rememberLastRealPrice(entry: LastRealPrice, now: Date = new Date()): boolean {
+  if (!isValidRealPrice(entry.price, entry.timestamp, now.getTime())) return false;
+  const key = entry.symbol.trim().toUpperCase();
+  if (!key) return false;
+  const current = lastRealPriceBySymbol.get(key);
+  if (current && Date.parse(current.timestamp) >= Date.parse(entry.timestamp)) return false;
+  lastRealPriceBySymbol.set(key, {
+    ...entry,
+    symbol: key,
+    recentPrices: entry.recentPrices ? [...entry.recentPrices] : undefined,
+    candles: snapshotCandles(entry.candles),
+  });
+  return true;
+}
+
+export function rememberSnapshotAsLastReal(snapshot: MarketSnapshot, now: Date = new Date()): boolean {
+  if (snapshot.price === null) return false;
+  const withCandles = snapshot as MarketSnapshotWithCandles;
+  return rememberLastRealPrice(
+    {
+      symbol: snapshot.symbol,
+      price: snapshot.price,
+      change24hPct: snapshot.change24hPct,
+      high24h: snapshot.high24h,
+      low24h: snapshot.low24h,
+      timestamp: snapshot.timestamp,
+      source: snapshot.source,
+      recentPrices: snapshot.recentPrices,
+      candles: withCandles.candles,
+      candlesSource: withCandles.candlesSource,
+    },
+    now,
+  );
+}
+
+/** Semina la cache dagli snapshot precedenti/persistiti (dedupe inclusa). */
+function seedLastRealPrices(snapshots: MarketSnapshot[], now: Date): void {
+  for (const snap of dedupeSnapshotsBySymbol(snapshots)) {
+    rememberSnapshotAsLastReal(snap, now);
+  }
+}
+
+/** Ultimo prezzo reale entro l'età massima, altrimenti undefined (scaduto). */
+export function getLastRealPrice(
+  symbol: string,
+  assetClass: MarketAssetClass,
+  now: Date = new Date(),
+): LastRealPrice | undefined {
+  const key = symbol.trim().toUpperCase();
+  const entry = lastRealPriceBySymbol.get(key);
+  if (!entry) return undefined;
+  const ageMs = now.getTime() - Date.parse(entry.timestamp);
+  if (!Number.isFinite(ageMs) || ageMs > lastPriceMaxAgeMs(assetClass)) {
+    lastRealPriceBySymbol.delete(key);
+    return undefined;
+  }
+  return {
+    ...entry,
+    recentPrices: entry.recentPrices ? [...entry.recentPrices] : undefined,
+    candles: snapshotCandles(entry.candles),
+  };
+}
+
+export function clearLastRealPriceCache(): void {
+  lastRealPriceBySymbol.clear();
+}
+
+export function formatPriceAge(ageMs: number): string {
+  const minutes = Math.max(0, Math.round(ageMs / 60000));
+  if (minutes < 60) return `${minutes} min fa`;
+  const hours = ageMs / 3600000;
+  if (hours < 48) return `${Number(hours.toFixed(1))} h fa`;
+  return `${Number((hours / 24).toFixed(1))} giorni fa`;
+}
+
+function cacheSourceLabel(source: string): string {
+  return source.startsWith(LAST_REAL_PRICE_SOURCE_PREFIX)
+    ? source
+    : `${LAST_REAL_PRICE_SOURCE_PREFIX} · ${source}`;
+}
+
+/**
+ * Snapshot di fallback da cache: prezzo reale vecchio, timestamp originale,
+ * status non eseguibile. `sessionOpen=false` (mercato chiuso) => CHIUSO.
+ */
+export function buildLastRealPriceFallback(
+  def: SymbolDefinition,
+  cached: LastRealPrice,
+  now: Date,
+  options: {
+    sessionOpen: boolean;
+    reason: string;
+    prev?: MarketSnapshot;
+    candles?: Candle[];
+    candlesSource?: string;
+  },
+): MarketSnapshotWithCandles {
+  const ageMs = now.getTime() - Date.parse(cached.timestamp);
+  const candles = options.candles ?? cached.candles ?? prevCandles(options.prev);
+  return {
+    symbol: def.symbol,
+    displayName: def.displayName,
+    assetClass: def.assetClass,
+    price: cached.price,
+    change24hPct: cached.change24hPct,
+    high24h: cached.high24h,
+    low24h: cached.low24h,
+    spreadPctDeclared: def.spreadPctDeclared,
+    status: options.sessionOpen ? 'DATA UNAVAILABLE' : 'CHIUSO',
+    source: cacheSourceLabel(cached.source),
+    timestamp: cached.timestamp,
+    errorReason:
+      `${options.reason} Mostrato ultimo prezzo reale noto del ${cached.timestamp} ` +
+      `(${formatPriceAge(ageMs)}); nessun prezzo inventato, non eseguire su questo dato.`,
+    mtf: [],
+    mt5Eligible: def.mt5Eligible,
+    recentPrices: cached.recentPrices ?? (options.prev?.recentPrices ? [...options.prev.recentPrices] : undefined),
+    candles,
+    candlesTimeframe: '1h',
+    candlesSource:
+      options.candlesSource ?? cached.candlesSource ?? 'Ultime candele reali note (1h)',
+  } satisfies MarketSnapshotWithCandles;
+}
+
+function unavailableSnapshot(
+  def: SymbolDefinition,
+  nowIso: string,
+  source: string,
+  errorReason: string,
+  prev: MarketSnapshot | undefined,
+  candles?: Candle[],
+  candlesSource?: string,
+): MarketSnapshotWithCandles {
+  return {
+    symbol: def.symbol,
+    displayName: def.displayName,
+    assetClass: def.assetClass,
+    price: null,
+    change24hPct: null,
+    high24h: null,
+    low24h: null,
+    spreadPctDeclared: def.spreadPctDeclared,
+    status: 'DATA UNAVAILABLE',
+    source,
+    timestamp: nowIso,
+    errorReason,
+    mtf: [],
+    mt5Eligible: def.mt5Eligible,
+    recentPrices: prev?.recentPrices ? [...prev.recentPrices] : undefined,
+    candles: candles ?? prevCandles(prev),
+    candlesTimeframe: '1h',
+    candlesSource: candlesSource ?? 'Ultime candele reali note (1h)',
+  } satisfies MarketSnapshotWithCandles;
 }
 
 /** Ticker Yahoo per le candele crypto quando Binance è irraggiungibile (es. HTTP 451 geo). */
@@ -417,30 +817,69 @@ export function parseKrakenTicker(raw: unknown): Omit<CryptoFallbackQuote,'candl
   };
 }
 
+/**
+ * Quotazione reale dall'ultima candela 1h quando il ticker/stats cade ma le
+ * candele rispondono: close reale, timestamp = inizio candela (dichiarato).
+ */
+function quoteFromLastCandle(
+  candles: Candle[] | undefined,
+): Omit<CryptoFallbackQuote, 'candles' | 'candlesSource' | 'source'> | null {
+  if (!candles?.length) return null;
+  const last = candles[candles.length - 1];
+  if (!Number.isFinite(last.close) || last.close <= 0) return null;
+  const last24 = candles.slice(-24);
+  return {
+    price: last.close,
+    change24hPct: null,
+    high24h: Math.max(...last24.map((c) => c.high)),
+    low24h: Math.min(...last24.map((c) => c.low)),
+    timestamp: new Date(last.time).toISOString(),
+  };
+}
+
 async function fetchCoinbaseFallback(symbol: string): Promise<CryptoFallbackQuote | null> {
   const product = COINBASE_PRODUCTS[symbol];
   if (!product) return null;
-  const [statsRaw, candlesRaw] = await Promise.all([
+  // allSettled: stats senza candele (o viceversa) è comunque un prezzo reale.
+  const [statsRes, candlesRes] = await Promise.allSettled([
     fetchJsonWithTimeout<unknown>(`https://api.exchange.coinbase.com/products/${product}/stats`),
     fetchJsonWithTimeout<unknown>(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=3600`),
   ]);
-  const quote = parseCoinbaseStats(statsRaw);
-  const candles = snapshotCandles(parseCoinbaseCandles(candlesRaw));
-  if (!quote || !candles?.length) return null;
-  return { ...quote, source: `Coinbase Exchange Public API (${product}, stats+candles 1h, fetch UTC)`, candles, candlesSource: `Coinbase Exchange Public API (${product}, candles 1h)` };
+  const candles =
+    candlesRes.status === 'fulfilled' ? snapshotCandles(parseCoinbaseCandles(candlesRes.value)) : undefined;
+  const statsQuote = statsRes.status === 'fulfilled' ? parseCoinbaseStats(statsRes.value) : null;
+  const quote = statsQuote ?? quoteFromLastCandle(candles);
+  if (!quote) return null;
+  return {
+    ...quote,
+    source: statsQuote
+      ? `Coinbase Exchange Public API (${product}, stats${candles?.length ? '+candles 1h' : ''}, fetch UTC)`
+      : `Coinbase Exchange Public API (${product}, ultima candela 1h)`,
+    candles: candles ?? [],
+    candlesSource: candles?.length ? `Coinbase Exchange Public API (${product}, candles 1h)` : '',
+  };
 }
 
 async function fetchKrakenFallback(symbol: string): Promise<CryptoFallbackQuote | null> {
   const pair = KRAKEN_PAIRS[symbol];
   if (!pair) return null;
-  const [tickerRaw, ohlcRaw] = await Promise.all([
+  const [tickerRes, ohlcRes] = await Promise.allSettled([
     fetchJsonWithTimeout<unknown>(`https://api.kraken.com/0/public/Ticker?pair=${encodeURIComponent(pair)}`),
     fetchJsonWithTimeout<unknown>(`https://api.kraken.com/0/public/OHLC?pair=${encodeURIComponent(pair)}&interval=60`),
   ]);
-  const quote = parseKrakenTicker(tickerRaw);
-  const candles = snapshotCandles(parseKrakenOhlc(ohlcRaw));
-  if (!quote || !candles?.length) return null;
-  return { ...quote, source: `Kraken Public API (${pair}, ticker+OHLC 1h, fetch UTC)`, candles, candlesSource: `Kraken Public API (${pair}, OHLC 1h)` };
+  const candles =
+    ohlcRes.status === 'fulfilled' ? snapshotCandles(parseKrakenOhlc(ohlcRes.value)) : undefined;
+  const tickerQuote = tickerRes.status === 'fulfilled' ? parseKrakenTicker(tickerRes.value) : null;
+  const quote = tickerQuote ?? quoteFromLastCandle(candles);
+  if (!quote) return null;
+  return {
+    ...quote,
+    source: tickerQuote
+      ? `Kraken Public API (${pair}, ticker${candles?.length ? '+OHLC 1h' : ''}, fetch UTC)`
+      : `Kraken Public API (${pair}, ultima candela OHLC 1h)`,
+    candles: candles ?? [],
+    candlesSource: candles?.length ? `Kraken Public API (${pair}, OHLC 1h)` : '',
+  };
 }
 
 /** Ordered real fallback: Coinbase Exchange, then Kraken. Never fabricates. */
@@ -469,53 +908,55 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
   const now = new Date();
   const nowIso = now.toISOString();
   const errors: string[] = [];
-  const prevBySymbol = new Map(prevSnapshots.map((s) => [s.symbol, s]));
+  const defs = UNIQUE_WATCHLIST;
+  const prevBySymbol = new Map(dedupeSnapshotsBySymbol(prevSnapshots).map((s) => [s.symbol, s]));
+  // Ultimi prezzi reali noti (anche da stato persistito) pronti come fallback.
+  seedLastRealPrices(prevSnapshots, now);
 
-  // Pre-fetch Binance 24h tickers in one call
-  let binanceMap = new Map<string, { lastPrice: number; priceChangePercent: number; highPrice: number; lowPrice: number }>();
+  // Pre-fetch Binance 24h tickers in one call (host principale + mirror)
+  let binanceMap = new Map<string, Binance24hrTicker>();
   try {
-    const pairs = WATCHLIST.filter((w) => w.binancePair).map((w) => `"${w.binancePair}"`).join(',');
-    const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=[${pairs}]`;
-    const rows = await fetchJsonWithTimeout<Array<{ symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string }>>(url);
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        binanceMap.set(r.symbol, {
-          lastPrice: Number(r.lastPrice),
-          priceChangePercent: Number(r.priceChangePercent),
-          highPrice: Number(r.highPrice),
-          lowPrice: Number(r.lowPrice),
-        });
-      }
-    }
+    binanceMap = await fetchBinance24hrTickers(defs);
   } catch (err) {
     errors.push(`Binance bulk ticker non raggiungibile: ${err instanceof Error ? err.message : 'errore'}`);
   }
 
-  // Fallback CoinGecko map for crypto if Binance fails
+  // Fallback CoinGecko per OGNI crypto mancante da Binance (non solo se
+  // Binance è quasi tutto giù): si chiedono solo gli id mancanti, dedupate.
   let cgMap: Record<string, { usd?: number; usd_24h_change?: number }> = {};
-  if (binanceMap.size < 4) {
+  const missingCgIds = [
+    ...new Set(
+      defs
+        .filter((w) => w.assetClass === 'Crypto' && w.coingeckoId && !(w.binancePair && binanceMap.has(w.binancePair)))
+        .map((w) => w.coingeckoId as string),
+    ),
+  ];
+  if (missingCgIds.length > 0) {
     try {
-      const ids = WATCHLIST.filter((w) => w.coingeckoId).map((w) => w.coingeckoId).join(',');
-      const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_change=true`;
+      const url = `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(missingCgIds.join(','))}&vs_currencies=usd&include_24hr_change=true`;
       cgMap = await fetchJsonWithTimeout<Record<string, { usd?: number; usd_24h_change?: number }>>(url);
     } catch (err) {
       errors.push(`CoinGecko fallback non raggiungibile: ${err instanceof Error ? err.message : 'errore'}`);
     }
   }
 
-  // Pre-fetch Frankfurter ECB rates for Forex fallback
+  // Pre-fetch Frankfurter ECB rates for Forex fallback (con data di riferimento)
   let ecbRates: Record<string, number> = {};
+  let ecbDate: string | null = null;
   try {
-    const data = await fetchJsonWithTimeout<{ rates?: Record<string, number> }>('https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,CHF,AUD');
+    const data = await fetchJsonWithTimeout<{ rates?: Record<string, number>; date?: string }>(
+      'https://api.frankfurter.app/latest?from=USD&to=EUR,GBP,JPY,CHF,AUD',
+    );
     ecbRates = data.rates ?? {};
+    ecbDate = data.date && /^\d{4}-\d{2}-\d{2}$/.test(data.date) ? data.date : null;
   } catch {
     // Non-fatal fallback
   }
 
   const snapshots: MarketSnapshot[] = [];
   const BATCH_SIZE = 5;
-  for (let i = 0; i < WATCHLIST.length; i += BATCH_SIZE) {
-    const batch = WATCHLIST.slice(i, i + BATCH_SIZE);
+  for (let i = 0; i < defs.length; i += BATCH_SIZE) {
+    const batch = defs.slice(i, i + BATCH_SIZE);
     const batchResults = await Promise.all(
       batch.map(async (def): Promise<MarketSnapshotWithCandles> => {
       const prevSnap = prevBySymbol.get(def.symbol);
@@ -526,20 +967,21 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
           const mtf: TimeframeSummary[] = [];
           let candleCloses: number[] = [];
           let realCandles: Candle[] | undefined;
-          try {
-            const [c1h, c4h, c1d] = await Promise.all([
-              fetchBinanceKlines(def.binancePair, '1h', 80),
-              fetchBinanceKlines(def.binancePair, '4h', 80),
-              fetchBinanceKlines(def.binancePair, '1d', 80),
-            ]);
-            candleCloses = c1h.map((c) => c.close);
-            realCandles = snapshotCandles(c1h);
-            mtf.push(summarizeTimeframe(c1h, '1h', 'Binance Public API'));
-            mtf.push(summarizeTimeframe(c4h, '4h', 'Binance Public API'));
-            mtf.push(summarizeTimeframe(c1d, '1d', 'Binance Public API'));
-          } catch {
-            // Price still valid even if klines rate-limited
-          }
+          // allSettled: una timeframe rate-limited non cancella le altre.
+          const klineResults = await Promise.allSettled([
+            fetchBinanceKlines(def.binancePair, '1h', 80),
+            fetchBinanceKlines(def.binancePair, '4h', 80),
+            fetchBinanceKlines(def.binancePair, '1d', 80),
+          ]);
+          const timeframes = ['1h', '4h', '1d'] as const;
+          klineResults.forEach((result, idx) => {
+            if (result.status !== 'fulfilled' || result.value.length === 0) return;
+            if (idx === 0) {
+              candleCloses = result.value.map((c) => c.close);
+              realCandles = snapshotCandles(result.value);
+            }
+            mtf.push(summarizeTimeframe(result.value, timeframes[idx], 'Binance Public API'));
+          });
           let candlesSource = 'Binance Public API (klines 1h)';
           if (!realCandles) {
             const fallback = await fetchCryptoCandlesYahooFallback(def.symbol);
@@ -575,7 +1017,21 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
         }
 
         const exchangeFallback = await fetchCryptoExchangeFallback(def.symbol);
-        if (exchangeFallback) {
+        if (exchangeFallback && now.getTime() - Date.parse(exchangeFallback.timestamp) > 2 * 60 * 60 * 1000) {
+          // Solo una candela vecchia: entra in cache col suo timestamp e si
+          // prosegue con CoinGecko/Yahoo/cache, non è un prezzo "live".
+          rememberLastRealPrice({
+            symbol: def.symbol,
+            price: exchangeFallback.price,
+            change24hPct: exchangeFallback.change24hPct,
+            high24h: exchangeFallback.high24h,
+            low24h: exchangeFallback.low24h,
+            timestamp: exchangeFallback.timestamp,
+            source: exchangeFallback.source,
+            candles: exchangeFallback.candles,
+            candlesSource: exchangeFallback.candlesSource,
+          }, now);
+        } else if (exchangeFallback) {
           return {
             symbol: def.symbol, displayName: def.displayName, assetClass: def.assetClass,
             price: exchangeFallback.price, change24hPct: exchangeFallback.change24hPct,
@@ -585,7 +1041,9 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
             mtf: exchangeFallback.candles.length >= 20 ? [summarizeTimeframe(exchangeFallback.candles, '1h', exchangeFallback.candlesSource)] : [],
             mt5Eligible: def.mt5Eligible,
             recentPrices: mergeRecentPrices(prevSnap?.recentPrices, exchangeFallback.candles.map((c) => c.close), exchangeFallback.price),
-            candles: exchangeFallback.candles, candlesTimeframe: '1h', candlesSource: exchangeFallback.candlesSource,
+            candles: exchangeFallback.candles.length ? exchangeFallback.candles : prevCandles(prevSnap),
+            candlesTimeframe: '1h',
+            candlesSource: exchangeFallback.candlesSource || 'Ultime candele reali note (1h)',
           } satisfies MarketSnapshotWithCandles;
         }
 
@@ -611,34 +1069,80 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
                 ? [summarizeTimeframe(cgCandles, '1h', fallback?.source ?? 'Candele reali note 1h')]
                 : [],
             mt5Eligible: def.mt5Eligible,
+            recentPrices: mergeRecentPrices(prevSnap?.recentPrices, cgCandles?.map((c) => c.close) ?? [], cg.usd),
             candles: cgCandles,
             candlesTimeframe: '1h',
             candlesSource: fallback?.source ?? 'Ultime candele reali note (1h)',
           } satisfies MarketSnapshotWithCandles;
         }
 
-        const unavailableFallback = prevCandles(prevSnap)
-          ? null
-          : await fetchCryptoCandlesYahooFallback(def.symbol);
-        return {
-          symbol: def.symbol,
-          displayName: def.displayName,
-          assetClass: def.assetClass,
-          price: null,
-          change24hPct: null,
-          high24h: null,
-          low24h: null,
-          spreadPctDeclared: def.spreadPctDeclared,
-          status: 'DATA UNAVAILABLE',
-          source: 'Nessuna fonte crypto disponibile (Binance/Coinbase/Kraken/CoinGecko/Yahoo)',
-          timestamp: nowIso,
-          errorReason: 'Binance, Coinbase Exchange, Kraken e CoinGecko non hanno risposto.',
-          mtf: [],
-          mt5Eligible: def.mt5Eligible,
-          candles: prevCandles(prevSnap) ?? unavailableFallback?.candles,
-          candlesTimeframe: '1h',
-          candlesSource: unavailableFallback?.source ?? 'Ultime candele reali note (1h)',
-        } satisfies MarketSnapshotWithCandles;
+        // Ultima fonte live crypto: close reale dell'ultima candela Yahoo 1h.
+        const yahooFallback = await fetchCryptoCandlesYahooFallback(def.symbol);
+        const yahooQuote = quoteFromLastCandle(yahooFallback?.candles);
+        if (yahooFallback && yahooQuote) {
+          const candleAgeMs = now.getTime() - Date.parse(yahooQuote.timestamp);
+          if (candleAgeMs <= 2 * 60 * 60 * 1000) {
+            return {
+              symbol: def.symbol,
+              displayName: def.displayName,
+              assetClass: def.assetClass,
+              price: yahooQuote.price,
+              change24hPct: null,
+              high24h: yahooQuote.high24h,
+              low24h: yahooQuote.low24h,
+              spreadPctDeclared: def.spreadPctDeclared,
+              status: 'APERTO',
+              source: `${yahooFallback.source}, ultima candela`,
+              timestamp: yahooQuote.timestamp,
+              mtf:
+                yahooFallback.candles.length >= 20
+                  ? [summarizeTimeframe(yahooFallback.candles, '1h', yahooFallback.source)]
+                  : [],
+              mt5Eligible: def.mt5Eligible,
+              recentPrices: mergeRecentPrices(
+                prevSnap?.recentPrices,
+                yahooFallback.candles.map((c) => c.close),
+                yahooQuote.price,
+              ),
+              candles: yahooFallback.candles,
+              candlesTimeframe: '1h',
+              candlesSource: yahooFallback.source,
+            } satisfies MarketSnapshotWithCandles;
+          }
+          // Candela Yahoo vecchia: entra in cache col suo timestamp, poi fallback.
+          rememberLastRealPrice({
+            symbol: def.symbol,
+            price: yahooQuote.price,
+            change24hPct: null,
+            high24h: yahooQuote.high24h,
+            low24h: yahooQuote.low24h,
+            timestamp: yahooQuote.timestamp,
+            source: `${yahooFallback.source}, ultima candela`,
+            candles: yahooFallback.candles,
+            candlesSource: yahooFallback.source,
+          }, now);
+        }
+
+        const reason = 'Binance, Coinbase Exchange, Kraken, CoinGecko e Yahoo non hanno risposto con un prezzo attuale.';
+        const cached = getLastRealPrice(def.symbol, def.assetClass, now);
+        if (cached) {
+          return buildLastRealPriceFallback(def, cached, now, {
+            sessionOpen: true,
+            reason,
+            prev: prevSnap,
+            candles: yahooFallback?.candles ?? prevCandles(prevSnap) ?? cached.candles,
+            candlesSource: yahooFallback?.source ?? cached.candlesSource,
+          });
+        }
+        return unavailableSnapshot(
+          def,
+          nowIso,
+          'Nessuna fonte crypto disponibile (Binance/Coinbase/Kraken/CoinGecko/Yahoo)',
+          reason,
+          prevSnap,
+          yahooFallback?.candles,
+          yahooFallback?.source,
+        );
       }
 
       // TRADITIONAL MARKETS (Forex, Metals, Indices, Stocks/ETF, Commodities)
@@ -713,10 +1217,12 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
             low24h: null,
             spreadPctDeclared: def.spreadPctDeclared,
             status: computedStatus,
-            source: 'Frankfurter ECB (Tasso di riferimento)',
-            timestamp: nowIso,
+            // Tasso di riferimento giornaliero BCE: timestamp = data BCE, non "ora".
+            source: `Frankfurter ECB (Tasso di riferimento${ecbDate ? ` ${ecbDate}` : ''})`,
+            timestamp: ecbDate ? `${ecbDate}T00:00:00.000Z` : nowIso,
             mtf: [],
             mt5Eligible: def.mt5Eligible,
+            recentPrices: mergeRecentPrices(prevSnap?.recentPrices, [], Number(rate.toFixed(5))),
             candles: prevCandles(prevSnap),
             candlesTimeframe: '1h',
             candlesSource: 'Ultime candele reali note (Yahoo Finance 1h)',
@@ -724,36 +1230,53 @@ export async function scanAllMarkets(prevSnapshots: MarketSnapshot[] = []): Prom
         }
       }
 
-      return {
-        symbol: def.symbol,
-        displayName: def.displayName,
-        assetClass: def.assetClass,
-        price: null,
-        change24hPct: null,
-        high24h: null,
-        low24h: null,
-        spreadPctDeclared: def.spreadPctDeclared,
-        status: 'DATA UNAVAILABLE',
-        source: 'Fonte pubblica non disponibile',
-        timestamp: nowIso,
-        errorReason: 'Impossibile ottenere quotazione reale in questo scan.',
-        mtf: [],
-        mt5Eligible: def.mt5Eligible,
-        candles: prevCandles(prevSnap),
-        candlesTimeframe: '1h',
-        candlesSource: 'Ultime candele reali note (Yahoo Finance 1h)',
-      } satisfies MarketSnapshotWithCandles;
+      const reason = 'Impossibile ottenere quotazione reale in questo scan.';
+      const cached = getLastRealPrice(def.symbol, def.assetClass, now);
+      if (cached) {
+        return buildLastRealPriceFallback(def, cached, now, {
+          sessionOpen: isSessionOpen,
+          reason,
+          prev: prevSnap,
+        });
+      }
+      return unavailableSnapshot(
+        def,
+        nowIso,
+        'Fonte pubblica non disponibile',
+        reason,
+        prevSnap,
+        undefined,
+        'Ultime candele reali note (Yahoo Finance 1h)',
+      );
       }),
     );
     snapshots.push(...batchResults);
-    if (i + BATCH_SIZE < WATCHLIST.length) {
+    if (i + BATCH_SIZE < defs.length) {
       await new Promise((r) => setTimeout(r, 120));
     }
   }
 
-  const availableCount = snapshots.filter((s) => s.price !== null).length;
+  // Ogni prezzo reale fresco alimenta la cache per i prossimi fallback.
+  for (const snap of snapshots) {
+    if (snap.price !== null && !snap.source.startsWith(LAST_REAL_PRICE_SOURCE_PREFIX)) {
+      rememberSnapshotAsLastReal(snap, now);
+    }
+  }
+
+  // OK solo se tutti freschi: i prezzi da cache sono dichiarati, non "OK".
+  const freshCount = snapshots.filter(
+    (s) => s.price !== null && !s.source.startsWith(LAST_REAL_PRICE_SOURCE_PREFIX),
+  ).length;
+  const cachedCount = snapshots.filter(
+    (s) => s.price !== null && s.source.startsWith(LAST_REAL_PRICE_SOURCE_PREFIX),
+  ).length;
+  if (cachedCount > 0) {
+    errors.push(
+      `${cachedCount} simboli con ultimo prezzo reale noto (cache, timestamp originale): fonti live non raggiungibili.`,
+    );
+  }
   const status: 'OK' | 'PARZIALE' | 'ERRORE' =
-    availableCount === snapshots.length ? 'OK' : availableCount > 0 ? 'PARZIALE' : 'ERRORE';
+    freshCount === snapshots.length ? 'OK' : freshCount > 0 ? 'PARZIALE' : 'ERRORE';
 
   return { snapshots, status, errors };
 }
@@ -772,8 +1295,9 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
 
   const now = new Date();
   const nowIso = now.toISOString();
+  seedLastRealPrices(existing, now);
   const nextBySymbol = new Map<string, MarketSnapshotWithCandles>(
-    existing.map((s) => {
+    dedupeSnapshotsBySymbol(existing).map((s) => {
       const withCandles = s as MarketSnapshotWithCandles;
       return [
         s.symbol,
@@ -785,6 +1309,54 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
       ];
     }),
   );
+
+  const sessionOpenFor = (def: SymbolDefinition): boolean => {
+    if (def.assetClass === 'Crypto') return true;
+    if (def.assetClass === 'Indici' || def.assetClass === 'Azioni/ETF') {
+      return isEquitySessionOpen(now, def.symbol);
+    }
+    return !isTraditionalMarketWeekendClosed(now, def.assetClass);
+  };
+
+  // Prezzo null ma ultimo reale noto in cache: mostralo col suo timestamp,
+  // status non eseguibile, in attesa che una fonte live risponda.
+  for (const def of UNIQUE_WATCHLIST) {
+    const snap = nextBySymbol.get(def.symbol);
+    if (!snap || snap.price !== null) continue;
+    const cached = getLastRealPrice(def.symbol, def.assetClass, now);
+    if (!cached) {
+      snap.status = 'DATA UNAVAILABLE';
+      continue;
+    }
+    const fallback = buildLastRealPriceFallback(def, cached, now, {
+      sessionOpen: sessionOpenFor(def),
+      reason: 'Nessun prezzo live in questo tick.',
+      prev: snap,
+    });
+    Object.assign(snap, fallback);
+  }
+
+  /**
+   * Fonte live fallita in questo tick: breve blip tollerato (timestamp
+   * dichiara l'età), oltre LIVE_PRICE_STALE_MS diventa DATA UNAVAILABLE
+   * con prezzo reale vecchio dichiarato cache. Il tasso BCE giornaliero
+   * è vecchio per design e non viene declassato dal tick.
+   */
+  const markStaleIfNeeded = (def: SymbolDefinition, snap: MarketSnapshotWithCandles): void => {
+    if (snap.price === null) {
+      snap.status = 'DATA UNAVAILABLE';
+      return;
+    }
+    if (snap.source.includes('Frankfurter ECB')) return;
+    const ageMs = now.getTime() - Date.parse(snap.timestamp);
+    if (!Number.isFinite(ageMs) || ageMs <= LIVE_PRICE_STALE_MS) return;
+    snap.status = sessionOpenFor(def) ? 'DATA UNAVAILABLE' : 'CHIUSO';
+    snap.source = cacheSourceLabel(snap.source);
+    snap.mtf = [];
+    snap.errorReason =
+      `Fonti live non raggiungibili in questo tick. Mostrato ultimo prezzo reale noto del ` +
+      `${snap.timestamp} (${formatPriceAge(ageMs)}); nessun prezzo inventato, non eseguire su questo dato.`;
+  };
 
   // Il tick live aggiorna close/high/low dell'ultima candela 1h reale solo
   // finché siamo dentro la sua ora: nessuna candela nuova inventata.
@@ -801,54 +1373,68 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
   let updatedCount = 0;
   const liveCryptoUpdated = new Set<string>();
 
-  // 1) Crypto pairs in one single fast Binance 24hr ticker call pairs in one single fast Binance 24hr ticker call
+  // 1) Crypto pairs in one single fast Binance 24hr ticker call (host + mirror)
   try {
-    const pairs = WATCHLIST.filter((w) => w.binancePair).map((w) => `"${w.binancePair}"`).join(',');
-    const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=[${pairs}]`;
-    const rows = await fetchJsonWithTimeout<
-      Array<{ symbol: string; lastPrice: string; priceChangePercent: string; highPrice: string; lowPrice: string }>
-    >(url);
-    if (Array.isArray(rows)) {
-      for (const r of rows) {
-        const def = WATCHLIST.find((w) => w.binancePair === r.symbol);
-        const snap = def ? nextBySymbol.get(def.symbol) : undefined;
-        const lastPrice = Number(r.lastPrice);
-        if (snap && Number.isFinite(lastPrice) && lastPrice > 0) {
-          snap.price = lastPrice;
-          snap.change24hPct = Number(Number(r.priceChangePercent).toFixed(2));
-          snap.high24h = Number(r.highPrice);
-          snap.low24h = Number(r.lowPrice);
-          snap.status = 'APERTO';
-          snap.timestamp = nowIso;
-          snap.source = 'Binance Public REST API (Live)';
-          snap.recentPrices = mergeRecentPrices(snap.recentPrices, [], lastPrice);
-          applyTickToLastCandle(snap, lastPrice);
-          updatedCount += 1;
-          liveCryptoUpdated.add(snap.symbol);
-        }
-      }
+    const binanceMap = await fetchBinance24hrTickers(UNIQUE_WATCHLIST);
+    for (const def of UNIQUE_WATCHLIST) {
+      if (!def.binancePair) continue;
+      const ticker = binanceMap.get(def.binancePair);
+      const snap = nextBySymbol.get(def.symbol);
+      if (!ticker || !snap) continue;
+      snap.price = ticker.lastPrice;
+      snap.change24hPct = Number(ticker.priceChangePercent.toFixed(2));
+      snap.high24h = ticker.highPrice;
+      snap.low24h = ticker.lowPrice;
+      snap.status = 'APERTO';
+      snap.timestamp = nowIso;
+      snap.source = 'Binance Public REST API (Live)';
+      snap.errorReason = undefined;
+      snap.recentPrices = mergeRecentPrices(snap.recentPrices, [], ticker.lastPrice);
+      applyTickToLastCandle(snap, ticker.lastPrice);
+      updatedCount += 1;
+      liveCryptoUpdated.add(snap.symbol);
     }
   } catch {
     // Fallback Coinbase/Kraken below; otherwise keep last verified snapshot
   }
 
-  const missingCrypto = WATCHLIST.filter((w) => w.assetClass === 'Crypto' && !liveCryptoUpdated.has(w.symbol));
+  const missingCrypto = UNIQUE_WATCHLIST.filter(
+    (w) => w.assetClass === 'Crypto' && nextBySymbol.has(w.symbol) && !liveCryptoUpdated.has(w.symbol),
+  );
   if (missingCrypto.length > 0) {
     await Promise.all(missingCrypto.map(async (def) => {
       const snap = nextBySymbol.get(def.symbol);
+      if (!snap) return;
       const q = await fetchCryptoExchangeFallback(def.symbol);
-      if (!snap || !q) return;
+      if (!q) {
+        markStaleIfNeeded(def, snap);
+        return;
+      }
       snap.price = q.price; snap.change24hPct = q.change24hPct; snap.high24h = q.high24h; snap.low24h = q.low24h;
-      snap.status = 'APERTO'; snap.timestamp = q.timestamp; snap.source = q.source;
+      snap.status = 'APERTO'; snap.timestamp = q.timestamp; snap.source = q.source; snap.errorReason = undefined;
       snap.recentPrices = mergeRecentPrices(snap.recentPrices, q.candles.map((c) => c.close), q.price);
-      snap.candles = q.candles; snap.candlesTimeframe = '1h'; snap.candlesSource = q.candlesSource;
+      if (q.candles.length) {
+        snap.candles = q.candles; snap.candlesTimeframe = '1h'; snap.candlesSource = q.candlesSource;
+      }
       if (q.candles.length >= 20) snap.mtf = [summarizeTimeframe(q.candles, '1h', q.candlesSource)];
+      // Quotazione da ultima candela vecchia: dichiarata stale, non "live".
+      markStaleIfNeeded(def, snap);
       updatedCount += 1;
     }));
   }
 
+  // Sessione tradizionale ricalcolata per tutti (gratis, nessun fetch):
+  // un APERTO dopo la chiusura diventa CHIUSO col suo ultimo prezzo reale.
+  for (const def of UNIQUE_WATCHLIST) {
+    if (def.assetClass === 'Crypto') continue;
+    const snap = nextBySymbol.get(def.symbol);
+    if (snap && snap.status === 'APERTO' && !sessionOpenFor(def)) {
+      snap.status = 'CHIUSO';
+    }
+  }
+
   // 2) Rolling batch of 5 traditional open/featured Yahoo tickers (1m intraday latest price)
-  const tradDefs = WATCHLIST.filter((w) => w.yahooTicker);
+  const tradDefs = UNIQUE_WATCHLIST.filter((w) => w.yahooTicker);
   const tradBatch: SymbolDefinition[] = [];
   for (let i = 0; i < Math.min(5, tradDefs.length); i++) {
     tradBatch.push(tradDefs[(yahooRotationCursor + i) % tradDefs.length]);
@@ -860,17 +1446,14 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
       if (!def.yahooTicker) return;
       const snap = nextBySymbol.get(def.symbol);
       if (!snap) return;
-      const isWeekendClosed = isTraditionalMarketWeekendClosed(now, def.assetClass);
-      const isSessionOpen =
-        def.assetClass === 'Indici' || def.assetClass === 'Azioni/ETF'
-          ? isEquitySessionOpen(now, def.symbol)
-          : !isWeekendClosed;
-      snap.status = isSessionOpen ? 'APERTO' : 'CHIUSO';
-
-      if (!isSessionOpen) return;
+      const isSessionOpen = sessionOpenFor(def);
+      if (!isSessionOpen) {
+        if (snap.price !== null) snap.status = 'CHIUSO';
+        return;
+      }
+      // Niente APERTO prima del fetch: lo status sale solo con prezzo fresco.
       try {
-        const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(def.yahooTicker)}?interval=1m&range=1d`;
-        const data = await fetchJsonWithTimeout<YahooChartResponse>(url);
+        const data = await fetchYahooChartJson<YahooChartResponse>(def.yahooTicker, '1m', '1d');
         const res = data.chart?.result?.[0];
         const meta = res?.meta;
         const rawClose = res?.indicators?.quote?.[0]?.close?.filter((v): v is number => v != null) ?? [];
@@ -883,24 +1466,37 @@ export async function refreshLivePricesFast(existing: MarketSnapshot[]): Promise
             snap.change24hPct = Number((((clean - prevClose) / prevClose) * 100).toFixed(2));
           }
           snap.timestamp = meta?.regularMarketTime ? new Date(meta.regularMarketTime * 1000).toISOString() : nowIso;
+          snap.status = 'APERTO';
+          snap.source = `Yahoo Finance Chart API (${def.yahooTicker}, live 1m)`;
+          snap.errorReason = undefined;
           snap.recentPrices = mergeRecentPrices(
             snap.recentPrices,
             rawClose.slice(-24).map((v) => Number(v.toPrecision(6))),
             clean,
           );
           applyTickToLastCandle(snap, clean);
+          // regularMarketTime vecchio (titolo fermo): dichiarato stale.
+          markStaleIfNeeded(def, snap);
           updatedCount += 1;
+        } else {
+          markStaleIfNeeded(def, snap);
         }
       } catch {
-        // Keep last verified price
+        // Ultimo prezzo reale noto resta, dichiarato stale se troppo vecchio.
+        markStaleIfNeeded(def, snap);
       }
     }),
   );
 
-  return {
-    snapshots: WATCHLIST.map((w) => nextBySymbol.get(w.symbol)!).filter(Boolean),
-    updatedCount,
-  };
+  const snapshots = UNIQUE_WATCHLIST.map((w) => nextBySymbol.get(w.symbol)).filter(
+    (s): s is MarketSnapshotWithCandles => Boolean(s),
+  );
+  for (const snap of snapshots) {
+    if (snap.price !== null && !snap.source.startsWith(LAST_REAL_PRICE_SOURCE_PREFIX)) {
+      rememberSnapshotAsLastReal(snap, now);
+    }
+  }
+  return { snapshots, updatedCount };
 }
 
 export interface RealPublicStudySource {

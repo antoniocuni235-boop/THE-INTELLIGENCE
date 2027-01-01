@@ -1,4 +1,4 @@
-# Centramind — The Intelligence City
+# Nexus Aurelia — The Intelligence City
 
 Piattaforma web full-stack con **30 agenti AI/NPC specializzati**, ambiente **3D WebGL (Three.js)** su 4 quadranti, memoria persistente con **RAG locale BM25**, dati di mercato reali, backtest fuori campione (OOS) con Walk-Forward e Monte Carlo, motore di rischio duro e pacchetto **MetaTrader 5 Demo Bridge** separato.
 

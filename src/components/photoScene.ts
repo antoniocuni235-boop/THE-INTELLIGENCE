@@ -63,7 +63,7 @@ function signTexture() {
   return canvasTex(1024, 128, (x) => {
     x.fillStyle = '#10233c'; x.fillRect(0, 0, 1024, 128);
     x.fillStyle = '#f3d27a'; x.font = 'bold 52px Georgia,serif'; x.textAlign = 'center';
-    x.fillText('♛ CENTRAMIND', 512, 56);
+    x.fillText('♛ NEXUS AURELIA', 512, 56);
     x.fillStyle = '#ffffff'; x.font = 'bold 34px sans-serif';
     x.fillText('THE INTELLIGENCE CITY', 512, 104);
   });

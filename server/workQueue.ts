@@ -8,6 +8,34 @@ const id = () => `work_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
 const now = () => new Date().toISOString();
 const taskLog=(task:AgentWorkTask,event:string,detail:string)=>{task.log=[...(task.log??[]),{timestamp:now(),event,detail}].slice(-80);};
 
+// Task "aperti": non terminali. COMPLETATO/FALLITO possono essere ri-accodati (retry/nuovo giro).
+const OPEN_STATUSES=new Set<AgentWorkTask['status']>(['IN_CODA','IN_CORSO','BLOCCATO_APPROVAZIONE']);
+const normalizeInput=(input:string)=>input.trim().replace(/\s+/g,' ').toLowerCase();
+export const openTaskKey=(t:Pick<AgentWorkTask,'agentId'|'kind'|'input'>)=>`${t.agentId}|${t.kind}|${normalizeInput(t.input??'')}`;
+// Tra duplicati aperti vince chi è più avanti (IN_CORSO > IN_CODA > BLOCCATO), poi priorità, poi il più vecchio (originale).
+const openRank=(t:AgentWorkTask)=>t.status==='IN_CORSO'?3:t.status==='IN_CODA'?2:1;
+const betterOpen=(a:AgentWorkTask,b:AgentWorkTask)=>
+  openRank(b)-openRank(a)||b.priority-a.priority||a.createdAt.localeCompare(b.createdAt);
+/** Rimuove duplicati aperti stesso agente+kind+input già presenti in stato. Ritorna quanti rimossi. */
+export function dedupeOpenWorkTasks(state:PersistentDbState):number{
+  const keepers=new Map<string,AgentWorkTask>(); const removedPerKeeper=new Map<AgentWorkTask,number>();
+  for(const t of state.workTasks){
+    if(!OPEN_STATUSES.has(t.status)) continue;
+    const key=openTaskKey(t); const existing=keepers.get(key);
+    if(!existing){keepers.set(key,t);continue;}
+    const winner=betterOpen(existing,t)<=0?existing:t; const loser=winner===existing?t:existing;
+    keepers.set(key,winner); removedPerKeeper.set(winner,(removedPerKeeper.get(winner)??0)+(removedPerKeeper.get(loser)??0)+1);
+    if(loser!==winner) removedPerKeeper.delete(loser);
+  }
+  const removed=[...removedPerKeeper.values()].reduce((n,x)=>n+x,0);
+  if(!removed) return 0;
+  const keep=new Set(keepers.values());
+  state.workTasks=state.workTasks.filter(t=>!OPEN_STATUSES.has(t.status)||keep.has(t));
+  for(const [keeper,count] of removedPerKeeper)
+    taskLog(keeper,'DEDUPE',`Rimossi ${count} duplicati aperti stesso agente+kind+input`);
+  return removed;
+}
+
 function kindFor(agent:Agent, round:number):AgentWorkKind {
   const r=`${agent.department} ${agent.role}`.toLowerCase();
   const seq:AgentWorkKind[] = /mql5|ingegneria|execution|software|database/.test(r)?['CODICE','BACKTEST','REPORT','COLLABORAZIONE','WEB']
@@ -37,6 +65,13 @@ export function enqueueWorkTask(state:PersistentDbState, agent:Agent, kind:Agent
   const round=state.workTasks.filter(t=>t.agentId===agent.id).length;
   const title=input?input.slice(0,180):missionFor(agent,kind,round);
   const text=(input||`${title}. Fasi: 1 dati reali 2 analisi 3 artefatto verificabile 4 memoria/audit. Vietato inventare risultati.`).slice(0,800);
+  // Niente duplicati aperti stesso agente+kind+input: ritorna quello esistente (priorità alzata se richiesta più alta).
+  dedupeOpenWorkTasks(state);
+  const duplicate=state.workTasks.find(t=>OPEN_STATUSES.has(t.status)&&openTaskKey(t)===openTaskKey({agentId:agent.id,kind,input:text}));
+  if(duplicate){
+    if(priority>duplicate.priority){duplicate.priority=priority;taskLog(duplicate,'DEDUPE',`Richiesta duplicata: priorità alzata a ${priority}, nessun nuovo task`);}
+    return duplicate;
+  }
   const approvalRequired=kind==='ESTERNO'||EXTERNAL.test(text);
   const collaborators=state.agents.filter(a=>a.id!==agent.id&&!a.fired&&!a.poweredOff).slice(0,2).map(a=>a.id);
   const task:AgentWorkTask={id:id(),agentId:agent.id,agentName:agent.name,collaboratorIds:collaborators,kind,title,input:text,
@@ -48,13 +83,18 @@ export function enqueueWorkTask(state:PersistentDbState, agent:Agent, kind:Agent
   state.workTasks.unshift(task); state.workTasks=state.workTasks.slice(0,1000); return task;
 }
 export function seedWorkQueue(state:PersistentDbState){
+  dedupeOpenWorkTasks(state);
   let added=0;
+  const enqueueCounted=(agent:Agent,kind:AgentWorkKind,priority:number)=>{
+    const before=state.workTasks.length; enqueueWorkTask(state,agent,kind,undefined,priority);
+    if(state.workTasks.length>before) added++; // duplicato aperto: nessun nuovo task, non contato
+  };
   for(const agent of state.agents.filter(a=>!a.fired&&!a.poweredOff)){
     const open=state.workTasks.filter(t=>t.agentId===agent.id&&(t.status==='IN_CODA'||t.status==='IN_CORSO')).length;
     if(open>=2) continue; // sempre lavoro pronto: corrente + prossimo
     const round=state.workTasks.filter(t=>t.agentId===agent.id&&t.status==='COMPLETATO').length+open;
-    enqueueWorkTask(state,agent,kindFor(agent,round),undefined,6); added++;
-    if(open===0){ enqueueWorkTask(state,agent,kindFor(agent,round+1),undefined,5); added++; }
+    enqueueCounted(agent,kindFor(agent,round),6);
+    if(open===0) enqueueCounted(agent,kindFor(agent,round+1),5);
   }
   return added;
 }

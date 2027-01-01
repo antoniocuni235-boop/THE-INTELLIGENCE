@@ -254,9 +254,38 @@ function seedInitialKnowledge(agents: Agent[], structuredMemories: StructuredMem
   return [...structuredMemories, ...added].slice(0, ACTIVE_MEMORY_CAP);
 }
 
+/**
+ * Dedupe per chiave conservando la posizione della prima occorrenza.
+ * `prefer(candidate, current)` true = la copia successiva è migliore (es. task completato vs in coda, mercato più fresco).
+ */
+function dedupeBy<T>(items: T[], keyOf: (item: T) => string, prefer?: (candidate: T, current: T) => boolean): T[] {
+  const indexByKey = new Map<string, number>();
+  const out: T[] = [];
+  for (const item of items) {
+    const key = keyOf(item);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex === undefined) {
+      indexByKey.set(key, out.length);
+      out.push(item);
+    } else if (prefer?.(item, out[existingIndex])) {
+      out[existingIndex] = item;
+    }
+  }
+  return out;
+}
+
+const timeOf = (value: string | null | undefined): number => {
+  const parsed = Date.parse(value ?? '');
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+// Task con stesso id: vince lo stato più avanzato, così un COMPLETATO non risorge IN_CODA da una copia vecchia.
+const taskStatusRank = (t: AgentWorkTask): number =>
+  t.status === 'COMPLETATO' ? 5 : t.status === 'FALLITO' ? 4 : t.status === 'BLOCCATO_APPROVAZIONE' ? 3 : t.status === 'IN_CORSO' ? 2 : 1;
+
 export function normalizeState(parsed: Partial<PersistentDbState> | null | undefined): PersistentDbState | null {
   if (!parsed || !Array.isArray(parsed.agents) || parsed.agents.length < 24) return null;
-  const mergedAgents = mergeAgentsWithV2Roster(parsed.agents);
+  // Dedupe agenti per id prima del merge roster (che riaggiunge eventuali agenti mancanti).
+  const mergedAgents = mergeAgentsWithV2Roster(dedupeBy(parsed.agents, (a) => String(a?.id ?? '').trim()));
   const rawLoaded: StructuredMemoryEntry[] = Array.isArray(parsed.structuredMemories)
     ? [...parsed.structuredMemories]
     : [];
@@ -285,7 +314,16 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
     ...parsed,
     schemaVersion: 5,
     agents: mergedAgents,
-    markets: Array.isArray(parsed.markets) ? parsed.markets : [],
+    // Dedupe mercati per simbolo (case-insensitive): a parità di posizione vince snapshot più fresco, poi prezzo presente.
+    markets: Array.isArray(parsed.markets)
+      ? dedupeBy(
+          parsed.markets,
+          (m) => String(m?.symbol ?? '').trim().toUpperCase(),
+          (candidate, current) =>
+            timeOf(candidate?.timestamp) > timeOf(current?.timestamp) ||
+            (timeOf(candidate?.timestamp) === timeOf(current?.timestamp) && candidate?.price != null && current?.price == null),
+        )
+      : [],
     news: Array.isArray(parsed.news) ? parsed.news : [],
     studies: Array.isArray(parsed.studies) ? parsed.studies : [],
     decisions: Array.isArray(parsed.decisions) ? parsed.decisions : [],
@@ -303,7 +341,17 @@ export function normalizeState(parsed: Partial<PersistentDbState> | null | undef
     mt5HeartbeatAt: parsed.mt5HeartbeatAt ?? null,
     memoryArchiveCursorAt: parsed.memoryArchiveCursorAt ?? null,
     memorySummaries: Array.isArray(parsed.memorySummaries) ? parsed.memorySummaries.slice(0, 200) : [],
-    workTasks: Array.isArray(parsed.workTasks) ? parsed.workTasks.slice(0, 500) : [],
+    // Dedupe task per id prima del cap: duplicati non devono rubare posto a task veri.
+    workTasks: Array.isArray(parsed.workTasks)
+      ? dedupeBy(
+          parsed.workTasks,
+          (t) => String(t?.id ?? '').trim(),
+          (candidate, current) =>
+            taskStatusRank(candidate) > taskStatusRank(current) ||
+            (taskStatusRank(candidate) === taskStatusRank(current) &&
+              timeOf(candidate?.updatedAt ?? candidate?.createdAt) > timeOf(current?.updatedAt ?? current?.createdAt)),
+        ).slice(0, 500)
+      : [],
     config: {
       ...DEFAULT_CONFIG,
       ...(parsed.config ?? {}),

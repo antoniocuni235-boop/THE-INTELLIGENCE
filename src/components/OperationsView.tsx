@@ -12,6 +12,32 @@ import type {
   AgentWorkTask,
 } from '../shared/types';
 
+export interface GroupedWorkTask {
+  task: AgentWorkTask;
+  count: number;
+  duplicates: AgentWorkTask[];
+}
+
+/** Raggruppa task identici (agente+kind+stato+input) in una riga ×N; rappresentante = primo (più recente in lista). */
+export function groupWorkTasks(workTasks: AgentWorkTask[]): GroupedWorkTask[] {
+  const groups = new Map<string, GroupedWorkTask>();
+  const out: GroupedWorkTask[] = [];
+  for (const t of workTasks) {
+    const inputKey = (t.input || t.title || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const key = `${t.agentId}|${t.kind}|${t.status}|${inputKey}`;
+    const existing = groups.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.duplicates.push(t);
+    } else {
+      const row: GroupedWorkTask = { task: t, count: 1, duplicates: [] };
+      groups.set(key, row);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
 interface OperationsViewProps {
   mt5: Mt5BridgeStatus;
   paperTrades: PaperTrade[];
@@ -46,6 +72,8 @@ export function OperationsView({
   const rankedAgents = agents
     .filter((a) => a.measuredTrades > 0 && a.score !== null)
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+
+  const groupedWorkTasks = groupWorkTasks(workTasks);
 
   const groupedDecisions = (() => {
     const groups = new Map<string, { decision: DecisionRecord; count: number }>();
@@ -121,14 +149,14 @@ export function OperationsView({
         <div className="px-4 py-3 border-b border-white/10">
           <h3 className="text-base font-bold">Lavoro agenti vero · coda persistente ({workTasks.length})</h3>
           <p className="text-xs text-slate-300">
-            In corso {workTasks.filter(t=>t.status==='IN_CORSO').length} · In coda {workTasks.filter(t=>t.status==='IN_CODA').length} · Completati {workTasks.filter(t=>t.status==='COMPLETATO').length} · Artefatti {workTasks.filter(t=>t.artifact).length} · Bloccati/falliti {workTasks.filter(t=>t.status==='BLOCCATO_APPROVAZIONE'||t.status==='FALLITO').length}. Server Render continuo, stato salvato DB.
+            In corso {workTasks.filter(t=>t.status==='IN_CORSO').length} · In coda {workTasks.filter(t=>t.status==='IN_CODA').length} · Completati {workTasks.filter(t=>t.status==='COMPLETATO').length} · Artefatti {workTasks.filter(t=>t.artifact).length} · Bloccati/falliti {workTasks.filter(t=>t.status==='BLOCCATO_APPROVAZIONE'||t.status==='FALLITO').length}{groupedWorkTasks.length!==workTasks.length?` · righe raggruppate ${groupedWorkTasks.length} (duplicati ×N)`:''}. Server Render continuo, stato salvato DB.
           </p>
         </div>
         <div className="max-h-[70dvh] overflow-auto divide-y divide-white/5">
-          {workTasks.slice(0,120).map(t=>{const pct=t.progressPct??(t.status==='COMPLETATO'?100:t.status==='IN_CORSO'?50:5);return (
+          {groupedWorkTasks.slice(0,120).map(({task:t,count,duplicates})=>{const pct=t.progressPct??(t.status==='COMPLETATO'?100:t.status==='IN_CORSO'?50:5);return (
             <article key={t.id} className="p-4 space-y-2">
               <div className="flex flex-wrap justify-between gap-2">
-                <strong>{t.agentName} · {t.kind}</strong><span className="font-mono text-[11px] text-slate-400">ID {t.id}</span>
+                <strong>{t.agentName} · {t.kind}{count>1&&<span className="ml-2 rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[11px] text-amber-300">×{count} raggruppati</span>}</strong><span className="font-mono text-[11px] text-slate-400">ID {t.id}</span>
                 <span className="font-mono text-xs">{t.status} · {pct}%</span>
               </div>
               <div className="text-sm">{t.title}</div>
@@ -138,6 +166,7 @@ export function OperationsView({
               {t.proof?.length>0&&<p className="text-xs text-emerald-300">Prove: {t.proof.join(' · ')}</p>}
               {(t.dependencies?.length??0)>0&&<p className="text-xs text-slate-400">Dipendenze/collaboratori: {(t.dependencies??[]).join(' · ')}</p>}
               {(t.log?.length??0)>0&&<details><summary className="cursor-pointer text-xs font-bold text-slate-300">Log task ({t.log?.length})</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.log?.map(l=>`${l.timestamp} ${l.event}: ${l.detail}`).join('\n')}</pre></details>}
+              {count>1&&<details><summary className="cursor-pointer text-xs font-bold text-amber-300">Duplicati raggruppati ×{count}: altri {duplicates.length} task identici</summary><pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{duplicates.map(d=>`${d.id} · ${d.status} · ${d.progressPct??(d.status==='COMPLETATO'?100:0)}% · creato ${d.createdAt.slice(0,16).replace('T',' ')} UTC${d.completedAt?` · finito ${d.completedAt.slice(0,16).replace('T',' ')} UTC`:''}`).join('\n')}</pre></details>}
               {t.sources?.map(src=><div key={src.url}><a className="text-xs text-sky-300 underline" href={src.url} target="_blank" rel="noreferrer">{src.title}</a></div>)}
               {t.artifact&&<details><summary className="cursor-pointer text-xs font-bold text-amber-300">Artefatto {t.artifact.kind}: {t.artifact.title}</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.artifact.content}</pre>{t.artifact.url&&<a className="text-xs text-sky-300 underline" href={t.artifact.url} target="_blank" rel="noreferrer">Link artefatto/fonte</a>}</details>}
               {!t.artifact&&t.output&&<details><summary className="cursor-pointer text-xs font-bold">Output</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded bg-black/40 p-3 text-xs">{t.output}</pre></details>}

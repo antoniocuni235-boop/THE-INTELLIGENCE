@@ -57,7 +57,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.25 : 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1 : 1.35));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = portrait ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -336,7 +336,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         const mesh = o as THREE.Mesh;
         mesh.geometry?.dispose?.();
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose()); else mat?.dispose?.();
+        const mats = Array.isArray(mat) ? mat : mat ? [mat] : []; mats.forEach((m) => { (m as THREE.MeshStandardMaterial).map?.dispose?.(); m.dispose(); });
       });
       renderer.dispose(); mount.removeChild(renderer.domElement);
     };
@@ -354,7 +354,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Centramind come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"

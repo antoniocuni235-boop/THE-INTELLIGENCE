@@ -101,3 +101,26 @@ test('mirror mock: scrive primario e backup, un errore non blocca altro', async 
   assert.deepEqual(written, ['primary:30', 'backup-retry:true']);
   assert.deepEqual(results.map((r) => r.status), ['fulfilled', 'rejected', 'fulfilled']);
 });
+
+test('normalize dedupe: agenti id, mercati simbolo, task id (stato più avanzato vince)', () => {
+  const state = createEmptyState();
+  const parsed = JSON.parse(serializeState(state));
+  parsed.agents.push({ ...parsed.agents[0] }); // stesso id
+  parsed.markets = [
+    { symbol: 'BTCUSD', price: 100, timestamp: '2027-01-01T00:00:00.000Z' },
+    { symbol: 'btcusd', price: 101, timestamp: '2027-01-01T01:00:00.000Z' }, // più fresco vince
+    { symbol: 'ETHUSD', price: 10, timestamp: '2027-01-01T00:00:00.000Z' },
+  ];
+  const baseTask = { agentId: 'a1', agentName: 'A', collaboratorIds: [], kind: 'REPORT', title: 't', input: 'i', priority: 5, createdAt: '2027-01-01T00:00:00.000Z', startedAt: null, completedAt: null, output: null, proof: [], sources: [], error: null, approvalRequired: false, approvalReason: null };
+  parsed.workTasks = [
+    { ...baseTask, id: 'work_1', status: 'IN_CODA', updatedAt: '2027-01-01T00:00:00.000Z' },
+    { ...baseTask, id: 'work_1', status: 'COMPLETATO', updatedAt: '2027-01-01T02:00:00.000Z' },
+    { ...baseTask, id: 'work_2', status: 'IN_CODA', updatedAt: '2027-01-01T00:00:00.000Z' },
+  ];
+  const restored = deserializeState(parsed);
+  assert.ok(restored);
+  assert.equal(restored.agents.length, 30);
+  assert.equal(new Set(restored.agents.map((a) => a.id)).size, 30);
+  assert.deepEqual(restored.markets.map((m) => [m.symbol, m.price]), [['btcusd', 101], ['ETHUSD', 10]]);
+  assert.deepEqual(restored.workTasks.map((t) => [t.id, t.status]), [['work_1', 'COMPLETATO'], ['work_2', 'IN_CODA']]);
+});

@@ -22,7 +22,7 @@ export function GrandAgentTable({state,onAgentClick}:{state:OfficeStateResponse;
   ];
   return <section className="overflow-hidden rounded-2xl border border-amber-500/30 bg-[#07111f] text-slate-100 shadow-2xl">
     <div className="bg-gradient-to-r from-[#07111f] via-[#102a4a] to-[#3a2a08] px-4 py-5 sm:px-6">
-      <div className="text-[11px] font-bold tracking-[.25em] text-amber-300">CENTRAMIND · GRAND HALL</div>
+      <div className="text-[11px] font-bold tracking-[.25em] text-amber-300">NEXUS AURELIA · GRAND HALL</div>
       <h2 className="mt-1 text-2xl font-black sm:text-4xl">Tabella grande agenti</h2>
       <p className="mt-2 max-w-4xl text-sm text-slate-300">Lavoro registrato vero: studi, backtest, decisioni, dialoghi, risposte chat e audit. “Span registrato” è distanza tra prima e ultima attività salvata, non ore inventate. PnL agente solo se trade paper chiuso attribuito; altrimenti NON PROVATO.</p>
       <div className="mt-4 grid grid-cols-2 gap-2 md:grid-cols-5">{cards.map(([k,v])=><div key={k} className="rounded-xl border border-white/10 bg-black/30 p-3"><div className="text-[11px] uppercase tracking-wide text-slate-400">{k}</div><div className={`mt-1 text-lg font-extrabold tabular-nums ${k.includes('MT5')?'text-amber-300':''}`}>{v}</div></div>)}</div>

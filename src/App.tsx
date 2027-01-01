@@ -51,7 +51,9 @@ export default function App() {
     }, 6000);
   }, []);
 
+  const fetchInFlight = React.useRef(false);
   const fetchState = useCallback(async () => {
+    if (fetchInFlight.current) return; fetchInFlight.current = true;
     try {
       const res = await apiFetch('/api/state');
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -60,7 +62,7 @@ export default function App() {
     } catch (err) {
       showNotice('err', `Errore connessione server: ${err instanceof Error ? err.message : 'rete non disponibile'}`);
     } finally {
-      setLoading(false);
+      fetchInFlight.current = false; setLoading(false);
     }
   }, [showNotice]);
 
@@ -68,7 +70,7 @@ export default function App() {
     void fetchState();
     const id = window.setInterval(() => {
       void fetchState();
-    }, 4000);
+    }, 10000);
     return () => window.clearInterval(id);
   }, [fetchState]);
 
@@ -362,7 +364,7 @@ export default function App() {
               isOfficeFullScreen ? 'text-[#F8FAFC]' : 'text-[#0F172A]'
             }`}
           >
-            The Intelligence City
+            Nexus Aurelia
           </a>
 
           <nav
@@ -684,7 +686,7 @@ export default function App() {
           <footer className="border-t border-[#E2E8F0] bg-white mt-8">
             <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 text-xs text-[#64748B] flex flex-wrap items-center justify-between gap-2">
               <span>
-                The Intelligence City · {state?.counters.totalAgents ?? 30} AI TRADING AGENTS specializzati.
+                Nexus Aurelia · {state?.counters.totalAgents ?? 30} AI TRADING AGENTS specializzati.
               </span>
               <span>
                 Nessuna promessa di guadagno · Soldi reali sempre bloccati · MT5 Demo: {state?.mt5.statusLabel ?? 'NON COLLEGATO'}.
