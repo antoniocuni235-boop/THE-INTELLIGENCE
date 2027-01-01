@@ -16,14 +16,10 @@ test('huge shell tall, owner walks inside, glass front only and solid other wall
   assert.equal(FLAT_SHELL.backWallHeight, FLAT_SHELL.height);
   assert.deepEqual(FLAT_SHELL.glassSides, ['front']);
   assert.deepEqual(FLAT_SHELL.solidSides, ['back', 'left', 'right']);
-  assert.equal(FLAT_SHELL.windowPhotoOriginal, true);
-  assert.equal(FLAT_SHELL.windowPhotoAnimated, true);
+  assert.equal(FLAT_SHELL.windowPhotoRemoved, true);
+  assert.equal(FLAT_SHELL.seaSkyBackdropContinuous, true);
   assert.equal(FLAT_SHELL.length, 100);
-  assert.equal(FLAT_SHELL.windowPhotoCoversGlass, true);
-  assert.equal(FLAT_SHELL.windowPhotoWholeContain, true);
-  assert.equal(FLAT_SHELL.windowPhotoEdgeBlurExtension, true);
-  assert.equal(FLAT_SHELL.windowPhotoNoStretch, true);
-  assert.ok(Math.abs(FLAT_SHELL.windowPhotoWidthMeters - 36 * 736 / 1313) < 0.05);
+  assert.equal(FLAT_SHELL.seaBackdropAnimated, true);
   assert.equal(FLAT_SHELL.ownerCharacter, true);
   assert.equal(FLAT_SHELL.ownerWalkAnywhere, true);
   assert.equal(FLAT_SHELL.ownerJoystickMobile, true);

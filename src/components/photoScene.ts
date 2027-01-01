@@ -200,19 +200,19 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const anim: Array<(t: number) => void> = [];
   const screens = [0, 1, 2, 3].map((i) => new THREE.MeshBasicMaterial({ map: screenTexture(i) }));
 
-  // --- Glass dome over the front half (sea photo stays outside the glass) ---
+  // --- Glass dome over the front half (sea/sky backdrop, NO pasted photo) ---
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(46, mobile ? 28 : 44, mobile ? 16 : 24, 0, Math.PI * 2, 0, Math.PI * 0.52),
     M.glass,
   );
   dome.scale.set(0.98, 0.72, 0.92); dome.position.set(0, 2.5, -12); g.add(dome);
   for (let i = 0; i < (mobile ? 9 : 15); i++) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(45.2, 0.14, 6, mobile ? 28 : 44, Math.PI * 0.54), M.white);
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(45.2, 0.07, 6, mobile ? 28 : 44, Math.PI * 0.54), M.white);
     rib.scale.set(0.98, 0.72, 1); rib.position.set(0, 2.5, -12);
     rib.rotation.y = (i / (mobile ? 8 : 14)) * Math.PI; rib.rotation.z = Math.PI * 0.48;
     // orient arc over the top: rotate so arc spans front-back / side-side
     rib.rotation.set(0, (i / (mobile ? 8 : 14)) * Math.PI, 0);
-    rib.geometry = new THREE.TorusGeometry(45.2, 0.14, 6, mobile ? 28 : 44, Math.PI);
+    rib.geometry = new THREE.TorusGeometry(45.2, 0.07, 6, mobile ? 28 : 44, Math.PI);
     rib.scale.set(0.98, 0.72, 0.92);
     g.add(rib);
   }
@@ -296,8 +296,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   let waterfallCount = 0;
   const waterfall = (x: number, z: number, w: number, h: number, ry: number) => {
     waterfallCount++;
-    const rockWall = box(new THREE.MeshStandardMaterial({ color: 0x6f6257, roughness: 1, flatShading: true }), w + 0.8, h + 0.8, 1.2, x, (h + 2) / 2 - 0.5, z, ry); g.add(rockWall);
+    const rockWall = box(new THREE.MeshStandardMaterial({ color: 0x5d5a52, roughness: 1, flatShading: true }), w * 0.92, h + 0.4, 1.2, x, (h + 2) / 2 - 0.5, z, ry); g.add(rockWall);
     for (let ri = 0; ri < 10; ri++) { const rr = sph(M.rock, 0.45 + (ri % 4) * 0.22, x + Math.cos(ry) * (ri % 5 - 2) * w * 0.22, 0.6 + (ri % 6) * h * 0.15, z - Math.sin(ry) * (ri % 5 - 2) * w * 0.22 + 0.7, 1.3, 0.85, 1); rr.rotation.set(ri, ri * 1.3, ri * 0.7); g.add(rr); }
+    for (let gi = 0; gi < 10; gi++) { const side = gi % 2 ? 1 : -1; const gr = sph(M.leaf, 0.30 + (gi % 3) * 0.10, x + Math.cos(ry) * side * w * (0.34 + (gi % 3) * 0.05), 0.8 + (gi % 5) * h * 0.20, z - Math.sin(ry) * side * w * 0.38 + 0.8, 1.25, 0.55, 0.65); g.add(gr); }
     const foam = cyl(new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0.75 }), w * 0.42, 0.08, x + Math.sin(ry) * 2.2, 0.32, z + Math.cos(ry) * 2.2, 22); foam.scale.z *= 0.55; g.add(foam);
     const fall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), fallsMat);
     fall.position.set(x + Math.sin(ry) * 1.25, h / 2 + 0.4, z + Math.cos(ry) * 1.25); fall.rotation.y = ry; g.add(fall);
@@ -312,9 +313,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       anim.push((t) => { koi.position.x = pond.position.x + Math.sin(t * 0.35 + i * 2.4) * w * 0.48; koi.rotation.y = Math.cos(t * 0.35 + i * 2.4) * 1.2; });
     }
   };
-  waterfall(13, -24, 8, 15, 0.25);
-  waterfall(19, -8, 7, 11, 0.35);
-  waterfall(24, 8, 6.5, 8, 0.45);
+  waterfall(14, -26, 7, 11, 0.25);
+  waterfall(20, -10, 6, 8.5, 0.35);
+  waterfall(25, 6, 5.5, 6.5, 0.45);
   anim.push((t) => { fallsTex.offset.y = -(t * 0.55 % 1); });
   // wooden bridge over central pond
   const bridge = new THREE.Group();
@@ -516,8 +517,8 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // Cinema, Bar/Ristorante, Directors, Research. Ambienti aperti navigabili,
   // arredi reali semplici e insegne leggibili, non stanze decorative chiuse.
   const roomSign = (text: string, x: number, y: number, z: number, ry = 0) => {
-    const tex = canvasTex(768, 96, (c) => { c.fillStyle = '#10233c'; c.fillRect(0,0,768,96); c.fillStyle = '#f3d27a'; c.font = 'bold 38px sans-serif'; c.textAlign='center'; c.fillText(text,384,62); });
-    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(11, 1.375), new THREE.MeshBasicMaterial({ map: tex }));
+    const tex = canvasTex(768, 96, (c) => { c.fillStyle = '#10233c'; c.fillRect(0,0,768,96); c.fillStyle = '#f3d27a'; c.font = `bold ${Math.min(40, Math.floor(730 / Math.max(10, text.length * 0.60)))}px sans-serif`; c.textAlign='center'; c.fillText(text,384,62); });
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 1.19), new THREE.MeshBasicMaterial({ map: tex }));
     signMesh.position.set(x,y,z); signMesh.rotation.y = ry; g.add(signMesh);
   };
   const roomFrame = (label: string, x: number, z: number, w: number, d: number, ry = 0) => {
@@ -543,7 +544,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i=0;i<6;i++){ g.add(box(M.dark,1.1,2.6,0.8,33+i*1.7,1.3,36.5)); for(let r=0;r<5;r++) g.add(sph(new THREE.MeshBasicMaterial({color:r%2?0x2ecc71:0x39d5ff}),0.035,33+i*1.7,0.65+r*0.42,36.05)); }
   const cinema = new THREE.Mesh(new THREE.PlaneGeometry(9,4.4), screens[1]); cinema.position.set(-38,2.6,27.6); cinema.rotation.y=Math.PI+0.35; g.add(cinema);
   for (let i=0;i<4;i++){ g.add(cyl(M.white,1.15,0.12,-36+i*4.2,0.78,43,20)); g.add(cyl(M.steel,0.09,0.75,-36+i*4.2,0.38,43,10)); }
-  // Exterior 3D sea/beach/palms beyond front glass (photo remains backdrop,
+  // Exterior 3D sea/beach/palms beyond front glass (NO pasted photo;
   // but water/land are navigable-depth geometry, animated shader-like opacity).
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(170, 70, mobile?24:48, mobile?10:20),
     new THREE.MeshPhysicalMaterial({ color: 0x1597b8, transparent: true, opacity: 0.9, roughness: 0.08, clearcoat: 1 }));
@@ -553,10 +554,10 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i=0;i<(mobile?8:16);i++){ const x=-72+i*9.5; plant(x,-56-(i%3)*2,1.7); }
 
   // Insegne foto padrone + lounge biliardo/bar (MT5 onesto NON COLLEGATO)
-  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -27, 14.6, 4);
-  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 27, 15.6, 8);
-  roomSign('RISK & COMPLIANCE', 30, 8.6, 16);
-  roomSign('DATA ANALYSIS', 34, 4.6, 24);
+  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -16, 13.8, 0);
+  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 16, 14.8, 4);
+  roomSign('RISK & COMPLIANCE', 18, 8.2, 12);
+  roomSign('DATA ANALYSIS', 20, 4.4, 20);
   roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 3, 5.2, -25.8);
   const poolTable = new THREE.Group();
   poolTable.add(box(M.wood, 3.4, 0.25, 1.8, 0, 0.85, 0));
