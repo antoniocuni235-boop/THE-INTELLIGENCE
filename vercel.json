@@ -1,10 +1,2 @@
-{
-  "rewrites": [
-    { "source": "/api/:path*", "destination": "https://the-intelligence-centramind.onrender.com/api/:path*" }
-  
-    }
-
-
-
-
+{"$schema":"https://openapi.vercel.sh/vercel.json","rewrites":[{"source":"/api/:path*","destination":"https://the-intelligence-centramind.onrender.com/api/:path*"}]}
 
