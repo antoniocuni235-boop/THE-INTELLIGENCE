@@ -35,7 +35,7 @@ function marbleTexture() {
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(22, 25); // piastrella reale 2x2 m su 90x100 m
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   return t;
 }
 
@@ -57,9 +57,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.5 : 1.85));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1.25 : 1.5));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = portrait ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
     mount.appendChild(renderer.domElement);
@@ -107,7 +107,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const fill = new THREE.DirectionalLight(0xffffff, 0.55); fill.position.set(-40, 30, 60); scene.add(fill);
     const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
     sun.position.set(18, 26, -160); sun.target.position.set(0, 2, 45); scene.add(sun.target); sun.castShadow = true;
-    sun.shadow.mapSize.set(portrait ? 1024 : 2048, portrait ? 1024 : 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
     sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55; sun.shadow.camera.far = 320;
     scene.add(sun);
@@ -142,7 +142,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(W, 0.35, D),
-      new THREE.MeshPhysicalMaterial({ map: marbleTexture(), color: 0xdcc7a8, roughness: 0.3, metalness: 0.03, clearcoat: 0.85, clearcoatRoughness: 0.12, envMapIntensity: 0.7 }),
+      new THREE.MeshStandardMaterial({ map: marbleTexture(), color: 0xdcc7a8, roughness: 0.35, metalness: 0.03 }),
     );
     floor.position.y = -0.175; floor.receiveShadow = true; scene.add(floor);
 
@@ -168,7 +168,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Vetrate dritte su tutti i lati + montanti puliti.
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.05, metalness: 0,
-      transmission: 0.35, side: THREE.DoubleSide,
+      side: THREE.DoubleSide,
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.4, metalness: 0.15 });
     const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
@@ -265,13 +265,15 @@ export function Office3DScene(props: Office3DSceneProps) {
       const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
       if (mag > 0.08 && move.lengthSq() > 0) {
         move.normalize();
-        const prevX = owner.group.position.x, prevZ = owner.group.position.z, prevY = owner.group.position.y;
-        owner.group.position.addScaledVector(move, speed * dt);
-        // Scale/balconi salibili: quota dal suolo vero (gradini/piani).
-        // Bordo balcone senza scala = parapetto: passo bloccato, niente cadute.
-        const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
-        if (prevY - groundY > 1.2) { owner.group.position.x = prevX; owner.group.position.z = prevZ; }
-        else owner.group.position.y += (groundY - owner.group.position.y) * Math.min(1, dt * 14);
+        // Sotto-passi ≤0,08 m: corsa/lag non saltano pedate (0,30 m), scale vere salibili.
+        const steps = Math.max(1, Math.ceil((speed * dt) / 0.08));
+        for (let si = 0; si < steps; si++) {
+          const prevX = owner.group.position.x, prevZ = owner.group.position.z, prevY = owner.group.position.y;
+          owner.group.position.addScaledVector(move, (speed * dt) / steps);
+          const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
+          if (prevY - groundY > 1.2) { owner.group.position.x = prevX; owner.group.position.z = prevZ; break; }
+          owner.group.position.y = groundY;
+        }
         // Collisioni: muri laterali/dietro e vetrata davanti.
         owner.group.position.x = THREE.MathUtils.clamp(owner.group.position.x, -W / 2 + 1.2, W / 2 - 1.2);
         owner.group.position.z = THREE.MathUtils.clamp(owner.group.position.z, -D / 2 + 1.2, D / 2 - 1.2);
@@ -318,7 +320,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
         camera.lookAt(owner.group.position.x + fwd.x * 9, owner.group.position.y + 1.6 + pitch * 1.2, owner.group.position.z + fwd.z * 9);
       }
-      photoScene.update(now / 1000);
+      photoScene.update(now / 1000, camera.position);
       renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
     tick();
