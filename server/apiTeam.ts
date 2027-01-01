@@ -4,7 +4,7 @@
 export interface ApiProviderDef {
   id: string; label: string; role: string; freeNote: string;
   keyEnvs: string[]; modelEnv: string; defaultModel: string;
-  baseUrl: string; baseEnv?: string; kind: 'openai' | 'anthropic' | 'azure';
+  baseUrl: string; baseEnv?: string; keyless?: boolean; kind: 'openai' | 'anthropic' | 'azure';
 }
 export const API_TEAM: ApiProviderDef[] = [
   { id: 'github-models', label: 'Microsoft GitHub Models', role: 'codice e revisione Microsoft/GitHub', freeNote: 'free tier con account GitHub, limiti giornalieri', keyEnvs: ['GITHUB_MODELS_API_KEY'], modelEnv: 'GITHUB_MODELS_MODEL', defaultModel: 'openai/gpt-4.1-mini', baseUrl: 'https://models.github.ai/inference', kind: 'openai' },
@@ -20,12 +20,20 @@ export const API_TEAM: ApiProviderDef[] = [
   { id: 'xai', label: 'xAI Grok', role: 'ragionamento, notizie, seconda opinione', freeNote: 'crediti/uso a consumo, chiave proprietario', keyEnvs: ['XAI_API_KEY'], modelEnv: 'XAI_MODEL', defaultModel: 'grok-3-mini', baseUrl: 'https://api.x.ai/v1', kind: 'openai' },
   { id: 'openai', label: 'OpenAI', role: 'Codex/GPT: codice agente, revisione, tool', freeNote: 'a consumo, chiave proprietario', keyEnvs: ['OPENAI_API_KEY'], modelEnv: 'OPENAI_MODEL', defaultModel: 'gpt-4.1-mini', baseUrl: 'https://api.openai.com/v1', kind: 'openai' },
   { id: 'anthropic', label: 'Anthropic Claude', role: 'Claude: architettura, codice lungo, revisione profonda', freeNote: 'a consumo, chiave proprietario', keyEnvs: ['ANTHROPIC_API_KEY'], modelEnv: 'ANTHROPIC_MODEL', defaultModel: 'claude-sonnet-4-5', baseUrl: 'https://api.anthropic.com/v1', kind: 'anthropic' },
+  { id: 'pollinations', label: 'Pollinations AI (gratis senza chiave)', role: 'testo/immagini gratis, riserva sempre attiva', freeNote: 'gratis senza account, limiti anonimi verificati 2027-01-01 OK', keyEnvs: ['POLLINATIONS_API_KEY'], modelEnv: 'POLLINATIONS_MODEL', defaultModel: 'openai', baseUrl: 'https://text.pollinations.ai/openai', keyless: true, kind: 'openai' },
+  { id: 'llm7', label: 'LLM7.io (gratis senza chiave)', role: 'modelli gratis, riserva sempre attiva', freeNote: 'quota gratis senza chiave verificata 2027-01-01 OK, token gratis alza limiti', keyEnvs: ['LLM7_API_KEY'], modelEnv: 'LLM7_MODEL', defaultModel: 'default', baseUrl: 'https://api.llm7.io/v1', keyless: true, kind: 'openai' },
+  { id: 'sambanova', label: 'SambaNova Cloud', role: 'inferenza veloce modelli open', freeNote: 'free tier senza carta, chiave account', keyEnvs: ['SAMBANOVA_API_KEY'], modelEnv: 'SAMBANOVA_MODEL', defaultModel: 'Meta-Llama-3.3-70B-Instruct', baseUrl: 'https://api.sambanova.ai/v1', kind: 'openai' },
+  { id: 'zai', label: 'Z.AI GLM Flash (gratis)', role: 'GLM Flash a 0, codice', freeNote: 'modelli Flash gratuiti, chiave account', keyEnvs: ['ZAI_API_KEY'], modelEnv: 'ZAI_MODEL', defaultModel: 'glm-4.5-flash', baseUrl: 'https://api.z.ai/api/paas/v4', kind: 'openai' },
+  { id: 'siliconflow', label: 'SiliconFlow', role: 'modelli open gratis selezionati', freeNote: 'modelli free selezionati, chiave account', keyEnvs: ['SILICONFLOW_API_KEY'], modelEnv: 'SILICONFLOW_MODEL', defaultModel: 'Qwen/Qwen2.5-7B-Instruct', baseUrl: 'https://api.siliconflow.com/v1', kind: 'openai' },
+  { id: 'novita', label: 'Novita AI', role: 'modelli open, immagini', freeNote: 'modelli zero-price selezionati', keyEnvs: ['NOVITA_API_KEY'], modelEnv: 'NOVITA_MODEL', defaultModel: 'meta-llama/llama-3.3-70b-instruct', baseUrl: 'https://api.novita.ai/openai', kind: 'openai' },
+  { id: 'cloudflare', label: 'Cloudflare Workers AI', role: 'allocazione gratis giornaliera', freeNote: 'free daily, serve account+token env', keyEnvs: ['CLOUDFLARE_API_KEY'], modelEnv: 'CLOUDFLARE_MODEL', defaultModel: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', baseUrl: '', baseEnv: 'CLOUDFLARE_AI_BASE_URL', kind: 'openai' },
+  { id: 'arena', label: 'Arena AI API', role: 'router Codex compatibile', freeNote: 'NON gratis: saldo 0 verificato, serve fondi', keyEnvs: ['ARENA_API_KEY'], modelEnv: 'ARENA_MODEL', defaultModel: 'default', baseUrl: 'https://api.arena.ai/v1', kind: 'openai' },
 ];
 
 const keyOf = (p: ApiProviderDef) => p.keyEnvs.map((e) => process.env[e]?.trim()).find(Boolean);
 export const modelOf = (p: ApiProviderDef) => process.env[p.modelEnv]?.trim() || p.defaultModel;
 export function isProviderConfigured(p: ApiProviderDef): boolean {
-  if (!keyOf(p) || !modelOf(p)) return false;
+  if ((!keyOf(p) && !p.keyless) || !modelOf(p)) return false;
   if (p.kind === 'azure' && !process.env.AZURE_OPENAI_ENDPOINT?.trim()) return false;
   return true;
 }
@@ -48,7 +56,7 @@ async function serialized<T>(id: string, fn: () => Promise<T>): Promise<T> {
 
 export async function callApiProvider(p: ApiProviderDef, prompt: string, system: string, deadline: number): Promise<string> {
   const key = keyOf(p);
-  if (!key || !isProviderConfigured(p)) throw new Error(`${p.label}: chiave ${p.keyEnvs[0]} non configurata sul server.`);
+  if ((!key && !p.keyless) || !isProviderConfigured(p)) throw new Error(`${p.label}: chiave ${p.keyEnvs[0]} non configurata sul server.`);
   return serialized(p.id, async () => {
     const remaining = deadline - Date.now();
     if (remaining <= 500) throw new Error(`${p.label}: timeout prima della chiamata.`);
@@ -58,18 +66,18 @@ export async function callApiProvider(p: ApiProviderDef, prompt: string, system:
       let url: string; let headers: Record<string, string>; let body: unknown;
       if (p.kind === 'anthropic') {
         url = `${p.baseUrl}/messages`;
-        headers = { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' };
+        headers = { 'Content-Type': 'application/json', 'x-api-key': key!, 'anthropic-version': '2023-06-01' };
         body = { model: modelOf(p), max_tokens: 900, system, messages: [{ role: 'user', content: prompt }] };
       } else if (p.kind === 'azure') {
         const ep = process.env.AZURE_OPENAI_ENDPOINT!.trim().replace(/\/+$/, '');
         const ver = process.env.AZURE_OPENAI_API_VERSION?.trim() || '2024-10-21';
         url = `${ep}/openai/deployments/${encodeURIComponent(modelOf(p))}/chat/completions?api-version=${ver}`;
-        headers = { 'Content-Type': 'application/json', 'api-key': key };
+        headers = { 'Content-Type': 'application/json', 'api-key': key! };
         body = { messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], temperature: 0.4, max_tokens: 900 };
       } else {
         const base = (p.baseEnv ? process.env[p.baseEnv]?.trim() : '') || p.baseUrl;
         url = `${base.replace(/\/+$/, '')}/chat/completions`;
-        headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+        headers = { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) };
         body = { model: modelOf(p), messages: [{ role: 'system', content: system }, { role: 'user', content: prompt }], temperature: 0.4, max_tokens: 900, stream: false };
       }
       const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
@@ -81,7 +89,7 @@ export async function callApiProvider(p: ApiProviderDef, prompt: string, system:
         const err = new Error(`${p.label}: ${detail}`) as Error & { status?: number };
         err.status = res.status; throw err;
       }
-      const data = await parseRes(res) as { choices?: Array<{ message?: { content?: string } }>; content?: Array<{ type?: string; text?: string }> };
+      const data = await res.json() as { choices?: Array<{ message?: { content?: string } }>; content?: Array<{ type?: string; text?: string }> };
       const text = (p.kind === 'anthropic'
         ? (data.content ?? []).map((c) => c.text ?? '').join('')
         : data.choices?.[0]?.message?.content ?? '').trim();
@@ -90,5 +98,3 @@ export async function callApiProvider(p: ApiProviderDef, prompt: string, system:
     } finally { clearTimeout(timer); }
   });
 }
-
-async function parseRes(res: Response): Promise<any> { const t = await res.text(); try { return JSON.parse(t); } catch { return { choices: [{ message: { content: t } }] }; } }

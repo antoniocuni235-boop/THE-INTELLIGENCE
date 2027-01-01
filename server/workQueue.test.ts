@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { createEmptyState } from './db.js'; import { enqueueWorkTask, processWorkQueue, seedWorkQueue, workQueueSummary } from './workQueue.js';
+import { createEmptyState } from './db'; import { enqueueWorkTask, processWorkQueue, seedWorkQueue, workQueueSummary } from './workQueue';
 test('coda persistente difficile: 30 agenti, % artefatti, esterno bloccato motivo', async()=>{
  const s=createEmptyState(); assert.equal(seedWorkQueue(s),60); assert.equal(s.workTasks.length,60);
  assert.ok(s.workTasks.every(t=>t.progressPct!==undefined&&t.phase&&/difficile|Verifica/.test(t.title)));

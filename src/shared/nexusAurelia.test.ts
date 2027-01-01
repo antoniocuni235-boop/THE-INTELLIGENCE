@@ -2,12 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NEXUS_ROLES, NVIDIA_MODELS, STAIR_FLIGHTS, STEP_RISE, STEP_TREAD, nexusAssignments, resolveGroundY, walkableHeightsAt } from './nexusAurelia';
 
-test('30 ruoli Nexus, 9 provider configurati assegnati a rotazione', () => {
+test('30 ruoli Nexus, 4 modelli NVIDIA assegnati a rotazione', () => {
   assert.equal(NEXUS_ROLES.length, 30);
   const a = nexusAssignments(30);
   assert.equal(new Set(a.map((x) => x.role)).size, 30);
-  for (const m of NVIDIA_MODELS) assert.ok(a.filter((x) => x.modelId === m.id).length >= 3, m.id);
-  assert.ok(a.every((x) => x.model.length > 2));
+  for (const m of NVIDIA_MODELS) assert.ok(a.filter((x) => x.modelId === m.id).length >= 7, m.id);
+  assert.ok(a.every((x) => x.model.includes('/')));
 });
 
 test('scale: alzata/pedata reali, salita continua gradino per gradino fino ai balconi', () => {

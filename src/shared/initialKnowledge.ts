@@ -1,4 +1,4 @@
-import type { MemoryCategory, StructuredMemoryEntry } from './types.js';
+import type { MemoryCategory, StructuredMemoryEntry } from './types';
 
 export interface KnowledgeSeedItem {
   agentId: string | 'SHARED';

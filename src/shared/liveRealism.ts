@@ -5,7 +5,7 @@ import type {
   LiveFeedEvent,
   LoungeActivity,
   OfficeZone,
-} from './types.js';
+} from './types';
 
 /* -------------------------------------------------------------------------- */
 /* Tooltip                                                                     */

@@ -1,5 +1,5 @@
-import type { PersistentDbState } from './db.js';
-import { researchConnectorStatus } from './researchConnectors.js';
+import type { PersistentDbState } from './db';
+import { researchConnectorStatus } from './researchConnectors';
 export interface AuditRow { component: string; status: string; test: string; result: string; problem: string; solution: string }
 export function memoryLevels(state: PersistentDbState) {
   const by = (c: string) => state.structuredMemories.filter(m => m.category === c).length;

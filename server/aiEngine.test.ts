@@ -7,7 +7,7 @@ import {
   isNvidiaConfigured,
   nvidiaStatus,
   aiProvidersStatus,
-} from './aiEngine.js';
+} from './aiEngine';
 
 const ENV_KEYS = ['NVIDIA_API_KEY', 'NVIDIA_MODEL', 'NVIDIA_FALLBACK_MODELS', 'NVIDIA_BASE_URL', 'NVIDIA_MAX_RPM', 'GEMINI_API_KEY'] as const;
 const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));

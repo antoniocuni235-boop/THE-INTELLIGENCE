@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { API_TEAM, apiTeamStatus, callApiProvider, configuredTeam } from './apiTeam.js';
+import { API_TEAM, apiTeamStatus, callApiProvider, configuredTeam } from './apiTeam';
 
 const KEYS = API_TEAM.flatMap((p) => [...p.keyEnvs, p.modelEnv, 'AZURE_OPENAI_ENDPOINT']);
 const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
@@ -12,17 +12,17 @@ test('registry completo: Microsoft, free e opzionali, nessuna chiave = nessuno l
   reset();
   const ids = API_TEAM.map((p) => p.id);
   for (const id of ['github-models','azure-openai','openrouter','groq','cerebras','mistral','cohere','huggingface','together','deepseek','xai','openai','anthropic']) assert.ok(ids.includes(id), id);
-  assert.equal(configuredTeam().length, 0);
+  assert.deepEqual(configuredTeam().map(p=>p.id), ['pollinations','llm7']); // gratis senza chiave
   const st = apiTeamStatus();
-  assert.equal(st.length, 13);
-  assert.ok(st.every((p) => p.configured === false && p.keyEnv && p.role));
+  assert.equal(st.length, 21);
+  assert.ok(st.filter(p=>!['pollinations','llm7'].includes(p.id)).every((p) => p.configured === false && p.keyEnv && p.role));
 });
 
 test('solo chiavi configurate lavorano, health senza segreti', async () => {
   reset();
   process.env.GROQ_API_KEY = 'test-groq-secret';
   process.env.ANTHROPIC_API_KEY = 'test-anthropic-secret';
-  assert.deepEqual(configuredTeam().map((p) => p.id), ['groq', 'anthropic']);
+  assert.deepEqual(configuredTeam().map((p) => p.id), ['groq', 'anthropic', 'pollinations', 'llm7']);
   assert.equal(JSON.stringify(apiTeamStatus()).includes('secret'), false);
   const seen: string[] = [];
   globalThis.fetch = (async (url: string) => {

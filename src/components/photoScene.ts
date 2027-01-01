@@ -529,6 +529,22 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   anim.push((t)=>{ sea.position.y=-0.25+Math.sin(t*0.7)*0.08; (sea.material as THREE.MeshPhysicalMaterial).opacity=0.86+Math.sin(t*1.3)*0.05; });
   for (let i=0;i<(mobile?8:16);i++){ const x=-72+i*9.5; plant(x,-56-(i%3)*2,1.7); }
 
+  // Insegne foto padrone + lounge biliardo/bar (MT5 onesto NON COLLEGATO)
+  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -30, 15.2, 18, Math.PI);
+  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 30, 16.2, 18, Math.PI);
+  roomSign('RISK & COMPLIANCE', 34, 9.2, 26, Math.PI);
+  roomSign('DATA ANALYSIS', 38, 5.2, 30, Math.PI);
+  roomSign('CENTRAMIND', -14, 6.2, 14, Math.PI);
+  roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 14, 6.2, 14, Math.PI);
+  const poolTable = new THREE.Group();
+  poolTable.add(box(M.wood, 3.4, 0.25, 1.8, 0, 0.85, 0));
+  poolTable.add(box(new THREE.MeshStandardMaterial({ color: 0x0b7a4b, roughness: 0.9 }), 3.1, 0.08, 1.5, 0, 1.0, 0));
+  for (const [lx,lz] of [[-1.5,-0.7],[1.5,-0.7],[-1.5,0.7],[1.5,0.7]] as const) poolTable.add(box(M.dark,0.14,0.85,0.14,lx,0.42,lz));
+  for (let i=0;i<7;i++) poolTable.add(sph(new THREE.MeshStandardMaterial({color:CLOTH[i%CLOTH.length],roughness:0.25}),0.07,-1+i*0.32,1.1,(i%3-1)*0.3));
+  poolTable.position.set(34, 7.85, 8); poolTable.rotation.y = 0.4; g.add(poolTable);
+  const barCounter = cyl(M.wood, 3.2, 1.15, 30, 8.45, -2, 28); g.add(barCounter);
+  for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,8.25,-2+Math.sin(a)*4.1,12)); }
+
   return {
     group: g, colliders,
     update: (t) => { for (const fn of anim) fn(t); },

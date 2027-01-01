@@ -1,4 +1,4 @@
-import type { Agent, AgentDirectiveAction } from './types.js';
+import type { Agent, AgentDirectiveAction } from './types';
 
 export type OwnerBackendJob =
   | 'NONE'

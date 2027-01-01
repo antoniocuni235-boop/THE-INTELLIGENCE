@@ -8,7 +8,7 @@ import type {
   PaperTrade,
   StrategyStatusRow,
   StudyRecord,
-} from './types.js';
+} from './types';
 
 /**
  * Modello puro dei pannelli overlay dell'ufficio.

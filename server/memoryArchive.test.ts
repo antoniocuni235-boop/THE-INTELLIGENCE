@@ -7,8 +7,8 @@ import {
   memoryDedupeHash,
   scoreMemoryImportance,
   type ArchivedEventInput,
-} from './memoryArchive.js';
-import { collectArchivableEvents, createEmptyState } from './db.js';
+} from './memoryArchive';
+import { collectArchivableEvents, createEmptyState } from './db';
 
 const event = (id: string, text: string, agentId = 'risk_manager'): ArchivedEventInput => ({
   id, text, agentId, timestamp: '2026-12-30T10:00:00.000Z', eventType: 'MEMORY',

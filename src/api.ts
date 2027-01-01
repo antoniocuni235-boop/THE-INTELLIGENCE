@@ -19,13 +19,5 @@ export async function apiFetch(input: string, init: RequestInit = {}): Promise<R
   if (method !== 'GET' && ownerApiToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${ownerApiToken}`);
   }
-  let lastError: unknown = null;
-  for (let attempt = 0; attempt < (method === 'GET' ? 4 : 1); attempt++) {
-    try {
-      const res = await fetch(input, { ...init, headers });
-      if (method === 'GET' && [502, 503, 504].includes(res.status) && attempt < 3) { await new Promise(r => setTimeout(r, 2000 * (attempt + 1) * (attempt + 1))); continue; }
-      return res;
-    } catch (e) { lastError = e; if (method !== 'GET' || attempt >= 3) throw e; await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
-  }
-  throw lastError instanceof Error ? lastError : new Error('HTTP 502');
+  return fetch(input, { ...init, headers });
 }

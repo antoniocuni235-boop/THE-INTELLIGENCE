@@ -1,18 +1,18 @@
-import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db.js';
-import { searchWebPublic, searchYouTubePublic, type WebResearchResult } from './markets.js';
+import { appendAgentMemory, appendAuditLog, saveDb, type PersistentDbState } from './db';
+import { searchWebPublic, searchYouTubePublic, type WebResearchResult } from './markets';
 import {
   compareAllStrategies,
   runFullMarketScan,
   runStandaloneBacktest,
   runStudyCycle,
   serializeOfficeState,
-} from './tradingEngine.js';
-import { extractFocusSymbol } from '../src/shared/ownerDirectives.js';
-import type { BacktestStrategyKey } from '../src/shared/indicators.js';
-import type { Agent, AgentWorkTask, StudyRecord } from '../src/shared/types.js';
-import { CENTRAMIND_PHOTO_BRIEF, NEXUS_AURELIA_BRIEF, isCentramindBuildCommand } from '../src/shared/centramindPhotoBrief.js';
-import { nexusAssignment } from '../src/shared/nexusAurelia.js';
-import { orchestrateAllApis } from './aiEngine.js';
+} from './tradingEngine';
+import { extractFocusSymbol } from '../src/shared/ownerDirectives';
+import type { BacktestStrategyKey } from '../src/shared/indicators';
+import type { Agent, AgentWorkTask, StudyRecord } from '../src/shared/types';
+import { CENTRAMIND_PHOTO_BRIEF, NEXUS_AURELIA_BRIEF, isCentramindBuildCommand } from '../src/shared/centramindPhotoBrief';
+import { nexusAssignment } from '../src/shared/nexusAurelia';
+import { orchestrateAllApis } from './aiEngine';
 
 export type ChatIntent =
   | 'YOUTUBE'

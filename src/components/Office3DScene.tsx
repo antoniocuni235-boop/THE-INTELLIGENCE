@@ -62,7 +62,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28; // Nexus luce foto mare, LOD pixelRatio limitato
+    renderer.toneMappingExposure = 1.08;
     mount.appendChild(renderer.domElement);
 
     // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.

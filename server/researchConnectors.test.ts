@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { researchConnectorStatus, searchResearchSources } from './researchConnectors.js';
+import { researchConnectorStatus, searchResearchSources } from './researchConnectors';
 test('research connectors: real sources parsed, missing keys declared', async () => {
   const fake = async (url: string) => {
     const u = String(url);
