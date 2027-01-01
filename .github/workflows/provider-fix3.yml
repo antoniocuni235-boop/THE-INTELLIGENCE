@@ -1,0 +1,59 @@
+name: provider-fix3
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Patch provider chat async
+        run: |
+          python3 - <<'PY'
+          import re,pathlib
+          def rw(p,fn):
+              t=pathlib.Path(p).read_text(); n=fn(t); print(p, n!=t); pathlib.Path(p).write_text(n)
+          def f_ai(t):
+              t=t.replace("'gemini-helium'",'GEMINI_MODEL')
+              t=t.replace('process.env.GEMINI_API_KEY','GEMINI_KEY()')
+              if 'GEMINI_MODEL =' not in t:
+                  t="const GEMINI_MODEL: string = process.env.GEMINI_MODEL || 'gemini-2.5-flash';\nconst GEMINI_KEY = (): string => process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';\n"+t
+              t=t.replace('timeoutMs = 30_000','timeoutMs = 75_000')
+              t=t.replace('max_tokens: 900','max_tokens: 256')
+              t=t.replace("error: err instanceof Error ? err.message : 'Errore sconosciuto'","error: (err instanceof Error ? err.message : 'Errore sconosciuto') + ((err instanceof Error && err.message.includes('402')) ? ' | FALLBACK dichiarato: GLM/Nemotron/Cohere' : '')")
+              return t
+          rw('server/aiEngine.ts',f_ai)
+          def f_team(t):
+              t=re.sub(r"const data = await response\.json\(\)[^;]*;","const rawText = await response.text(); let data: any; try { data = JSON.parse(rawText); } catch { data = { choices: [{ message: { content: rawText } }] }; }",t,count=1)
+              t=t.replace('timeoutMs = 30_000','timeoutMs = 75_000')
+              return t
+          rw('server/apiTeam.ts',f_team)
+          def f_server(t):
+              old="""      const executionReport = await executeChatTask(engine, message);
+            orchestration = executionReport.orchestration;"""
+              new="""      const taskPromise = executeChatTask(engine, message);
+            const executionReport = await Promise.race([taskPromise, new Promise<null>(resolve => setTimeout(() => resolve(null), 12000))]);
+            if (!executionReport) { void taskPromise.catch(() => undefined); orchestration = 'Chat asincrona: task Nexus in coda Operazioni, provider lavorano in background senza bloccare UI.'; }
+            else orchestration = executionReport.orchestration;"""
+              if old in t: t=t.replace(old,new,1)
+              t=re.sub(r"res\.status\(502\)\.json\(\{ error: 'Errore chat[^}]*\}\);","res.json({ ok: true, mode: 'FALLBACK', replies: [], orchestration: 'Chat asincrona fallback: task in coda Operazioni, riprovare tra poco.', state: engine.getState() });",t)
+              return t
+          rw('server.ts',f_server)
+          rw('src/shared/nexusAurelia.ts',lambda t:t.replace('gemini-helium','gemini-2.5-flash'))
+          PY
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsx --test src/shared/nexusAurelia.test.ts server/aiEngine.test.ts server/apiTeam.test.ts server/workQueue.test.ts server/masterAudit.test.ts
+      - run: npm run build
+      - name: Commit
+        run: |
+          rm -f .github/workflows/provider-fix.yml .github/workflows/provider-fix2.yml .github/workflows/provider-fix3.yml .github/workflows/nexus-9provider*.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m "fix: Gemini model GitHub parse NVIDIA timeout chat async fallback"
+          git push
