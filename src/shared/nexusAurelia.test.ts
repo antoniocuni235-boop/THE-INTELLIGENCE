@@ -28,9 +28,9 @@ test('scale: alzata/pedata reali, salita continua gradino per gradino fino ai ba
 });
 
 test('sotto il balcone resta a terra, sul balcone cammina sul piano', () => {
-  assert.equal(resolveGroundY(-40, 20, 0), 0);
-  assert.ok(walkableHeightsAt(-40, 20).some((h) => h > 7));
-  assert.equal(resolveGroundY(-40, 20, 7.35), 7.35);
+  assert.equal(resolveGroundY(-30, 12, 0), 0);
+  assert.ok(walkableHeightsAt(-30, 12).some((h) => h > 7));
+  assert.equal(resolveGroundY(-30, 12, 7.35), 7.35);
   // arrivo scala sinistra L1: dal pianerottolo si entra sul piano balcone
   assert.equal(resolveGroundY(-30, 12, 7.35), 7.35);
 });

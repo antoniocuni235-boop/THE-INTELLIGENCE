@@ -50,23 +50,27 @@ function flight(id: string, x: number, zStart: number, yStart: number, yEnd: num
 export const STAIR_FLIGHTS: StairFlight[] = [
   flight('sinistra-terra-L1', -26, 24, 0, 7.35, -1),        // 40 gradini, arriva z=12 sul balcone L1
   flight('sinistra-L1-L2', -26, 10, 7.35, 14.35, -1),   // dal piano L1 al piano L2, stessa linea x=-26
-  flight('sinistra-L2-L3', -26, -4, 14.35, 21.35, -1),  // dal piano L2 al piano L3
+  flight('sinistra-L2-L3', -26, -2, 14.35, 21.35, -1),  // dal piano L2 al piano L3 (arrivo sulla fascia balcone)
   flight('destra-terra-L1', 26, 16, 0, 7.875, 1),         // 43 gradini, arriva sul balcone destro L1
   flight('scala-mobile-destra', 18, 20, 0, 7.875, 1, true),
   flight('scala-mobile-sinistra', -20, 36, 0, 7.35, -1, true),
+  flight('destra-L1-L2', 24, 45, 7.85, 15.35, -1),       // balcone destro L1 -> L2
+  flight('destra-L2-L3-a', 24, 40.6, 15.35, 19.1, -1),    // L2 -> pianerottolo
+  flight('destra-L2-L3-b', 28, 34.3, 19.025, 22.85, -1),  // pianerottolo -> L3
 ];
 // Pianerottoli/passerelle piatte che collegano scale mobili e balconi.
 export const WALKWAYS = [
   { x0: 16, x1: 27, z0: 31, z1: 34.5, y: 7.85 },
   { x0: -31, x1: -18, z0: 22.5, z1: 26, y: 7.35 },
+  { x0: 22, x1: 30, z0: 32.8, z1: 35.8, y: 19.025 }, // pianerottolo destra L2->L3
 ] as const;
 export const BALCONY_DECKS = [
   { cx: -58, cz: 6, r: 34, y: 7.35, start: -0.5, len: 2.05 },
   { cx: -60, cz: 4, r: 36, y: 14.35, start: -0.45, len: 2.25 },
   { cx: -62, cz: 2, r: 40, y: 21.35, start: -0.4, len: 2.5 },
-  { cx: 58, cz: 34, r: 36, y: 7.85, start: 2.2, len: 2.55 },
-  { cx: 60, cz: 36, r: 38, y: 15.35, start: 2.25, len: 1.65 },
-  { cx: 62, cz: 38, r: 40, y: 22.85, start: 2.3, len: 1.6 },
+  { cx: 58, cz: 34, r: 36, y: 7.85, start: 2.2, len: 2.9 },
+  { cx: 60, cz: 36, r: 38, y: 15.35, start: 2.25, len: 2.9 },
+  { cx: 62, cz: 38, r: 40, y: 22.85, start: 2.3, len: 2.9 },
 ] as const;
 
 function stairHeightAt(f: StairFlight, x: number, z: number): number | null {
@@ -82,7 +86,7 @@ function deckHeightAt(x: number, z: number): number[] {
   const out: number[] = [];
   for (const d of BALCONY_DECKS) {
     const dx = x - d.cx, dz = z - d.cz;
-    if (Math.hypot(dx, dz) > d.r) continue;
+    const dist = Math.hypot(dx, dz); if (dist > d.r || dist < d.r - 8.5) continue; // fascia balcone vera, non disco pieno
     // settore THREE CylinderGeometry: theta da +Z verso +X; angolo piano:
     let a = Math.atan2(dx, dz);
     let rel = a - d.start;

@@ -53,7 +53,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     scene.background = new THREE.Color(0xbfe6f7);
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
     const portrait = mount.clientHeight > mount.clientWidth;
-    camera.fov = portrait ? 76 : 58; camera.updateProjectionMatrix();
+    camera.fov = portrait ? 72 : 62; camera.updateProjectionMatrix();
     camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -61,18 +61,18 @@ export function Office3DScene(props: Office3DSceneProps) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.02;
     mount.appendChild(renderer.domElement);
 
     // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.
     // WASD/frecce muovono piano dentro la struttura, sempre restando dentro.
     let yaw = 0; // 0 = vetrata davanti (-Z); PI = muro dietro (+Z)
-    let pitch = 0.40; // vista alta monumentale come foto riferimento
+    let pitch = 0.62; let photoView = true; // vista iniziale uguale foto: alta, ovale intero, mare dietro
     const keys = new Set<string>();
     let dragging = false; let lastX = 0; let lastY = 0;
     const el = renderer.domElement;
     el.style.touchAction = 'none'; el.style.cursor = 'grab';
-    const onPointerDown = (e: PointerEvent) => { dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
+    const onPointerDown = (e: PointerEvent) => { photoView = false; dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
     const onPointerMove = (e: PointerEvent) => {
       if (!dragging) return;
       yaw -= (e.clientX - lastX) * 0.0042;
@@ -93,7 +93,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) keys.add(e.code);
+      if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { keys.add(e.code); photoView = false; }
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
     el.addEventListener('pointerdown', onPointerDown);
@@ -103,8 +103,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    scene.add(new THREE.HemisphereLight(0xeaf6ff, 0xcbb99a, 1.30));
-    const sun = new THREE.DirectionalLight(0xfff1dd, 3.0);
+    scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a6f4d, 0.95));
+    const fill = new THREE.DirectionalLight(0xffffff, 0.55); fill.position.set(-40, 30, 60); scene.add(fill);
+    const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
     sun.position.set(18, 26, -160); sun.target.position.set(0, 2, 45); scene.add(sun.target); sun.castShadow = true;
     sun.shadow.mapSize.set(portrait ? 1024 : 2048, portrait ? 1024 : 2048);
     sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
@@ -120,22 +121,22 @@ export function Office3DScene(props: Office3DSceneProps) {
       fragmentShader: `
         uniform float uTime; varying vec2 vUv;
         void main(){
-          float horizon = 0.58;
+          float horizon = 0.66;
           vec3 sky = mix(vec3(0.82,0.93,0.99), vec3(0.42,0.73,0.94), smoothstep(horizon,1.0,vUv.y));
           // nuvole leggere continue
           float cloud = sin(vUv.x*14.0 + uTime*0.05)*sin(vUv.y*22.0)*0.5+0.5;
           sky += smoothstep(0.72,0.95,cloud)*0.05*smoothstep(horizon,0.85,vUv.y);
           float wave = sin(vUv.x*90.0 + vUv.y*160.0 + uTime*1.4)*0.5+0.5;
           float foam = smoothstep(0.86,0.98,sin(vUv.y*95.0 - uTime*1.1 + sin(vUv.x*22.0)*1.4)*0.5+0.5);
-          vec3 sea = mix(vec3(0.04,0.52,0.70), vec3(0.22,0.84,0.87), smoothstep(0.18,horizon,vUv.y));
+          vec3 sea = mix(vec3(0.03,0.34,0.55), vec3(0.16,0.62,0.70), smoothstep(0.18,horizon,vUv.y));
           sea += wave*0.025 + foam*0.16*smoothstep(0.52,0.30,vUv.y);
           vec3 beach = vec3(0.94,0.86,0.68);
           vec3 col = vUv.y > horizon ? sky : (vUv.y > 0.30 ? sea : mix(beach, sea, smoothstep(0.16,0.30,vUv.y)));
-          col = pow(col, vec3(0.72)) * 1.30; gl_FragColor = vec4(col, 1.0);
+          col = pow(col, vec3(0.85)) * 1.12; gl_FragColor = vec4(col, 1.0);
         }`,
     });
-    const seaBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(W, H), seaMat);
-    seaBackdrop.position.set(0, H / 2, -D / 2 - 0.8);
+    const seaBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(W * 2.2, H * 1.5), seaMat);
+    seaBackdrop.position.set(0, H * 0.62, -D / 2 - 34);
     scene.add(seaBackdrop);
 
     // Pavimento unico, piatto, dritto, marmo pulito.
@@ -150,22 +151,18 @@ export function Office3DScene(props: Office3DSceneProps) {
       new THREE.BoxGeometry(W + 1.2, 0.55, 34),
       new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.55 }),
     );
-    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; scene.add(ceiling);
+    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; // cupola vetro davanti, niente lastra piatta in vista
     const ceilingInner = new THREE.Mesh(
       new THREE.PlaneGeometry(W, 34),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }),
     );
-    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17); scene.add(ceilingInner);
+    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17);
 
     // Luci soffitto dritte e pulite.
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
-    for (let ix = -4; ix <= 4; ix++) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, D - 6), lightMat);
-      strip.position.set(ix * 10, H - 0.08, 0); scene.add(strip);
-    }
-    for (let iz = -4; iz <= 4; iz++) {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(W, 0.55, 0.55), new THREE.MeshStandardMaterial({ color: 0xe8e2d6, roughness: 0.6 }));
-      beam.position.set(0, H - 0.35, iz * 11); scene.add(beam);
+    for (let ix = -4; ix <= 4; ix++) { // solo dietro, sopra sale: cupola libera davanti
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 30), lightMat);
+      strip.position.set(ix * 10, H - 0.08, D / 2 - 16); scene.add(strip);
     }
 
     // Vetrate dritte su tutti i lati + montanti puliti.
@@ -173,14 +170,14 @@ export function Office3DScene(props: Office3DSceneProps) {
       color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.05, metalness: 0,
       transmission: 0.35, side: THREE.DoubleSide,
     });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2f3b44, roughness: 0.35, metalness: 0.65 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.4, metalness: 0.15 });
     const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
       const g = new THREE.Group();
       const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, H), glassMat);
       glass.position.y = H / 2; g.add(glass);
       const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); top.position.y = H; g.add(top);
       const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); bottom.position.y = 0.14; g.add(bottom);
-      const count = Math.round(w / 6);
+      const count = Math.round(w / 4.5);
       for (let i = 0; i <= count; i++) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, H, 0.12), frameMat);
         m.position.set(-w / 2 + (i * w) / count, H / 2, 0); m.castShadow = true; g.add(m);
@@ -190,7 +187,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     };
     // Solo davanti vetro. Dietro e lati: muri solidi puliti.
     addGlassWall(W, 0, -D / 2, 0);
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ec, roughness: 0.72 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8f5ee, roughness: 0.72 });
     const wallTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.5, metalness: 0.12 });
     const addSolidWall = (w: number, x: number, z: number, rotY: number) => {
       const g = new THREE.Group();
@@ -208,8 +205,8 @@ export function Office3DScene(props: Office3DSceneProps) {
       g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
     };
     addSolidWall(W, 0, D / 2, 0);
-    addSolidWall(D, -W / 2, 0, -Math.PI / 2);
-    addSolidWall(D, W / 2, 0, Math.PI / 2);
+    addGlassWall(D, -W / 2, 0, Math.PI / 2);
+    addGlassWall(D, W / 2, 0, -Math.PI / 2);
     const columnMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd2, roughness: 0.45 });
     for (let iz = -4; iz <= 4; iz++) for (const sx of [-1, 1]) {
       const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, H, 0.9), columnMat);
@@ -240,7 +237,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // cappuccio, orologio oro polso sinistro, scarpe bianche (sue foto).
     const owner = buildOwnerCharacter();
     owner.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
-    owner.group.position.set(3, 0, 23);
+    owner.group.position.set(-4, 0, 16);
     owner.group.rotation.y = Math.PI; // guarda la vetrata (-Z)
     scene.add(owner.group);
     let ownerHeading = Math.PI;
@@ -302,7 +299,8 @@ export function Office3DScene(props: Office3DSceneProps) {
         owner.setWalk(now / 1000, 0);
       }
       // Camera segue dietro il padrone, gira 360 con trascinamento.
-      const dist = portrait ? 10 : 10.5;
+      if (joyRef.current.x || joyRef.current.y) photoView = false;
+      const dist = portrait ? 11 : 12;
       const camTarget = new THREE.Vector3(
         owner.group.position.x - fwd.x * dist,
         owner.group.position.y + 4.0 + pitch * 9.5,
@@ -311,8 +309,15 @@ export function Office3DScene(props: Office3DSceneProps) {
       camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 1.5, W / 2 - 1.5);
       camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.5, D / 2 - 1.5);
       camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 30);
-      camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
-      camera.lookAt(owner.group.position.x - 2, owner.group.position.y + 1.4 + pitch * 1.1, owner.group.position.z - 11);
+      if (photoView) {
+        // Composizione foto riferimento: camera alta sinistra, ovale/atrio centro,
+        // file PC in primo piano, balconi destra, cascate centro-destra, mare dietro.
+        camera.position.lerp(new THREE.Vector3(portrait ? -6 : -11, portrait ? 22 : 21, portrait ? 50 : 42), 1 - Math.exp(-dt * 4));
+        camera.lookAt(5, 1.0, -9);
+      } else {
+        camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
+        camera.lookAt(owner.group.position.x + fwd.x * 9, owner.group.position.y + 1.6 + pitch * 1.2, owner.group.position.z + fwd.z * 9);
+      }
       photoScene.update(now / 1000);
       renderer.render(scene, camera); raf = requestAnimationFrame(tick);
     };
