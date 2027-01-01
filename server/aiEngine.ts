@@ -714,3 +714,15 @@ export async function runAgentMeetingSummary(state: PersistentDbState): Promise<
     `5) News & Avvisi: ${highNews.length ? highNews.join(' | ') : 'nessuna news ad alto impatto nelle ultime ore.'}`,
   ].join('\n');
 }
+
+
+// Test provider interno: usa solo env server, nessun token esposto, cache per processo.
+let internalProviderTestPromise: Promise<ProviderDiagnostic[]> | null = null;
+export function runInternalProviderTests(): Promise<ProviderDiagnostic[]> {
+  if (!internalProviderTestPromise) internalProviderTestPromise = testAiProviders().catch(() => aiProviderDiagnostics());
+  return internalProviderTestPromise;
+}
+if (process.env.AUTO_PROVIDER_TEST !== '0' && aiProviderDiagnostics().some(p => p.configured)) {
+  const timer = setTimeout(() => { void runInternalProviderTests(); }, 12000);
+  (timer as unknown as { unref?: () => void }).unref?.();
+}

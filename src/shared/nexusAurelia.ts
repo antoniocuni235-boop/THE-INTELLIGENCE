@@ -20,6 +20,11 @@ export const NVIDIA_MODELS = [
   { id: 'minimax', label: 'MiniMax M3.1 Flash', model: 'minimaxai/minimax-m3.1-flash', job: 'visuale, multimodale, composizione foto' },
   { id: 'glm', label: 'GLM 5.3 Flash', model: 'z-ai/glm-5.3-flash', job: 'ragionamento, tool, controlli rischio' },
   { id: 'nemotron', label: 'Nemotron 3 Ultra 550B', model: 'nvidia/nemotron-3-ultra-550b-a55b', job: 'pianificazione veloce, bozze codice, sintesi' },
+  { id: 'gemini', label: 'Gemini (Google)', model: 'gemini-helium', job: 'verifica web/fonti, foto mare reale, academy/cinema contenuti' },
+  { id: 'github-models', label: 'Microsoft GitHub Models', model: 'openai/gpt-4.1-mini', job: 'codice/revisione PC monitor, sicurezza, test' },
+  { id: 'mistral', label: 'Mistral AI', model: 'mistral-small-latest', job: 'codice EU multilingue, biblioteca/bar contenuti' },
+  { id: 'cohere', label: 'Cohere', model: 'command-a-03-2025', job: 'RAG memoria agenti, ricerca documenti, collaborazione' },
+  { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat', job: 'ragionamento costi/limiti, sala server, ottimizzazione LOD' },
 ] as const;
 
 export interface NexusAssignment { index: number; role: string; modelId: string; modelLabel: string; model: string; modelJob: string }
