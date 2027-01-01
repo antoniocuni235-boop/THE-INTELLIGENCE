@@ -4,7 +4,7 @@ import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, Profit
 import { FLAT_SHELL } from '../shared/flatShell';
 import { buildOwnerCharacter } from './ownerWalkCity';
 import { buildPhotoScene } from './photoScene';
-import { resolveGroundY } from '../shared/nexusAurelia';
+import { resolveGroundY, stairBlockAt } from '../shared/nexusAurelia';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -43,7 +43,23 @@ function marbleTexture() {
 export function Office3DScene(props: Office3DSceneProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const joyRef = useRef({ x: 0, y: 0 });
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const knobRef = useRef<HTMLDivElement>(null);
+  const propsRef = useRef(props); propsRef.current = props;
+  const sceneApiRef = useRef<{ setData: (d: never) => void; resetPhoto: () => void; focusAgent: (id: string) => void } | null>(null);
+  const [showPerf, setShowPerf] = useState(false);
+  const perfRef = useRef<HTMLDivElement>(null);
+  const showPerfRef = useRef(false); showPerfRef.current = showPerf;
+
+  // Dati live dentro la scena senza ricrearla: schermi PC sempre aggiornati.
+  useEffect(() => {
+    sceneApiRef.current?.setData({
+      agents: props.agents, markets: props.markets, workTasks: props.workTasks,
+      studies: props.studies, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO',
+    } as never);
+  }, [props.agents, props.markets, props.workTasks, props.studies, props.mt5Connected]);
+  useEffect(() => {
+    if (props.focusedAgentId) sceneApiRef.current?.focusAgent(props.focusedAgentId);
+  }, [props.focusedAgentId]);
 
   useEffect(() => {
     const mount = mountRef.current;
@@ -51,7 +67,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const { width: W, depth: D, height: H } = FLAT_SHELL;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xbfe6f7);
-    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 500);
+    const camera = new THREE.PerspectiveCamera(58, 1, 0.3, 280);
     const portrait = mount.clientHeight > mount.clientWidth;
     camera.fov = portrait ? 72 : 62; camera.updateProjectionMatrix();
     camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
@@ -59,6 +75,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1 : 1.35));
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     renderer.shadowMap.type = portrait ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.02;
@@ -67,39 +84,61 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.
     // WASD/frecce muovono piano dentro la struttura, sempre restando dentro.
     let yaw = 0; // 0 = vetrata davanti (-Z); PI = muro dietro (+Z)
-    let pitch = 0.62; let photoView = true; // vista iniziale uguale foto: alta, ovale intero, mare dietro
+    let pitch = 0.42; let photoView = true; // vista iniziale uguale foto: alta, ovale intero, mare dietro
+    let camDist = portrait ? 10 : 11; // zoom vero: rotella mouse / pinch 2 dita, vicino ai PC
+    let focusTarget: THREE.Vector3 | null = null;
+    const pointers = new Map<number, { x: number; y: number }>();
+    let pinchDist = 0;
     const keys = new Set<string>();
     let dragging = false; let lastX = 0; let lastY = 0;
     const el = renderer.domElement;
     el.style.touchAction = 'none'; el.style.cursor = 'grab';
-    const onPointerDown = (e: PointerEvent) => { photoView = false; dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY; el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing'; };
+    const onPointerDown = (e: PointerEvent) => {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
+      photoView = false; focusTarget = null; dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY;
+      el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
+    };
     const onPointerMove = (e: PointerEvent) => {
       if (!dragging) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) { // pinch zoom vicino/lontano PC e persone
+        const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchDist > 0) camDist = THREE.MathUtils.clamp(camDist * (pinchDist / Math.max(20, d)), 2.2, 20);
+        pinchDist = d; lastX = e.clientX; lastY = e.clientY; return;
+      }
       yaw -= (e.clientX - lastX) * 0.0042;
-      pitch = THREE.MathUtils.clamp(pitch - (e.clientY - lastY) * 0.0032, -0.55, 0.95);
+      pitch = THREE.MathUtils.clamp(pitch + (e.clientY - lastY) * 0.0032, -0.12, 1.15);
       lastX = e.clientX; lastY = e.clientY;
     };
+    const onWheel = (e: WheelEvent) => { e.preventDefault(); photoView = false; camDist = THREE.MathUtils.clamp(camDist * (e.deltaY > 0 ? 1.12 : 0.89), 2.2, 20); };
     let downX = 0; let downY = 0;
     const onPointerUp = (e: PointerEvent) => {
-      dragging = false; el.style.cursor = 'grab';
+      pointers.delete(e.pointerId); pinchDist = 0;
+      if (pointers.size === 0) dragging = false;
+      el.style.cursor = 'grab';
+      if (e.type === 'pointercancel') return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) return; // era trascinamento camera
       const rect = el.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, camera);
-      const hit = ray.intersectObjects(photoScene.group.children, true).find((h) => h.object.userData.agentId);
-      const agent = hit ? props.agents.find((a) => a.id === hit.object.userData.agentId) : undefined;
-      if (agent) props.onSelectAgent(agent);
+      const hit = ray.intersectObjects(photoScene.clickTargets, false)[0];
+      const agent = hit ? propsRef.current.agents.find((a) => a.id === hit.object.userData.agentId) : undefined;
+      if (agent) propsRef.current.onSelectAgent(agent);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
-      if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { keys.add(e.code); photoView = false; }
+      if (/^(Key[WASD]|Arrow|Shift)/.test(e.code)) { keys.add(e.code); photoView = false; focusTarget = null; if (e.code.startsWith('Arrow')) e.preventDefault(); }
     };
     const onKeyUp = (e: KeyboardEvent) => keys.delete(e.code);
     el.addEventListener('pointerdown', onPointerDown);
     el.addEventListener('pointermove', onPointerMove);
     el.addEventListener('pointerup', onPointerUp);
     el.addEventListener('pointercancel', onPointerUp);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    const onBlur = () => { keys.clear(); dragging = false; pointers.clear(); };
+    window.addEventListener('blur', onBlur);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
@@ -151,12 +190,12 @@ export function Office3DScene(props: Office3DSceneProps) {
       new THREE.BoxGeometry(W + 1.2, 0.55, 34),
       new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.55 }),
     );
-    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; // cupola vetro davanti, niente lastra piatta in vista
+    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; scene.add(ceiling); // cupola vetro davanti, soffitto solo dietro
     const ceilingInner = new THREE.Mesh(
       new THREE.PlaneGeometry(W, 34),
       new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }),
     );
-    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17);
+    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17); scene.add(ceilingInner);
 
     // Luci soffitto dritte e pulite.
     const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
@@ -166,9 +205,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     }
 
     // Vetrate dritte su tutti i lati + montanti puliti.
-    const glassMat = new THREE.MeshPhysicalMaterial({
+    const glassMat = new THREE.MeshStandardMaterial({
       color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.05, metalness: 0,
-      side: THREE.DoubleSide,
+      side: THREE.DoubleSide, depthWrite: false,
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.4, metalness: 0.15 });
     const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
@@ -232,6 +271,14 @@ export function Office3DScene(props: Office3DSceneProps) {
 
     const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
+    sceneApiRef.current = {
+      setData: (d) => photoScene.setData(d as never),
+      resetPhoto: () => { photoView = true; focusTarget = null; },
+      focusAgent: (id) => {
+        const pos = photoScene.agentPositions.get(id);
+        if (pos) { photoView = false; focusTarget = new THREE.Vector3(pos.x, pos.y + 1.3, pos.z); camDist = 4.2; }
+      },
+    };
 
     // Personaggio padrone: capelli scuri ondulati, barba, felpa nera con
     // cappuccio, orologio oro polso sinistro, scarpe bianche (sue foto).
@@ -251,8 +298,27 @@ export function Office3DScene(props: Office3DSceneProps) {
     resize();
     const ro = new ResizeObserver(resize); ro.observe(mount);
     let raf = 0; let lastT = performance.now();
+    let frameNo = 0; let fpsEma = 60; let qualityTier = 0; let lastQualityCheck = performance.now();
     const tick = () => {
-      const now = performance.now(); seaUniforms.uTime.value = now / 1000; const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+      raf = requestAnimationFrame(tick);
+      if (document.hidden) { lastT = performance.now(); return; } // consumo zero a scheda nascosta
+      const now = performance.now(); seaUniforms.uTime.value = now / 1000;
+      const rawDt = (now - lastT) / 1000; const dt = Math.min(0.05, rawDt); lastT = now;
+      if (rawDt > 0) fpsEma = fpsEma * 0.95 + (1 / rawDt) * 0.05;
+      frameNo++;
+      if (now - lastQualityCheck > 2500) { // qualità adattiva vera: lag -> meno pixel/ombre
+        lastQualityCheck = now;
+        if (fpsEma < 24 && qualityTier < 2) {
+          qualityTier++;
+          renderer.setPixelRatio(qualityTier === 1 ? 1 : 0.75);
+          if (qualityTier === 2) { renderer.shadowMap.enabled = false; }
+          resize();
+        }
+        if (showPerfRef.current && perfRef.current) {
+          perfRef.current.textContent = `FPS ${fpsEma.toFixed(0)} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · qualità ${qualityTier}`;
+        }
+      }
+      if (frameNo % 2 === 0) renderer.shadowMap.needsUpdate = true;
       // Movimento padrone relativo alla camera: WASD/frecce + joystick mobile.
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -260,7 +326,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       let iz = ((keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0) - ((keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0) - joyRef.current.y;
       const mag = Math.hypot(ix, iz);
       if (mag > 1) { ix /= mag; iz /= mag; }
-      const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || mag > 0.93; // joystick tutto fuori = corsa anche telefono
       const speed = (run ? 7.2 : 3.4) * Math.min(1, mag); // camminata/corsa umane, non scivolata
       const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
       if (mag > 0.08 && move.lengthSq() > 0) {
@@ -268,11 +334,15 @@ export function Office3DScene(props: Office3DSceneProps) {
         // Sotto-passi ≤0,08 m: corsa/lag non saltano pedate (0,30 m), scale vere salibili.
         const steps = Math.max(1, Math.ceil((speed * dt) / 0.08));
         for (let si = 0; si < steps; si++) {
-          const prevX = owner.group.position.x, prevZ = owner.group.position.z, prevY = owner.group.position.y;
-          owner.group.position.addScaledVector(move, (speed * dt) / steps);
-          const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
-          if (prevY - groundY > 1.2) { owner.group.position.x = prevX; owner.group.position.z = prevZ; break; }
-          owner.group.position.y = groundY;
+          const prevY = owner.group.position.y;
+          // Asse per asse: scivola lungo bordi balcone/scale invece di bloccarsi.
+          for (const axis of ['x', 'z'] as const) {
+            const prev = owner.group.position[axis];
+            owner.group.position[axis] += move[axis] * ((speed * dt) / steps);
+            const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
+            if (prevY - groundY > 1.2 || stairBlockAt(owner.group.position.x, owner.group.position.z, prevY)) owner.group.position[axis] = prev;
+            else owner.group.position.y = groundY;
+          }
         }
         // Collisioni: muri laterali/dietro e vetrata davanti.
         owner.group.position.x = THREE.MathUtils.clamp(owner.group.position.x, -W / 2 + 1.2, W / 2 - 1.2);
@@ -301,27 +371,26 @@ export function Office3DScene(props: Office3DSceneProps) {
         owner.setWalk(now / 1000, 0);
       }
       // Camera segue dietro il padrone, gira 360 con trascinamento.
-      if (joyRef.current.x || joyRef.current.y) photoView = false;
-      const dist = portrait ? 11 : 12;
+      if (joyRef.current.x || joyRef.current.y) { photoView = false; focusTarget = null; }
+      const lookBase = focusTarget ?? new THREE.Vector3(owner.group.position.x, owner.group.position.y + 1.55, owner.group.position.z);
+      const horiz = Math.cos(pitch) * camDist;
       const camTarget = new THREE.Vector3(
-        owner.group.position.x - fwd.x * dist,
-        owner.group.position.y + 4.0 + pitch * 9.5,
-        owner.group.position.z - fwd.z * dist,
+        lookBase.x - fwd.x * horiz,
+        lookBase.y + Math.sin(pitch) * camDist + 0.6,
+        lookBase.z - fwd.z * horiz,
       );
-      camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 1.5, W / 2 - 1.5);
-      camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.5, D / 2 - 1.5);
-      camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.7, 30);
+      camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 1.2, W / 2 - 1.2);
+      camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.2, D / 2 - 1.2);
+      camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.6, 32);
       if (photoView) {
-        // Composizione foto riferimento: camera alta sinistra, ovale/atrio centro,
-        // file PC in primo piano, balconi destra, cascate centro-destra, mare dietro.
-        camera.position.lerp(new THREE.Vector3(portrait ? -6 : -11, portrait ? 22 : 21, portrait ? 50 : 42), 1 - Math.exp(-dt * 4));
+        camera.position.lerp(new THREE.Vector3(portrait ? -6 : -11, portrait ? 22 : 21, portrait ? 44 : 42), 1 - Math.exp(-dt * 4));
         camera.lookAt(5, 1.0, -9);
       } else {
-        camera.position.lerp(camTarget, 1 - Math.exp(-dt * 7));
-        camera.lookAt(owner.group.position.x + fwd.x * 9, owner.group.position.y + 1.6 + pitch * 1.2, owner.group.position.z + fwd.z * 9);
+        camera.position.lerp(camTarget, 1 - Math.exp(-dt * 8));
+        camera.lookAt(lookBase.x + fwd.x * 2.5, lookBase.y + 0.25, lookBase.z + fwd.z * 2.5);
       }
       photoScene.update(now / 1000, camera.position);
-      renderer.render(scene, camera); raf = requestAnimationFrame(tick);
+      renderer.render(scene, camera);
     };
     tick();
     return () => {
@@ -330,6 +399,8 @@ export function Office3DScene(props: Office3DSceneProps) {
       el.removeEventListener('pointermove', onPointerMove);
       el.removeEventListener('pointerup', onPointerUp);
       el.removeEventListener('pointercancel', onPointerUp);
+      el.removeEventListener('wheel', onWheel);
+      window.removeEventListener('blur', onBlur);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       scene.traverse((o) => {
@@ -338,7 +409,8 @@ export function Office3DScene(props: Office3DSceneProps) {
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
         const mats = Array.isArray(mat) ? mat : mat ? [mat] : []; mats.forEach((m) => { (m as THREE.MeshStandardMaterial).map?.dispose?.(); m.dispose(); });
       });
-      renderer.dispose(); mount.removeChild(renderer.domElement);
+      sceneApiRef.current = null;
+      renderer.dispose(); renderer.forceContextLoss(); mount.removeChild(renderer.domElement);
     };
   }, []);
 
@@ -348,10 +420,11 @@ export function Office3DScene(props: Office3DSceneProps) {
     let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
     const m = Math.hypot(dx, dy);
     if (m > 1) { dx /= m; dy /= m; }
+    if (m < 0.12) { dx = 0; dy = 0; }
     joyRef.current = { x: dx, y: dy };
-    setKnob({ x: dx * 34, y: dy * 34 });
+    if (knobRef.current) knobRef.current.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
   };
-  const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; setKnob({ x: 0, y: 0 }); };
+  const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; if (knobRef.current) knobRef.current.style.transform = 'translate(-50%,-50%)'; };
   return (
     <div className="relative w-full h-full min-h-0">
       <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
@@ -362,9 +435,14 @@ export function Office3DScene(props: Office3DSceneProps) {
         onPointerMove={(e) => { if (e.buttons) joyPointer(e); }}
         onPointerUp={joyEnd} onPointerCancel={joyEnd}
       >
-        <div className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }} />
+        <div ref={knobRef} className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: 'translate(-50%,-50%)' }} />
       </div>
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · scale salibili · clic PC/agente dettaglio</div>
+      <div className="absolute right-3 top-3 z-10 flex gap-2">
+        <button onClick={() => sceneApiRef.current?.resetPhoto()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista foto</button>
+        <button onClick={() => setShowPerf((v) => !v)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">FPS</button>
+      </div>
+      {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · scale salibili · clic agente</div>
     </div>
   );
 }

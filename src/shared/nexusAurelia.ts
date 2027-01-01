@@ -110,9 +110,24 @@ export function walkableHeightsAt(x: number, z: number): number[] {
  * il passo (parapetto) invece di far cadere il personaggio.
  */
 export function resolveGroundY(x: number, z: number, currentY: number): number {
+  // Discesa vera: dentro l'impronta di una rampa, se la quota attuale è vicina
+  // ai gradini, il suolo è il gradino — non il piano balcone che si sovrappone
+  // in pianta (apertura scala). Sotto un balcone alto resta sul piano/terra.
+  const stairHs = STAIR_FLIGHTS.map((f) => stairHeightAt(f, x, z)).filter((h): h is number => h !== null);
+  const onStair = stairHs.filter((h) => h <= currentY + STEP_RISE + 0.03 && h >= currentY - 0.5);
+  if (onStair.length) return Math.max(...onStair);
   const hs = walkableHeightsAt(x, z);
   const reachable = hs.filter((h) => h <= currentY + STEP_RISE + 0.03);
   return reachable.length ? Math.max(...reachable) : 0;
+}
+/** Lato solido scala: superficie gradini tra testa e piedi = muro, non attraversare. */
+export function stairBlockAt(x: number, z: number, currentY: number): boolean {
+  return STAIR_FLIGHTS.some((f) => {
+    const lo = Math.min(f.zStart, f.zEnd), hi = Math.max(f.zStart, f.zEnd);
+    if (z < lo || z > hi) return false; // pianerottoli liberi, lato solido solo rampa vera
+    const h = stairHeightAt(f, x, z);
+    return h !== null && h > currentY + STEP_RISE + 0.03 && h < currentY + 1.9;
+  });
 }
 export function isOnStair(x: number, z: number): boolean {
   return STAIR_FLIGHTS.some((f) => stairHeightAt(f, x, z) !== null);

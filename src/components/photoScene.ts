@@ -8,6 +8,9 @@ export interface PhotoSceneRefs {
   group: THREE.Group;
   colliders: Array<{ x: number; z: number; r: number; y?: number }>;
   update: (t: number, camPos?: THREE.Vector3) => void;
+  clickTargets: THREE.Object3D[];
+  agentPositions: Map<string, { x: number; y: number; z: number }>;
+  setData: (d: { agents: Agent[]; markets?: MarketSnapshot[]; workTasks?: AgentWorkTask[]; studies?: StudyRecord[]; mt5Label?: string }) => void;
   counts: { agents: number; desks: number; balconies: number; pods: number; waterfalls: number; stairs: number; rooms: number };
 }
 
@@ -19,8 +22,8 @@ const M = {
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.3, metalness: 0.78 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x9fb2bd, roughness: 0.28, metalness: 0.8 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.45, metalness: 0.35 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.09, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }),
-  glassRail: new THREE.MeshPhysicalMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.28, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }),
+  glass: new THREE.MeshStandardMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.09, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }),
+  glassRail: new THREE.MeshStandardMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.28, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }),
   rock: new THREE.MeshStandardMaterial({ color: 0x8d867c, roughness: 0.95, flatShading: true }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x1f6b38, roughness: 0.9 }),
   leaf2: new THREE.MeshStandardMaterial({ color: 0x4da35e, roughness: 0.85 }),
@@ -30,23 +33,23 @@ const M = {
 };
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
-const sphGeo = new THREE.SphereGeometry(0.5, 18, 14);
+const sphGeo = new THREE.SphereGeometry(0.5, 12, 9);
 function box(mat: THREE.Material, w: number, h: number, d: number, x = 0, y = 0, z = 0, ry = 0) {
   const m = new THREE.Mesh(boxGeo, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.y = ry;
-  m.castShadow = true; m.receiveShadow = true; return m;
+  m.castShadow = Math.max(w,h,d) >= 0.3; m.receiveShadow = Math.max(w,h,d) >= 0.3; return m;
 }
 function cyl(mat: THREE.Material, r: number, h: number, x = 0, y = 0, z = 0, seg = 14) {
   const m = new THREE.Mesh(seg === 14 ? cylGeo : new THREE.CylinderGeometry(0.5, 0.5, 1, seg), mat);
-  m.scale.set(r * 2, h, r * 2); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; return m;
+  m.scale.set(r * 2, h, r * 2); m.position.set(x, y, z); m.castShadow = h >= 0.3 && r >= 0.06; m.receiveShadow = h >= 0.3; return m;
 }
 function sph(mat: THREE.Material, r: number, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1) {
   const m = new THREE.Mesh(sphGeo, mat); m.scale.set(r * 2 * sx, r * 2 * sy, r * 2 * sz); m.position.set(x, y, z);
-  m.castShadow = true; return m;
+  m.castShadow = r >= 0.09; return m;
 }
 function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 2; return t;
 }
 function earthTexture() {
   return canvasTex(512, 256, (x) => {
@@ -65,7 +68,7 @@ function signTexture() {
     x.fillStyle = '#f3d27a'; x.font = 'bold 52px Georgia,serif'; x.textAlign = 'center';
     x.fillText('♛ NEXUS AURELIA', 512, 56);
     x.fillStyle = '#ffffff'; x.font = 'bold 34px sans-serif';
-    x.fillText('THE INTELLIGENCE CITY', 512, 104);
+    x.fillText('CENTRAMIND · THE INTELLIGENCE CITY', 512, 104);
   });
 }
 function fallsTexture() {
@@ -127,7 +130,7 @@ function buildPerson(i: number): PersonRig {
   const skin = new THREE.MeshStandardMaterial({ color: SKIN[i % SKIN.length], roughness: 0.58 });
   const hairMat = new THREE.MeshStandardMaterial({ color: HAIR[i % HAIR.length], roughness: 0.92 });
   const shirt = new THREE.MeshStandardMaterial({ color: [0xf2ede2, 0xdfe8f2, 0xe8e2d4, 0xcfd8e4][i % 4], roughness: 0.85 });
-  const group = new THREE.Group();
+  const group = new THREE.Group(); group.userData.dynamic = true;
   const hips = new THREE.Group(); hips.position.y = 0.9; group.add(hips);
   const pelvis = sph(pants, 0.19, 0, 0.02, 0, 1.05, 0.72, 0.78); hips.add(pelvis);
   const torso = new THREE.Group(); torso.position.y = 0.05; hips.add(torso);
@@ -220,7 +223,7 @@ function poseSeated(r: PersonRig, mouseHand: boolean) {
     r.fingers[ai].forEach((f) => { f.rotation.x = -0.3; });
   }
   if (mouseHand) { // mano destra sul mouse, dita drappeggiate
-    r.shoulder[1].rotation.set(0.78, 0, -0.42);
+    r.shoulder[1].rotation.set(0.78, 0, 0.4);
     r.elbow[1].rotation.x = 0.8;
     r.wrist[1].rotation.x = -1.25;
     r.fingers[1].forEach((f) => { f.rotation.x = -0.62; });
@@ -305,21 +308,22 @@ function agentCodeLines(agent: Agent | undefined, idx: number, task: AgentWorkTa
   lines.push({ text: '// — fine file, continua a lavorare —', kind: 'comment' });
   return lines;
 }
-interface LiveScreen { pos: THREE.Vector3; nextDraw: number; draw: (t: number) => void; interval: number; }
+interface LiveScreen { pos: THREE.Vector3; nextDraw: number; draw: (t: number) => void; interval: number; idx: number; update: (a: Agent|undefined, t: AgentWorkTask|undefined, m: MarketSnapshot|undefined, sc: number, mt5: string) => void; }
 function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTask | undefined, market: MarketSnapshot | undefined, studyCount: number, mt5Label: string, mobile: boolean, pos: THREE.Vector3): { material: THREE.MeshBasicMaterial; screen: LiveScreen } {
   const W = mobile ? 768 : 1024, H = mobile ? 432 : 576;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const x = canvas.getContext('2d')!;
-  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-  const lines = agentCodeLines(agent, idx, task, market, studyCount, mt5Label);
-  const cum: number[] = []; let total = 0;
-  for (const l of lines) { total += l.text.length + 1; cum.push(total); }
-  const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
-  const speed = working ? 30 : 9; // caratteri al secondo digitati a schermo
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+  let lines = agentCodeLines(agent, idx, task, market, studyCount, mt5Label);
+  let cum: number[] = []; let total = 0;
+  const rebuildCum = () => { cum = []; total = 0; for (const l of lines) { total += l.text.length + 1; cum.push(total); } };
+  rebuildCum();
+  let working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
+  let speed = working ? 30 : 9; // caratteri al secondo digitati a schermo
   let progress = total * (0.35 + ((idx * 37) % 50) / 100); // fasi diverse, schermo mai vuoto
   let lastT = -1;
   const asg = nexusAssignment(idx);
-  const fileName = task?.artifact ? `${(task.artifact.title || 'artifact').slice(0, 30)}` : `${(agent?.name ?? `agente-${idx + 1}`).toLowerCase().replace(/\s+/g, '-')}-task.ts`;
+  let fileName = task?.artifact ? `${(task.artifact.title || 'artifact').slice(0, 30)}` : `${(agent?.name ?? `agente-${idx + 1}`).toLowerCase().replace(/\s+/g, '-')}-task.ts`;
   const drawCode = (text: string, px: number, py: number, kind: CodeLine['kind']) => {
     if (kind === 'comment') { x.fillStyle = '#6f9e7a'; x.fillText(text, px, py); return; }
     if (kind === 'log') { x.fillStyle = '#a8c8e8'; x.fillText(text, px, py); return; }
@@ -330,7 +334,7 @@ function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTa
     put(text.slice(last), '#d7e6f7');
   };
   const draw = (t: number) => {
-    if (lastT >= 0) progress = (progress + Math.min(0.5, t - lastT) * speed) % total;
+    if (lastT >= 0) progress = working ? (progress + Math.min(0.5, t - lastT) * speed) % total : total * 0.985;
     lastT = t;
     // riga corrente + colonna dal progresso di digitazione (stream ciclico, scroll)
     let li = cum.findIndex((c) => progress < c); if (li < 0) li = lines.length - 1;
@@ -372,7 +376,16 @@ function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTa
     tex.needsUpdate = true;
   };
   draw(0); lastT = -1;
-  return { material: new THREE.MeshBasicMaterial({ map: tex }), screen: { pos, nextDraw: Math.random() * 0.4, draw, interval: working ? 0.13 : 0.32 } };
+  const screen: LiveScreen = { pos, nextDraw: Math.random() * 0.4, draw, interval: working ? 0.16 : 0.4, idx,
+    update: (a, tk, mk, sc, mt5) => {
+      agent = a; task = tk; market = mk; mt5Label = mt5;
+      lines = agentCodeLines(agent, idx, task, market, sc, mt5Label); rebuildCum();
+      working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
+      speed = working ? 30 : 9; screen.interval = working ? 0.16 : 0.4;
+      fileName = task?.artifact ? `${(task.artifact.title || 'artifact').slice(0, 30)}` : `${(agent?.name ?? `agente-${idx + 1}`).toLowerCase().replace(/\s+/g, '-')}-task.ts`;
+      progress = Math.min(progress, Math.max(0, total - 1)); screen.nextDraw = 0;
+    } };
+  return { material: new THREE.MeshBasicMaterial({ map: tex }), screen };
 }
 const marketTexCache = new Map<string, THREE.CanvasTexture>();
 function marketScreenTexture(market: MarketSnapshot | undefined, mt5Label: string): THREE.CanvasTexture {
@@ -413,6 +426,7 @@ function marketScreenTexture(market: MarketSnapshot | undefined, mt5Label: strin
     x.fillStyle = '#8fb8d8'; x.font = '15px sans-serif';
     x.fillText(`fonte ${market.source} · ${market.timestamp.slice(11, 19)} UTC · MT5 ${mt5Label}`, 18, 314);
   });
+  if (marketTexCache.size > 40) { const old = marketTexCache.keys().next().value; if (old) { marketTexCache.get(old)?.dispose(); marketTexCache.delete(old); } }
   marketTexCache.set(key, tex);
   return tex;
 }
@@ -463,7 +477,7 @@ function keyboardTexture(): THREE.CanvasTexture {
     });
     x.fillStyle = '#39d5ff'; x.beginPath(); x.arc(982, 34, 7, 0, 7); x.fill();
   });
-  keyboardTex.anisotropy = 8;
+  keyboardTex.anisotropy = 4;
   return keyboardTex;
 }
 
@@ -472,8 +486,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const markets = opts.markets ?? []; const workTasks = opts.workTasks ?? [];
   const studies = opts.studies ?? []; void (opts.paperTrades ?? []);
   const g = new THREE.Group(); g.name = 'centramind-photo-scene';
+  const plantLods: Array<{ pos: THREE.Vector3; leaves: THREE.Object3D[] }> = [];
   const colliders: PhotoSceneRefs['colliders'] = [];
-  const anim: Array<(t: number) => void> = [];
+  const anim: Array<(t: number, camPos?: THREE.Vector3) => void> = [];
 
   // --- Glass dome over the front half (sea/sky backdrop, NO pasted photo) ---
   const dome = new THREE.Mesh(
@@ -585,12 +600,25 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   let waterfallCount = 0;
   const waterfall = (x: number, z: number, w: number, h: number, ry: number) => {
     waterfallCount++;
-    for (let ri2 = 0; ri2 < 16; ri2++) { const rw = sph(new THREE.MeshStandardMaterial({ color: ri2 % 2 ? 0x8a7f6d : 0x776c5c, roughness: 1, flatShading: true }), 0.55 + (ri2 % 4) * 0.24, x + Math.cos(ry) * ((ri2 % 5) - 2) * w * 0.2, 0.8 + Math.floor(ri2 / 5) * h * 0.28, z - Math.sin(ry) * ((ri2 % 5) - 2) * w * 0.2, 1.25, 0.95, 1); rw.rotation.set(ri2, ri2 * 1.4, ri2 * 0.6); g.add(rw); }
-    for (let ri = 0; ri < 10; ri++) { const rr = sph(M.rock, 0.45 + (ri % 4) * 0.22, x + Math.cos(ry) * (ri % 5 - 2) * w * 0.22, 0.6 + (ri % 6) * h * 0.15, z - Math.sin(ry) * (ri % 5 - 2) * w * 0.22 + 0.7, 1.3, 0.85, 1); rr.rotation.set(ri, ri * 1.3, ri * 0.7); g.add(rr); }
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMats = [0x6e6252, 0x7d7160, 0x5d5346].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
+    for (let ri2 = 0; ri2 < 26; ri2++) {
+      const col = (ri2 % 5) - 2, row = Math.floor(ri2 / 5);
+      const rw = new THREE.Mesh(rockGeo, rockMats[ri2 % 3]);
+      const rs = 0.9 + ((ri2 * 37) % 10) / 9;
+      rw.scale.set(rs * 1.35, rs * 0.95, rs);
+      rw.position.set(
+        x + Math.cos(ry) * col * w * 0.19 + Math.sin(ry) * (((ri2 * 29) % 7) - 3) * 0.22,
+        0.7 + row * h * 0.19,
+        z - Math.sin(ry) * col * w * 0.19 + Math.cos(ry) * (((ri2 * 29) % 7) - 3) * 0.22);
+      rw.rotation.set(ri2 * 1.7, ri2 * 2.3, ri2 * 0.9); rw.castShadow = rw.receiveShadow = true; g.add(rw);
+    }
     for (let gi = 0; gi < 22; gi++) { const side = gi % 2 ? 1 : -1; const gr = sph(M.leaf, 0.30 + (gi % 3) * 0.10, x + Math.cos(ry) * side * w * (0.34 + (gi % 3) * 0.05), 0.8 + (gi % 5) * h * 0.20, z - Math.sin(ry) * side * w * 0.38 + 0.8, 1.25, 0.55, 0.65); g.add(gr); }
     const foam = cyl(new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0.75 }), w * 0.42, 0.08, x + Math.sin(ry) * 2.2, 0.32, z + Math.cos(ry) * 2.2, 22); foam.scale.z *= 0.55; g.add(foam);
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), fallsMat);
+    const fall = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.82, h), fallsMat);
     fall.position.set(x + Math.sin(ry) * 2.1, h / 2 + 0.4, z + Math.cos(ry) * 2.1); fall.rotation.y = ry; g.add(fall);
+    const fall2 = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, h * 0.92), fallsMat);
+    fall2.position.set(x + Math.sin(ry) * 2.45, h / 2 + 0.3, z + Math.cos(ry) * 2.45); fall2.rotation.y = ry + 0.12; g.add(fall2);
     const pond = cyl(new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
     pond.scale.z *= 0.62; g.add(pond);
     colliders.push({ x: pond.position.x, z: pond.position.z, r: w * 0.72 });
@@ -638,6 +666,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     }
     p.add(sph(M.trunk, 0.16 * s, px, topY - 0.12 * s, 0));
     p.position.set(x, 0, z); g.add(p);
+    plantLods.push({ pos: new THREE.Vector3(x, 2, z), leaves: p.children.filter((c) => c !== p.children[0]) });
   };
   const plantSpots: Array<[number, number, number]> = [[-34, -24, 1.2], [-32, 10, 1.0], [-24, 30, 0.9], [30, 30, 0.9], [28, 2, 1.1], [36, -14, 1.2], [38, 24, 1.0], [-38, 32, 1.0], [12, -36, 1.1], [-14, -34, 1.1], [40, -30, 1.0], [-40, -34, 1.0]];
   plantSpots.slice(0, mobile ? 8 : 12).forEach(([x, z, s]) => plant(x, z, s));
@@ -716,10 +745,14 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // --- Postazioni PC vere + 30 agenti veri (niente file extra con persone finte) ---
   let deskCount = 0;
   const liveScreens: LiveScreen[] = [];
+  const clickTargets: THREE.Object3D[] = [];
+  const agentPositions = new Map<string, { x: number; y: number; z: number }>();
+  const sideScreenSets: Array<{ idx: number; mats: THREE.MeshBasicMaterial[] }> = [];
   type Activity = 'seated' | 'walk' | 'read' | 'talk' | 'look';
   const absent: Array<{ idx: number; agent: Agent; activity: Activity }> = [];
   const activityFor = (idx: number, agent?: Agent, task?: AgentWorkTask): Activity => {
     if (!agent) return 'seated';
+    if (task?.status === 'IN_CORSO') return 'seated'; // chi lavora resta al PC vero
     if ([4, 13, 21].includes(idx)) return 'walk';
     if ([16, 24].includes(idx)) return 'read';
     if ([8, 9].includes(idx)) return 'talk';
@@ -739,33 +772,34 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     const market = markets.length ? markets[idx % markets.length] : undefined;
     const studyCount = agent ? studies.filter((st) => st.agentId === agent.id).length : 0;
     const live = makeLiveScreen(agent, idx, task, market, studyCount, opts.mt5Label ?? 'NON COLLEGATO', mobile, new THREE.Vector3(x, y + 1.4, z));
-    liveScreens.push(live.screen);
+    liveScreens.push(live.screen); sideScreenSets.push({ idx, mats: [] });
     const sideMats = [
       new THREE.MeshBasicMaterial({ map: marketScreenTexture(market, opts.mt5Label ?? 'NON COLLEGATO') }),
       live.material,
       new THREE.MeshBasicMaterial({ map: logScreenTexture(agent, task) }),
     ];
+    sideScreenSets[sideScreenSets.length - 1].mats = sideMats;
     const monCount = mobile ? 2 : 3;
     for (let i = 0; i < monCount; i++) {
       const slot = mobile ? i + 1 : i; // mobile: centro codice + destra log; desktop: mercato|codice|log
-      const mx = mobile ? (i === 0 ? -0.42 : 0.62) : (i - 1) * 1.02;
+      const mx = mobile ? (i === 0 ? -0.58 : 0.62) : (i - 1) * 1.2;
       const center = slot === 1;
-      const mw = center ? 1.3 : 0.98, mh = center ? 0.8 : 0.62;
+      const mw = center ? 1.24 : 0.94, mh = center ? 0.78 : 0.6;
       const mon = new THREE.Group();
       mon.add(box(M.dark, mw, mh, 0.045, 0, 0, 0));
       const scr = new THREE.Mesh(new THREE.PlaneGeometry(mw - 0.07, mh - 0.07), sideMats[slot]);
       scr.position.z = 0.026; mon.add(scr);
       mon.add(sph(new THREE.MeshBasicMaterial({ color: 0x2ecc71 }), 0.012, mw / 2 - 0.05, -mh / 2 + 0.035, 0.03)); // LED
-      mon.add(box(M.dark, 0.09, 0.34, 0.07, 0, -mh / 2 - 0.14, -0.05)); // collo stand
-      const base = cyl(M.dark, 0.21, 0.035, 0, -mh / 2 - 0.32, -0.02, 18); base.scale.z *= 0.72; mon.add(base);
-      mon.position.set(mx, 1.32, -0.4); mon.rotation.y = -mx * 0.3; mon.rotation.x = -0.04; w.add(mon);
+      mon.add(box(M.dark, 0.09, 0.2, 0.07, 0, -mh / 2 - 0.08, -0.05)); // collo stand
+      const base = cyl(M.dark, 0.21, 0.035, 0, -mh / 2 - 0.19, -0.02, 18); base.scale.z *= 0.72; mon.add(base);
+      mon.position.set(mx, center ? 1.46 : 1.37, -0.4); mon.rotation.y = -mx * 0.26; mon.rotation.x = -0.04; w.add(mon);
     }
     // tastiera vera con tasti + poggiapolsi, mouse con rotella e cavo
     const kb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.35), [kbSide, kbSide, kbTop, kbSide, kbSide, kbSide]);
     kb.position.set(-0.05, 0.865, 0.12); kb.rotation.x = -0.055; kb.castShadow = true; w.add(kb);
     w.add(box(new THREE.MeshStandardMaterial({ color: 0x39424e, roughness: 0.95 }), 0.92, 0.03, 0.11, -0.05, 0.855, 0.36));
-    const mouse = sph(M.dark, 0.055, 0.58, 0.87, 0.14, 0.82, 0.5, 1.3); w.add(mouse);
-    const wheel = box(new THREE.MeshStandardMaterial({ color: 0x39d5ff, roughness: 0.4 }), 0.014, 0.02, 0.045, 0.58, 0.9, 0.085); w.add(wheel);
+    const mouse = sph(M.dark, 0.055, 0.5, 0.87, 0.14, 0.82, 0.5, 1.3); w.add(mouse);
+    const wheel = box(new THREE.MeshStandardMaterial({ color: 0x39d5ff, roughness: 0.4 }), 0.014, 0.02, 0.045, 0.5, 0.9, 0.085); w.add(wheel);
     if (!mobile) {
       const cable = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
@@ -806,14 +840,20 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       rig.group.position.set(0, 0, 0.62);
       w.add(rig.group);
       const phase = idx * 1.73;
-      anim.push((t) => {
+      let lastDetailCheck = 0;
+      anim.push((t, camPos) => {
+        if (camPos && t - lastDetailCheck > 0.6) {
+          lastDetailCheck = t;
+          const far = camPos.distanceTo(new THREE.Vector3(x, y + 1, z)) > 26;
+          for (const ai of [0, 1] as const) rig.fingers[ai].forEach((f) => { f.visible = !far; });
+        }
         // digitazione a raffiche: intensita che sale/scende, pause per leggere
         const burst = working ? 0.35 + 0.65 * Math.max(0, Math.sin(t * 0.45 + phase)) : 0.18;
         const speed = working ? 11 : 4;
         for (const ai of [0, 1] as const) {
           if (mouseHand && ai === 1) { // mano sul mouse: piccoli movimenti + click
             rig.shoulder[1].rotation.x = 0.78 + Math.sin(t * 1.7 + phase) * 0.035;
-            rig.shoulder[1].rotation.z = -0.42 + Math.cos(t * 1.3 + phase) * 0.045;
+            rig.shoulder[1].rotation.z = 0.4 + Math.cos(t * 1.3 + phase) * 0.045;
             rig.elbow[1].rotation.x = 0.8 + Math.sin(t * 2.3 + phase) * 0.03;
             rig.fingers[1][0].rotation.x = -0.62 - Math.pow(Math.max(0, Math.sin(t * 2.1 + phase)), 6) * 0.4;
             continue;
@@ -846,7 +886,11 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       chair.position.set(0.2, 0, 1.05); chair.rotation.y = 0.4; w.add(chair);
       anim.push((t) => { statusLight.scale.setScalar(0.08 * (1 + Math.sin(t * 3 + idx) * 0.25)); });
     }
-    if (agent) w.traverse((o) => { o.userData.agentId = agent.id; });
+    if (agent) {
+      const proxy = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.2, 2.2), new THREE.MeshBasicMaterial({ visible: false }));
+      proxy.position.set(0, 1.0, 0.2); proxy.userData.agentId = agent.id; w.add(proxy); clickTargets.push(proxy);
+      agentPositions.set(agent.id, { x, y, z });
+    }
     w.position.set(x, y, z); w.rotation.y = ry; w.scale.setScalar(1.08); g.add(w);
     colliders.push({ x, z, r: 1.7, y });
   };
@@ -863,10 +907,13 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   };
   arcRow(0, -4, 28, Math.PI * 0.20, Math.PI * 0.80, 10);           // foreground curved desks like photo bottom
   arcRow(-16, 0, 20, Math.PI * 0.62, Math.PI * 1.28, 7);           // left inner tier
-  arcRow(-22, 2, 27, Math.PI * 0.66, Math.PI * 1.22, 6);           // left outer tier
+  arcRow(-13, 2, 25, Math.PI * 0.66, Math.PI * 1.22, 6);           // left outer tier, dentro struttura
   arcRow(30, -6, 18, Math.PI * 1.15, Math.PI * 1.55, 3);           // right desks under lounge
-  arcRow(-58, 6, 29, -0.25, 0.55, 2, 7.9);                         // balcony level desks
-  arcRow(58, 34, 31, 2.55, 3.15, 2, 8.4);
+  // postazioni balcone sul piano vero del balcone, dentro struttura
+  workstation(-34.5, 7.35, 24.6, 2.2, idx, active[idx]); idx++;
+  workstation(-31.3, 7.35, 19.6, 2.0, idx, active[idx]); idx++;
+  workstation(44, 7.85, 5.3, -2.2, idx, active[idx]); idx++;
+  workstation(36, 7.85, 11, -2.0, idx, active[idx]); idx++;
   while (idx < 30) { workstation(-18 + (idx % 5) * 7, 0, 40 - Math.floor(idx / 5) * 2, Math.PI, idx, active[idx]); idx++; }
   // Bancone curvo continuo primo piano come foto (sotto file PC)
   const counterShape = new THREE.Shape();
@@ -939,8 +986,8 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (const [lx,lz] of [[-1.5,-0.7],[1.5,-0.7],[-1.5,0.7],[1.5,0.7]] as const) poolTable.add(box(M.dark,0.14,0.85,0.14,lx,0.42,lz));
   for (let i=0;i<7;i++) poolTable.add(sph(new THREE.MeshStandardMaterial({color:CLOTH[i%CLOTH.length],roughness:0.25}),0.07,-1+i*0.32,1.1,(i%3-1)*0.3));
   poolTable.position.set(34, 7.85, 8); poolTable.rotation.y = 0.4; g.add(poolTable);
-  const barCounter = cyl(M.wood, 3.2, 1.15, 30, 8.45, -2, 28); g.add(barCounter);
-  for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,8.25,-2+Math.sin(a)*4.1,12)); }
+  const barCounter = cyl(M.wood, 3.2, 1.15, 30, 0.58, -2, 28); g.add(barCounter);
+  for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,0.38,-2+Math.sin(a)*4.1,12)); }
 
   // Agenti veri fuori postazione: camminano, leggono, parlano, guardano.
   // Sono gli stessi agenti delle postazioni accese qui sopra, niente comparse.
@@ -954,7 +1001,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     if (activity === 'walk') {
       const slot = walkN++;
       anim.push((t) => {
-        const a = phase + t * 0.085; // giro ellittico intorno al globo, ~1.2 m/s
+        const a = phase + t * 0.14; // giro ellittico intorno al globo, ~1.25 m/s come i passi
         const px = Math.cos(a) * 8.6, pz = -2.5 + Math.sin(a) * 9.6;
         rig.group.position.set(px, Math.abs(Math.sin(t * 4.6 + phase)) * 0.035, pz);
         rig.group.rotation.y = Math.atan2(-Math.sin(a) * 8.6, Math.cos(a) * 9.6) + Math.PI;
@@ -1007,7 +1054,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       });
     } else if (activity === 'talk') {
       const slot = talkN++;
-      const spots: Array<[number, number, number]> = [[5.6, 4.6, -2.25], [6.9, 3.3, 0.9]];
+      const spots: Array<[number, number, number]> = [[5.6, 4.6, -0.785], [6.9, 3.3, 2.356]]; // si guardano in faccia
       const [px, pz, ry] = spots[slot % spots.length];
       rig.group.position.set(px, 0, pz); rig.group.rotation.y = ry;
       anim.push((t) => {
@@ -1042,10 +1089,59 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i = 0; i < 18; i++) { const a = -0.4 + i * 0.11; const px = -58 + Math.cos(a) * 33, pz = 6 + Math.sin(a) * 33; g.add(sph(i % 2 ? M.leaf : M.leaf2, 0.42, px, 15.15, pz, 1.35, 0.8, 1)); }
   const stream = box(new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }), 5.5, 0.14, 42, 20, 0.1, 2); stream.rotation.y = 0.22; g.add(stream);
   sofaSet(29, 2, -0.7);
+  // Collisioni arredi veri: scaffali, sale vetro (lati), server, bar, biliardo, bancone curvo
+  for (let i = 0; i < (mobile ? 4 : 7); i++) colliders.push({ x: -24 + i * 8, z: 47.5, r: 2.0 });
+  for (const [rx, rz, rw] of [[-30,43,17],[-8,44,15],[14,44,16],[34,42,15],[-38,-38,14],[38,34,13],[-38,24,13],[34,-42,17]] as const) {
+    colliders.push({ x: rx - rw / 2, z: rz, r: 1.1 }, { x: rx + rw / 2, z: rz, r: 1.1 }, { x: rx, z: rz + 4.5, r: 1.4 });
+  }
+  for (let i = 0; i < 6; i++) colliders.push({ x: 33 + i * 1.7, z: 36.5, r: 0.9 });
+  colliders.push({ x: 30, z: -2, r: 3.6 }, { x: 34, z: 8, r: 2.0, y: 7.85 });
+  for (let i = 0; i <= 10; i++) { const a = Math.PI * 0.2 + (i / 10) * Math.PI * 0.6; colliders.push({ x: Math.cos(a) * 28.4, z: -4 + Math.sin(a) * 28.4, r: 1.5 }); }
+  // LOD consumo: dettagli piccoli (libri, penne, tazze, rotelle, tasti...) 
+  // invisibili da lontano, veri da vicino. Taglia draw call senza perdere PC/persone.
+  g.updateMatrixWorld(true);
+  const detailLods: Array<{ obj: THREE.Object3D; pos: THREE.Vector3 }> = [];
+  g.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh || mesh.userData.agentId) return;
+    let anc: THREE.Object3D | null = o; let dynamic = false;
+    while (anc) { if (anc.userData?.dynamic) { dynamic = true; break; } anc = anc.parent; }
+    if (dynamic) return;
+    const mat = mesh.material as THREE.Material;
+    if (mat instanceof THREE.MeshBasicMaterial) return; // schermi/insegne sempre visibili
+    const sc = new THREE.Vector3(); mesh.getWorldScale(sc);
+    if (Math.max(sc.x, sc.y, sc.z) < 0.5) {
+      const pos = new THREE.Vector3(); mesh.getWorldPosition(pos);
+      detailLods.push({ obj: mesh, pos });
+    }
+  });
+  let lastLodCheck = 0;
   return {
     group: g, colliders,
+    clickTargets, agentPositions,
+    setData: (d) => {
+      const ags = d.agents.filter((a) => !a.fired && !a.poweredOff).slice(0, 30);
+      const mkts = d.markets ?? []; const tasks = d.workTasks ?? []; const studs = d.studies ?? [];
+      for (const sc of liveScreens) {
+        const agent = ags[sc.idx];
+        const task = agent ? tasks.find((t) => t.agentId === agent.id && (t.status === 'IN_CORSO' || t.status === 'IN_CODA')) ?? tasks.find((t) => t.agentId === agent.id) : undefined;
+        const market = mkts.length ? mkts[sc.idx % mkts.length] : undefined;
+        const studyCount = agent ? studs.filter((st) => st.agentId === agent.id).length : 0;
+        sc.update(agent, task, market, studyCount, d.mt5Label ?? 'NON COLLEGATO');
+        const set = sideScreenSets.find((x) => x.idx === sc.idx);
+        if (set && set.mats.length === 3) {
+          set.mats[0].map = marketScreenTexture(market, d.mt5Label ?? 'NON COLLEGATO'); set.mats[0].needsUpdate = true;
+          const oldLog = set.mats[2].map; set.mats[2].map = logScreenTexture(agent, task); set.mats[2].needsUpdate = true; oldLog?.dispose();
+        }
+      }
+    },
     update: (t, camPos) => {
-      for (const fn of anim) fn(t);
+      for (const fn of anim) fn(t, camPos);
+      if (camPos && t - lastLodCheck > 0.6) {
+        lastLodCheck = t;
+        for (const d of detailLods) d.obj.visible = camPos.distanceTo(d.pos) < 30;
+        for (const pl of plantLods) { const vis = camPos.distanceTo(pl.pos) < 42; for (const leaf of pl.leaves) leaf.visible = vis; }
+      }
       // Monitor live: typing/cursore/scroll ridisegnati spesso solo vicino
       // alla camera (leggibili), lontano LOD lento. Max 3 canvas per frame.
       const due = liveScreens
@@ -1055,7 +1151,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       let drawn = 0;
       for (const { sc, d } of due) {
         if (d > 24) { sc.nextDraw = t + 4 + (sc.pos.x % 1); continue; }
-        if (drawn >= 3) { sc.nextDraw = t + 0.02; continue; }
+        if (drawn >= (mobile ? 1 : 2)) { sc.nextDraw = t + 0.03; continue; }
         sc.draw(t); drawn++;
         sc.nextDraw = t + sc.interval * (d > 13 ? 3.5 : 1);
       }
