@@ -14,14 +14,14 @@ export interface PhotoSceneRefs {
 const M = {
   white: new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.42, metalness: 0.04 }),
   whiteMatte: new THREE.MeshStandardMaterial({ color: 0xefe9df, roughness: 0.72 }),
-  wood: new THREE.MeshStandardMaterial({ color: 0xb98a5e, roughness: 0.58 }),
-  woodLight: new THREE.MeshStandardMaterial({ color: 0xd7b48c, roughness: 0.62 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0xa97448, roughness: 0.52 }),
+  woodLight: new THREE.MeshStandardMaterial({ color: 0xc68f5a, roughness: 0.55 }),
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.3, metalness: 0.78 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x9fb2bd, roughness: 0.28, metalness: 0.8 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.45, metalness: 0.35 }),
-  glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.18, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }),
+  glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.09, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }),
   glassRail: new THREE.MeshPhysicalMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.28, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }),
-  rock: new THREE.MeshStandardMaterial({ color: 0x6d6a63, roughness: 0.95, flatShading: true }),
+  rock: new THREE.MeshStandardMaterial({ color: 0x8d867c, roughness: 0.95, flatShading: true }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x2e7d46, roughness: 0.85 }),
   leaf2: new THREE.MeshStandardMaterial({ color: 0x4da35e, roughness: 0.85 }),
   trunk: new THREE.MeshStandardMaterial({ color: 0x7a5c40, roughness: 0.9 }),
@@ -69,12 +69,12 @@ function screenTexture(seed: number) {
 }
 function earthTexture() {
   return canvasTex(512, 256, (x) => {
-    const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#1b6fb8'); g.addColorStop(1, '#0b3d75');
+    const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#2a8fd0'); g.addColorStop(1, '#0d4d8a');
     x.fillStyle = g; x.fillRect(0, 0, 512, 256);
     x.fillStyle = '#3f9e57';
     const blob = (cx: number, cy: number, r: number) => { x.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; const rr = r * (0.65 + ((i * 37) % 10) / 18); const px = cx + Math.cos(a) * rr * 1.5, py = cy + Math.sin(a) * rr; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); x.fill(); };
     blob(105, 82, 42); blob(145, 165, 30); blob(275, 78, 48); blob(292, 150, 34); blob(405, 95, 52); blob(430, 180, 24);
-    x.fillStyle = 'rgba(255,255,255,.8)';
+    x.fillStyle = 'rgba(255,255,255,.38)';
     for (let i = 0; i < 46; i++) { x.beginPath(); x.ellipse((i * 83) % 512, (i * 47) % 256, 18 + (i % 5) * 7, 5 + (i % 3) * 3, 0.3, 0, 7); x.fill(); }
   });
 }
@@ -225,14 +225,14 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   let balconyCount = 0;
   const balcony = (cx: number, cz: number, r: number, y: number, start: number, len: number) => {
     balconyCount++;
-    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.55, mobile ? 28 : 44, 1, false, start, len), M.white);
+    const slab = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 1.05, mobile ? 28 : 44, 1, false, start, len), M.white);
     slab.position.set(cx, y, cz); slab.castShadow = slab.receiveShadow = true; g.add(slab);
     const floorTop = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.15, r - 0.15, 0.08, mobile ? 28 : 44, 1, false, start, len), M.woodLight);
-    floorTop.position.set(cx, y + 0.31, cz); floorTop.receiveShadow = true; g.add(floorTop);
+    floorTop.position.set(cx, y + 0.56, cz); floorTop.receiveShadow = true; g.add(floorTop);
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.25, r - 0.25, 1.05, mobile ? 28 : 44, 1, true, start, len), M.glassRail);
-    rail.position.set(cx, y + 0.85, cz); g.add(rail);
+    rail.position.set(cx, y + 1.1, cz); g.add(rail);
     const hand = new THREE.Mesh(new THREE.TorusGeometry(r - 0.25, 0.05, 6, mobile ? 32 : 52, len), M.gold);
-    hand.rotation.x = Math.PI / 2; hand.rotation.z = -start; hand.position.set(cx, y + 1.4, cz); g.add(hand);
+    hand.rotation.x = Math.PI / 2; hand.rotation.z = -start; hand.position.set(cx, y + 1.65, cz); g.add(hand);
     const edge = new THREE.Mesh(new THREE.TorusGeometry(r, 0.09, 6, mobile ? 32 : 52, len), M.gold);
     edge.rotation.x = Math.PI / 2; edge.rotation.z = -start; edge.position.set(cx, y - 0.1, cz); g.add(edge);
   };
@@ -292,11 +292,13 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
 
   // --- Waterfalls, rock walls, koi ponds, bridge ---
   const fallsTex = fallsTexture();
-  const fallsMat = new THREE.MeshBasicMaterial({ map: fallsTex, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+  const fallsMat = new THREE.MeshBasicMaterial({ map: fallsTex, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
   let waterfallCount = 0;
   const waterfall = (x: number, z: number, w: number, h: number, ry: number) => {
     waterfallCount++;
-    const rockWall = box(M.rock, w + 3.5, h + 2, 2.2, x, (h + 2) / 2 - 0.5, z, ry); g.add(rockWall);
+    const rockWall = box(new THREE.MeshStandardMaterial({ color: 0x6f6257, roughness: 1, flatShading: true }), w + 0.8, h + 0.8, 1.2, x, (h + 2) / 2 - 0.5, z, ry); g.add(rockWall);
+    for (let ri = 0; ri < 10; ri++) { const rr = sph(M.rock, 0.45 + (ri % 4) * 0.22, x + Math.cos(ry) * (ri % 5 - 2) * w * 0.22, 0.6 + (ri % 6) * h * 0.15, z - Math.sin(ry) * (ri % 5 - 2) * w * 0.22 + 0.7, 1.3, 0.85, 1); rr.rotation.set(ri, ri * 1.3, ri * 0.7); g.add(rr); }
+    const foam = cyl(new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0.75 }), w * 0.42, 0.08, x + Math.sin(ry) * 2.2, 0.32, z + Math.cos(ry) * 2.2, 22); foam.scale.z *= 0.55; g.add(foam);
     const fall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), fallsMat);
     fall.position.set(x + Math.sin(ry) * 1.25, h / 2 + 0.4, z + Math.cos(ry) * 1.25); fall.rotation.y = ry; g.add(fall);
     const pond = cyl(new THREE.MeshPhysicalMaterial({ color: 0x2e8fa8, transparent: true, opacity: 0.82, roughness: 0.08, clearcoat: 1 }), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
@@ -310,35 +312,44 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       anim.push((t) => { koi.position.x = pond.position.x + Math.sin(t * 0.35 + i * 2.4) * w * 0.48; koi.rotation.y = Math.cos(t * 0.35 + i * 2.4) * 1.2; });
     }
   };
-  waterfall(-26, -6, 7, 13, Math.PI / 2.4);
-  waterfall(-8, 22, 6, 10, 0.35);
-  waterfall(30, -22, 5.5, 9, -Math.PI / 2.6);
+  waterfall(13, -24, 8, 15, 0.25);
+  waterfall(19, -8, 7, 11, 0.35);
+  waterfall(24, 8, 6.5, 8, 0.45);
   anim.push((t) => { fallsTex.offset.y = -(t * 0.55 % 1); });
   // wooden bridge over central pond
   const bridge = new THREE.Group();
   for (let i = 0; i < 9; i++) bridge.add(box(M.wood, 2.4, 0.16, 0.95, 0, Math.sin(i / 8 * Math.PI) * 0.75, -4 + i));
   for (const s of [-1, 1]) bridge.add(box(M.wood, 0.12, 0.12, 8.6, 1.15 * s, 1.05, 0));
-  bridge.position.set(-4.5, 0.25, 27); bridge.rotation.y = 0.35; g.add(bridge);
+  bridge.position.set(18, 0.25, 20); bridge.rotation.y = 0.9; g.add(bridge);
   // rocks + tropical plants (instanced)
   const rockInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.7, 0), M.rock, mobile ? 36 : 70);
   for (let i = 0; i < rockInst.count; i++) {
     const a = i * 2.399; const zone = i % 3;
-    const cx = zone === 0 ? -20 : zone === 1 ? -3 : 25; const cz = zone === 0 ? -2 : zone === 1 ? 26 : -18;
+    const cx = zone === 0 ? 14 : zone === 1 ? 20 : 26; const cz = zone === 0 ? -16 : zone === 1 ? 2 : 18;
     dummy.position.set(cx + Math.cos(a) * (4 + (i % 7)), 0.3, cz + Math.sin(a) * (3 + (i % 5)));
-    dummy.rotation.set(i, i * 1.7, i * 0.6); const s = 0.5 + (i % 5) * 0.35; dummy.scale.set(s, s * 0.75, s);
+    dummy.rotation.set(i, i * 1.7, i * 0.6); const s = 0.32 + (i % 5) * 0.22; dummy.scale.set(s, s * 0.75, s);
     dummy.updateMatrix(); rockInst.setMatrixAt(i, dummy.matrix);
   }
   dummy.scale.set(1, 1, 1); rockInst.castShadow = true; g.add(rockInst);
   const plant = (x: number, z: number, s = 1) => {
     const p = new THREE.Group();
-    p.add(cyl(M.trunk, 0.09 * s, 1.5 * s, 0, 0.75 * s, 0, 8));
-    for (let i = 0; i < (mobile ? 5 : 8); i++) {
-      const leaf = sph(i % 2 ? M.leaf : M.leaf2, 0.55 * s, Math.cos(i * 2.4) * 0.55 * s, (1.6 + (i % 3) * 0.28) * s, Math.sin(i * 2.4) * 0.55 * s, 1.5, 0.32, 0.55);
-      leaf.rotation.y = -i * 2.4; leaf.rotation.z = 0.45; p.add(leaf);
+    // palma vera: tronco segmentato inclinato + fronde lunghe cadenti
+    let px = 0; const lean = 0.16 * s;
+    for (let i = 0; i < 5; i++) { const seg = cyl(M.trunk, (0.13 - i * 0.014) * s, 0.85 * s, px, (0.42 + i * 0.8) * s, 0, 8); seg.rotation.z = -0.1; p.add(seg); px += lean * 0.55; }
+    const topY = 4.35 * s;
+    for (let i = 0; i < (mobile ? 7 : 11); i++) {
+      const a = i / (mobile ? 7 : 11) * Math.PI * 2;
+      for (let j = 0; j < 3; j++) {
+        const d = (0.55 + j * 0.75) * s;
+        const leaf = sph(j % 2 ? M.leaf : M.leaf2, 0.5 * s, px + Math.cos(a) * d, topY + (0.42 - j * j * 0.22) * s, Math.sin(a) * d, 1.9 - j * 0.35, 0.1, 0.34);
+        leaf.rotation.y = -a; leaf.rotation.z = Math.cos(a) * (0.25 + j * 0.3); leaf.rotation.x = -Math.sin(a) * (0.25 + j * 0.3);
+        p.add(leaf);
+      }
     }
+    p.add(sph(M.trunk, 0.16 * s, px, topY - 0.12 * s, 0));
     p.position.set(x, 0, z); g.add(p);
   };
-  const plantSpots: Array<[number, number, number]> = [[-34, -24, 1.5], [-30, 14, 1.3], [-16, 32, 1.4], [4, 34, 1.2], [24, 8, 1.4], [36, -8, 1.5], [38, 30, 1.3], [-38, 36, 1.4], [12, -36, 1.3], [-14, -34, 1.4], [40, -30, 1.2], [-40, -34, 1.3]];
+  const plantSpots: Array<[number, number, number]> = [[-34, -24, 1.2], [-32, 10, 1.0], [-24, 30, 0.9], [30, 30, 0.9], [28, 2, 1.1], [36, -14, 1.2], [38, 24, 1.0], [-38, 32, 1.0], [12, -36, 1.1], [-14, -34, 1.1], [40, -30, 1.0], [-40, -34, 1.0]];
   plantSpots.slice(0, mobile ? 8 : 12).forEach(([x, z, s]) => plant(x, z, s));
 
   // --- Glass pods ---
@@ -358,7 +369,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     rim.rotation.x = Math.PI / 2; rim.position.set(x, y + r * 0.42, z); g.add(rim);
     if (y < 1) colliders.push({ x, z, r: r * 0.95 });
   };
-  pod(24, 0.15, -6, 4.2); pod(33, 0.15, 6, 3.6); pod(18, 7.9, 30, 3.4); pod(-24, 14.4, 18, 3.2);
+  pod(-11, 0.15, 7, 3.8); pod(-17, 0.15, -6, 3.3); pod(7, 0.15, 11, 3.1); pod(-24, 14.4, 18, 3.2);
 
   // --- Pool + lounge right side ---
   const poolDeck = box(M.woodLight, 20, 0.5, 11, 31, 0.25, -30); g.add(poolDeck);
@@ -384,49 +395,52 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i = 0; i < 5; i++) g.add(cyl(M.dark, 0.34, 0.85, 32.6 + i * 1.8, 0.43, 42.4, 12));
 
   // --- Central holographic Earth globe + plaza ring + sign ---
-  const plaza = cyl(M.whiteMatte, 13.5, 0.24, 0, 0.12, -2, 44); g.add(plaza);
-  const goldRing = new THREE.Mesh(new THREE.TorusGeometry(13.5, 0.14, 8, 64), M.gold);
-  goldRing.rotation.x = Math.PI / 2; goldRing.position.set(0, 0.28, -2); g.add(goldRing);
-  const globe = new THREE.Group(); globe.position.set(0, 6.4, -2);
-  const earth = new THREE.Mesh(new THREE.SphereGeometry(4.6, mobile ? 32 : 48, mobile ? 22 : 32),
-    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x0a2c50, emissiveIntensity: 0.55 }));
+  const plaza = cyl(M.whiteMatte, 15.5, 0.24, 0, 0.12, -2, 48); plaza.scale.z = 15.5 * 2 * 0.78; g.add(plaza);
+  const woodOval = cyl(M.wood, 35, 0.14, 0, 0.07, 4, 56); woodOval.scale.z = 35 * 2 * 0.72; woodOval.receiveShadow = true; g.add(woodOval);
+  const creamOval = cyl(M.whiteMatte, 19, 0.09, 0, 0.07, 0, 52); creamOval.scale.z = 19 * 2 * 0.74; creamOval.receiveShadow = true; g.add(creamOval);
+  for (const rr of [19, 35]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.09, 6, 72), M.gold); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.74, 1); ring.position.set(0, 0.16, rr === 34 ? 4 : 0); g.add(ring); }
+  const goldRing = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.14, 8, 64), M.gold);
+  goldRing.rotation.x = Math.PI / 2; goldRing.scale.set(1, 0.78, 1); goldRing.position.set(0, 0.28, -2); g.add(goldRing);
+  const globe = new THREE.Group(); globe.position.set(0, 5.0, -2);
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(3.15, mobile ? 32 : 48, mobile ? 22 : 32),
+    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.85, transparent: true, opacity: 0.94 }));
   globe.add(earth);
-  const wire = new THREE.Mesh(new THREE.SphereGeometry(4.85, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0x6fd3ff, wireframe: true, transparent: true, opacity: 0.22 }));
+  const wire = new THREE.Mesh(new THREE.SphereGeometry(3.35, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x6fd3ff, wireframe: true, transparent: true, opacity: 0.07 }));
   globe.add(wire);
-  const orbit = new THREE.Mesh(new THREE.TorusGeometry(5.9, 0.05, 6, 64),
+  const orbit = new THREE.Mesh(new THREE.TorusGeometry(4.1, 0.05, 6, 64),
     new THREE.MeshBasicMaterial({ color: 0xf3d27a, transparent: true, opacity: 0.8 }));
   orbit.rotation.x = Math.PI / 2.35; globe.add(orbit);
   g.add(globe);
   g.add(cyl(M.dark, 2.6, 0.7, 0, 0.6, -2, 30));
   g.add(cyl(M.gold, 2.85, 0.18, 0, 1.02, -2, 30));
   colliders.push({ x: 0, z: -2, r: 4.2 });
-  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; globe.position.y = 6.4 + Math.sin(t * 0.8) * 0.18; });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(26, 3.25), new THREE.MeshBasicMaterial({ map: signTexture() }));
-  sign.position.set(0, 13.5, 12.5); sign.rotation.y = Math.PI; g.add(sign);
-  g.add(box(M.dark, 26.4, 3.6, 0.25, 0, 13.5, 12.75));
+  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; globe.position.y = 5.0 + Math.sin(t * 0.8) * 0.15; });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), new THREE.MeshBasicMaterial({ map: signTexture() }));
+  sign.position.set(-13, 5.2, -25.8); sign.rotation.y = 0.18; g.add(sign);
+  const signBack = box(M.dark, 15.4, 2.2, 0.25, -13, 5.2, -26.05); signBack.rotation.y = 0.18; g.add(signBack);
 
   // --- Curved desks + PC monitors + 30 seated agents ---
   let deskCount = 0;
   const workstation = (x: number, y: number, z: number, ry: number, idx: number, agent?: Agent) => {
     deskCount++;
     const w = new THREE.Group();
-    const top = box(M.white, 2.5, 0.12, 1.05, 0, 0.78, 0); w.add(top);
-    w.add(box(M.woodLight, 2.5, 0.72, 0.1, 0, 0.4, 0.48));
-    for (const s of [-1, 1]) w.add(box(M.white, 0.1, 0.74, 0.95, 1.18 * s, 0.39, 0));
+    const top = box(M.white, 3.1, 0.14, 1.25, 0, 0.78, 0); w.add(top);
+    w.add(box(M.woodLight, 3.1, 0.72, 0.1, 0, 0.4, 0.58));
+    for (const s of [-1, 1]) w.add(box(M.white, 0.1, 0.74, 1.15, 1.48 * s, 0.39, 0));
     const task = agent ? workTasks.find((t) => t.agentId === agent.id && (t.status === 'IN_CORSO' || t.status === 'IN_CODA')) ?? workTasks.find((t) => t.agentId === agent.id) : undefined;
     const market = markets.length ? markets[idx % markets.length] : undefined;
     const agentScreen = new THREE.MeshBasicMaterial({ map: agentScreenTexture(agent, idx, task, market, agent ? studies.filter((st) => st.agentId === agent.id).length : 0, opts.mt5Label ?? 'NON COLLEGATO') });
     const monCount = mobile ? 2 : 3;
     for (let i = 0; i < monCount; i++) {
-      const mx = (i - (monCount - 1) / 2) * 0.82;
+      const mx = (i - (monCount - 1) / 2) * 1.0;
       const center = i === Math.floor(monCount / 2);
       const mon = new THREE.Group();
-      mon.add(box(M.dark, center ? 0.92 : 0.72, center ? 0.56 : 0.46, 0.05, 0, 0, 0));
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(center ? 0.86 : 0.66, center ? 0.5 : 0.4), center ? agentScreen : screens[(idx + i) % screens.length]);
+      mon.add(box(M.dark, center ? 1.28 : 0.98, center ? 0.78 : 0.62, 0.05, 0, 0, 0));
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(center ? 1.2 : 0.9, center ? 0.7 : 0.54), center ? agentScreen : screens[(idx + i) % screens.length]);
       scr.position.z = 0.032; mon.add(scr);
       mon.add(box(M.dark, 0.08, 0.3, 0.08, 0, -0.36, -0.04));
-      mon.position.set(mx, 1.28, -0.32); mon.rotation.y = -mx * 0.32; w.add(mon);
+      mon.position.set(mx, 1.38, -0.38); mon.rotation.y = -mx * 0.32; w.add(mon);
     }
     w.add(box(M.dark, 0.95, 0.04, 0.34, 0, 0.86, 0.18)); // keyboard
     w.add(sph(M.dark, 0.055, 0.68, 0.88, 0.2, 0.8, 0.45, 1.25)); // mouse
@@ -440,7 +454,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
     const statusLight = sph(new THREE.MeshBasicMaterial({ color: task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12 }), 0.045, 1.45, 0.86, -0.05);
     w.add(statusLight);
-    const person = seatedAgent(idx, mobile ? undefined : agent ? `${agent.name} · ${nexusAssignment(idx).modelLabel}` : undefined);
+    const person = seatedAgent(idx, undefined);
     person.position.set(0, 0, 0.95);
     if (agent?.status === 'pausa' || agent?.status === 'riunione' || task?.kind === 'COLLABORAZIONE') {
       person.position.set(1.85, 0.18, 0.75); person.rotation.y = -0.7; // in piedi vicino postazione: stato reale riunione/pausa/collaborazione
@@ -453,10 +467,10 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       const speed = working ? 9 : 2.2; const amp = working ? 0.16 : 0.04;
       arms.forEach((a, ai) => { a.rotation.x = Math.sin(t * speed + idx * 1.7 + ai * Math.PI) * amp; a.position.y = 1.14 + Math.abs(Math.sin(t * speed * 0.5 + ai)) * (working ? 0.02 : 0.005); });
       if (headMesh) headMesh.rotation.y = Math.sin(t * 0.7 + idx * 2.1) * 0.28;
-      statusLight.scale.setScalar(1 + Math.sin(t * 3 + idx) * 0.18);
+      statusLight.scale.setScalar(0.09 * (1 + Math.sin(t * 3 + idx) * 0.25));
     });
     if (agent) w.traverse((o) => { o.userData.agentId = agent.id; });
-    w.position.set(x, y, z); w.rotation.y = ry; g.add(w);
+    w.position.set(x, y, z); w.rotation.y = ry; w.scale.setScalar(1.22); g.add(w);
     colliders.push({ x, z, r: 1.7, y });
   };
   const active = agents.filter((a) => !a.fired && !a.poweredOff).slice(0, 30);
@@ -470,13 +484,22 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       workstation(x, y, z, ry, idx, active[idx]);
     }
   };
-  arcRow(0, -2, 17.5, Math.PI * 0.12, Math.PI * 0.88, 8);          // ring around globe (back side)
-  arcRow(-30, 2, 20, -0.9, 0.75, 7);                               // left curved rows
-  arcRow(-34, 6, 27, -0.75, 0.6, 6);
-  arcRow(34, 2, 21, Math.PI - 0.8, Math.PI + 0.65, 5);            // right rows
-  arcRow(-58, 6, 29, -0.25, 0.55, 2, 7.35);                        // balcony level desks
-  arcRow(58, 34, 31, 2.55, 3.15, 2, 7.85);
+  arcRow(0, -4, 31, Math.PI * 0.20, Math.PI * 0.80, 10);           // foreground curved desks like photo bottom
+  arcRow(-16, 0, 20, Math.PI * 0.62, Math.PI * 1.28, 7);           // left inner tier
+  arcRow(-22, 2, 27, Math.PI * 0.66, Math.PI * 1.22, 6);           // left outer tier
+  arcRow(30, -6, 18, Math.PI * 1.15, Math.PI * 1.55, 3);           // right desks under lounge
+  arcRow(-58, 6, 29, -0.25, 0.55, 2, 7.9);                         // balcony level desks
+  arcRow(58, 34, 31, 2.55, 3.15, 2, 8.4);
   while (idx < 30) { workstation(-18 + (idx % 5) * 7, 0, 40 - Math.floor(idx / 5) * 2, Math.PI, idx, active[idx]); idx++; }
+  // File PC extra come foto (postazioni accese, agenti restano 30 veri)
+  let extra = 0;
+  const extraRow = (cx: number, cz: number, r: number, a0: number, a1: number, n: number, y = 0) => {
+    for (let i = 0; i < n; i++, extra++) { const a = a0 + (a1 - a0) * (n === 1 ? 0.5 : i / (n - 1)); const x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; workstation(x, y, z, Math.atan2(cx - x, cz - z) + Math.PI, 40 + extra, undefined); }
+  };
+  extraRow(0, -4, 25.5, Math.PI * 0.24, Math.PI * 0.76, 8);
+  extraRow(-16, 0, 14.5, Math.PI * 0.68, Math.PI * 1.2, 6);
+  extraRow(-58, 6, 29, -0.35, 0.65, 5, 7.9);
+  extraRow(58, 34, 31, 2.45, 3.25, 4, 8.4);
 
   // bookshelves / academy back wall
   for (let i = 0; i < (mobile ? 4 : 7); i++) {
@@ -492,9 +515,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // --- Sale funzionali firmate: Academy, Biblioteca, MT5, Quant, Server,
   // Cinema, Bar/Ristorante, Directors, Research. Ambienti aperti navigabili,
   // arredi reali semplici e insegne leggibili, non stanze decorative chiuse.
-  const roomSign = (text: string, x: number, y: number, z: number, ry = Math.PI) => {
+  const roomSign = (text: string, x: number, y: number, z: number, ry = 0) => {
     const tex = canvasTex(768, 96, (c) => { c.fillStyle = '#10233c'; c.fillRect(0,0,768,96); c.fillStyle = '#f3d27a'; c.font = 'bold 38px sans-serif'; c.textAlign='center'; c.fillText(text,384,62); });
-    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(9, 1.125), new THREE.MeshBasicMaterial({ map: tex }));
+    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(11, 1.375), new THREE.MeshBasicMaterial({ map: tex }));
     signMesh.position.set(x,y,z); signMesh.rotation.y = ry; g.add(signMesh);
   };
   const roomFrame = (label: string, x: number, z: number, w: number, d: number, ry = 0) => {
@@ -505,7 +528,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     room.add(box(M.glassRail, 0.08, 3.1, d, w/2, 1.65, 0));
     room.add(box(M.gold, w, 0.12, 0.12, 0, 3.25, d/2));
     room.position.set(x,0,z); room.rotation.y = ry; g.add(room);
-    roomSign(label, x, 3.9, z + Math.cos(ry)*(d/2+0.15), Math.PI + ry);
+    roomSign(label, x, 3.9, z + Math.cos(ry)*(d/2+0.15), ry);
     colliders.push({ x: x-w/2, z, r: 0.7 }, { x: x+w/2, z, r: 0.7 });
   };
   roomFrame('AI RESEARCH ACADEMY', -30, 43, 17, 9);
@@ -530,12 +553,11 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i=0;i<(mobile?8:16);i++){ const x=-72+i*9.5; plant(x,-56-(i%3)*2,1.7); }
 
   // Insegne foto padrone + lounge biliardo/bar (MT5 onesto NON COLLEGATO)
-  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -30, 15.2, 18, Math.PI);
-  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 30, 16.2, 18, Math.PI);
-  roomSign('RISK & COMPLIANCE', 34, 9.2, 26, Math.PI);
-  roomSign('DATA ANALYSIS', 38, 5.2, 30, Math.PI);
-  roomSign('CENTRAMIND', -14, 6.2, 14, Math.PI);
-  roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 14, 6.2, 14, Math.PI);
+  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -27, 14.6, 4);
+  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 27, 15.6, 8);
+  roomSign('RISK & COMPLIANCE', 30, 8.6, 16);
+  roomSign('DATA ANALYSIS', 34, 4.6, 24);
+  roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 3, 5.2, -25.8);
   const poolTable = new THREE.Group();
   poolTable.add(box(M.wood, 3.4, 0.25, 1.8, 0, 0.85, 0));
   poolTable.add(box(new THREE.MeshStandardMaterial({ color: 0x0b7a4b, roughness: 0.9 }), 3.1, 0.08, 1.5, 0, 1.0, 0));
@@ -545,6 +567,20 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const barCounter = cyl(M.wood, 3.2, 1.15, 30, 8.45, -2, 28); g.add(barCounter);
   for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,8.25,-2+Math.sin(a)*4.1,12)); }
 
+  // Persone in piedi atrio (proporzioni reali) + piante balconi + ruscello
+  const standing = (x: number, z: number, ry: number, i: number) => {
+    const p = new THREE.Group(); const cloth = new THREE.MeshStandardMaterial({ color: CLOTH[i % CLOTH.length], roughness: 0.8 });
+    const skin = new THREE.MeshStandardMaterial({ color: SKIN[i % SKIN.length], roughness: 0.62 });
+    for (const sd of [-1, 1]) { p.add(cyl(cloth, 0.07, 0.82, 0.11 * sd, 0.41, 0)); p.add(box(M.dark, 0.11, 0.07, 0.28, 0.11 * sd, 0.04, -0.05)); const arm = cyl(cloth, 0.05, 0.62, 0.3 * sd, 1.08, 0); arm.rotation.z = 0.18 * sd; p.add(arm); }
+    const torso = cyl(cloth, 0.2, 0.68, 0, 1.16, 0, 16); torso.scale.z = 0.72; p.add(torso);
+    p.add(sph(skin, 0.135, 0, 1.72, 0, 0.92, 1.12, 0.98));
+    p.add(sph(new THREE.MeshStandardMaterial({ color: HAIR[i % HAIR.length], roughness: 0.9 }), 0.142, 0, 1.78, 0.03, 0.96, 0.82, 1));
+    p.position.set(x, 0, z); p.rotation.y = ry; g.add(p);
+  };
+  standing(-5, 14, 0.4, 1); standing(-3.4, 14.6, -0.5, 2); standing(11, 2, 2.6, 3); standing(-19, 12, 1.1, 4); standing(14, -14, -0.8, 5);
+  for (let i = 0; i < 18; i++) { const a = -0.4 + i * 0.11; const px = -58 + Math.cos(a) * 33, pz = 6 + Math.sin(a) * 33; g.add(sph(i % 2 ? M.leaf : M.leaf2, 0.55, px, 15.4, pz, 1.5, 0.65, 1)); }
+  const stream = box(new THREE.MeshPhysicalMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.06, clearcoat: 1 }), 5.5, 0.14, 42, 20, 0.1, 2); stream.rotation.y = 0.22; g.add(stream);
+  sofaSet(29, 2, -0.7);
   return {
     group: g, colliders,
     update: (t) => { for (const fn of anim) fn(t); },

@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { sanitizeConfig } from './src/shared/riskEngine.js';
+import { sanitizeConfig } from './src/shared/riskEngine';
 import {
   appendAgentMemory,
   appendAuditLog,
@@ -10,12 +10,12 @@ import {
   getPersistenceStatus,
   initPersistence,
   saveDb,
-} from './server/db.js';
-import { activeAiProvider, aiProviderDiagnostics, aiProvidersStatus, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply, testAiProviders } from './server/aiEngine.js';
-import { masterAuditRows, memoryLevels, premiumRewards, riskPolicy } from './server/masterAudit.js';
-import { researchConnectorStatus, searchResearchSources } from './server/researchConnectors.js';
-import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary.js';
-import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine.js';
+} from './server/db';
+import { activeAiProvider, aiProviderDiagnostics, aiProvidersStatus, isGeminiConfigured, isNvidiaConfigured, nvidiaStatus, runOwnerChatReply, testAiProviders } from './server/aiEngine';
+import { masterAuditRows, memoryLevels, premiumRewards, riskPolicy } from './server/masterAudit';
+import { researchConnectorStatus, searchResearchSources } from './server/researchConnectors';
+import { REAL_LIBRARY_CATALOG } from './src/shared/rosterAndLibrary';
+import { buildRagCorpus, describeAgentWorkstationTool, retrieveRelevantKnowledge } from './src/shared/ragEngine';
 import {
   buildErrorAudit30dReport,
   buildFullIntelligenceReport,
@@ -33,24 +33,24 @@ import {
   serializeOfficeState,
   testMt5BridgeConnection,
   closeAllMt5BridgePositions,
-} from './server/tradingEngine.js';
-import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity.js';
-import { executeChatTask, parseChatTask } from './server/chatTasks.js';
-import { enqueueWorkTask, processWorkQueue, seedWorkQueue, workQueueSummary } from './server/workQueue.js';
-import type { BacktestStrategyKey } from './src/shared/indicators.js';
+} from './server/tradingEngine';
+import { calculateMt5LotSize, evaluateProfitLoungeAccess } from './src/shared/intelligenceCity';
+import { executeChatTask, parseChatTask } from './server/chatTasks';
+import { enqueueWorkTask, processWorkQueue, seedWorkQueue, workQueueSummary } from './server/workQueue';
+import type { BacktestStrategyKey } from './src/shared/indicators';
 import {
   applyDirectiveToAgents,
   buildAgentAckReply,
   isAdminOnlyChatDirective,
   parseOwnerDirective,
-} from './src/shared/ownerDirectives.js';
+} from './src/shared/ownerDirectives';
 import {
   CHAT_RATE_LIMIT_PER_MINUTE,
   FixedWindowRateLimiter,
   POST_RATE_LIMIT_PER_MINUTE,
   classifyApiPost,
   isOwnerAuthorized,
-} from './server/apiAccess.js';
+} from './server/apiAccess';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const isProd = process.env.NODE_ENV === 'production';
