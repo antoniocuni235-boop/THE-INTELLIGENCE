@@ -1,0 +1,76 @@
+name: nexus-9provider4
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Patch Nexus 9 provider scena 502
+        run: |
+          python3 - <<'PY'
+          import re,pathlib
+          def rw(p,fn):
+              t=pathlib.Path(p).read_text(); n=fn(t); assert n!=t,p; pathlib.Path(p).write_text(n); print('patched',p)
+          def f_nexus(t):
+              add="""  { id: 'gemini', label: 'Gemini (Google)', model: 'gemini-helium', job: 'verifica web/fonti, foto mare reale, academy/cinema contenuti' },
+            { id: 'github-models', label: 'Microsoft GitHub Models', model: 'openai/gpt-4.1-mini', job: 'codice/revisione PC monitor, sicurezza, test' },
+            { id: 'mistral', label: 'Mistral AI', model: 'mistral-small-latest', job: 'codice EU multilingue, biblioteca/bar contenuti' },
+            { id: 'cohere', label: 'Cohere', model: 'command-a-03-2025', job: 'RAG memoria agenti, ricerca documenti, collaborazione' },
+            { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat', job: 'ragionamento costi/limiti, sala server, ottimizzazione LOD' },
+          """
+              return t.replace('] as const;',add+'] as const;',1)
+          rw('src/shared/nexusAurelia.ts',f_nexus)
+          def f_ai(t):
+              if 'runInternalProviderTests' in t: return t+'\n'
+              return t+"""
+
+          // Test provider interno: usa solo env server, nessun token esposto, cache per processo.
+          let internalProviderTestPromise: Promise<AiProviderDiagnostic[]> | null = null;
+          export function runInternalProviderTests(): Promise<AiProviderDiagnostic[]> {
+            if (!internalProviderTestPromise) internalProviderTestPromise = testAiProviders().catch(() => aiProviderDiagnostics());
+            return internalProviderTestPromise;
+          }
+          if (process.env.AUTO_PROVIDER_TEST !== '0' && aiProviders().some(p => p.configured)) {
+            const timer = setTimeout(() => { void runInternalProviderTests(); }, 12000);
+            (timer as unknown as { unref?: () => void }).unref?.();
+          }
+          """
+          rw('server/aiEngine.ts',f_ai)
+          def f_api(t):
+              old='  return fetch(`${API_BASE}${path}`, { ...init, headers });'
+              new="""  const method = (init.method || 'GET').toUpperCase();
+            let lastError: unknown = null;
+            for (let attempt = 0; attempt < (method === 'GET' ? 4 : 1); attempt++) {
+              try {
+                const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+                if (method === 'GET' && [502, 503, 504].includes(res.status) && attempt < 3) { await new Promise(r => setTimeout(r, 2000 * (attempt + 1) * (attempt + 1))); continue; }
+                return res;
+              } catch (e) { lastError = e; if (method !== 'GET' || attempt >= 3) throw e; await new Promise(r => setTimeout(r, 2000 * (attempt + 1))); }
+            }
+            throw lastError instanceof Error ? lastError : new Error('HTTP 502');"""
+              return t.replace(old,new,1)
+          rw('src/api.ts',f_api)
+          def f_scene(t):
+              t=t.replace('renderer.toneMappingExposure = 1.25;','renderer.toneMappingExposure = 1.42; // Nexus luce foto mare, LOD pixelRatio limitato')
+              t=re.sub(r'renderer\.setPixelRatio\(Math\.min\(window\.devicePixelRatio, [0-9.]+\)\);','renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));',t)
+              return t
+          rw('src/components/Office3DScene.tsx',f_scene)
+          PY
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsx --test src/shared/nexusAurelia.test.ts server/aiEngine.test.ts server/apiTeam.test.ts server/workQueue.test.ts server/masterAudit.test.ts
+      - run: npm run build
+      - name: Commit
+        run: |
+          rm .github/workflows/nexus-9provider.yml .github/workflows/nexus-9provider2.yml .github/workflows/nexus-9provider3.yml .github/workflows/nexus-9provider4.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m "feat: Nexus 9 provider orchestra scene 502 retry"
+          git push
