@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Agent, AgentWorkTask, MarketSnapshot, PaperTrade, StudyRecord } from '../shared/types';
 import { STAIR_FLIGHTS, WALKWAYS, STEP_TREAD, nexusAssignment } from '../shared/nexusAurelia';
+import { makeWaterMaterial, waterClock } from './waterShader';
 
 // Centramind photo scene inside the 90x100x36 m shell. Procedural Three.js,
 // shared geometries/materials + instancing for repeated items, LOD on mobile.
@@ -22,8 +23,8 @@ const M = {
   gold: new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.3, metalness: 0.78 }),
   steel: new THREE.MeshStandardMaterial({ color: 0x9fb2bd, roughness: 0.28, metalness: 0.8 }),
   dark: new THREE.MeshStandardMaterial({ color: 0x1c2733, roughness: 0.45, metalness: 0.35 }),
-  glass: new THREE.MeshStandardMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.09, roughness: 0.06, metalness: 0, side: THREE.DoubleSide, depthWrite: false }),
-  glassRail: new THREE.MeshStandardMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.28, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false }),
+  glass: new THREE.MeshStandardMaterial({ color: 0xbfe8f5, transparent: true, opacity: 0.10, roughness: 0.04, metalness: 0.1, envMapIntensity: 1.6, side: THREE.DoubleSide, depthWrite: false }),
+  glassRail: new THREE.MeshStandardMaterial({ color: 0xcfeef7, transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, envMapIntensity: 1.4, side: THREE.DoubleSide, depthWrite: false }),
   rock: new THREE.MeshStandardMaterial({ color: 0x8d867c, roughness: 0.95, flatShading: true }),
   leaf: new THREE.MeshStandardMaterial({ color: 0x1f6b38, roughness: 0.9 }),
   leaf2: new THREE.MeshStandardMaterial({ color: 0x4da35e, roughness: 0.85 }),
@@ -619,7 +620,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     fall.position.set(x + Math.sin(ry) * 2.1, h / 2 + 0.4, z + Math.cos(ry) * 2.1); fall.rotation.y = ry; g.add(fall);
     const fall2 = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, h * 0.92), fallsMat);
     fall2.position.set(x + Math.sin(ry) * 2.45, h / 2 + 0.3, z + Math.cos(ry) * 2.45); fall2.rotation.y = ry + 0.12; g.add(fall2);
-    const pond = cyl(new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
+    const pond = cyl(makeWaterMaterial(0.5, 0.5), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
     pond.scale.z *= 0.62; g.add(pond);
     colliders.push({ x: pond.position.x, z: pond.position.z, r: w * 0.72 });
     // koi
@@ -695,9 +696,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
 
   // --- Pool + lounge right side ---
   const poolDeck = box(M.woodLight, 20, 0.5, 11, 31, 0.25, -30); g.add(poolDeck);
-  const poolWater = box(new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }), 17.5, 0.32, 8.4, 31, 0.56, -30);
+  const poolWater = box(makeWaterMaterial(0.5, 0.5, 0x0a6d8f, 0x3fc3d4), 17.5, 0.32, 8.4, 31, 0.56, -30);
+  poolWater.castShadow = false;
   g.add(poolWater);
-  anim.push((t) => { (poolWater.material as THREE.MeshPhysicalMaterial).opacity = 0.82 + Math.sin(t * 1.6) * 0.05; });
   colliders.push({ x: 31, z: -30, r: 7.5 });
   for (let i = 0; i < 4; i++) {
     g.add(box(M.sofa, 2.1, 0.35, 0.85, 23.5 + i * 4.6, 0.72, -37.2));
@@ -1087,7 +1088,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     g.add(rig.group);
   }
   for (let i = 0; i < 18; i++) { const a = -0.4 + i * 0.11; const px = -58 + Math.cos(a) * 33, pz = 6 + Math.sin(a) * 33; g.add(sph(i % 2 ? M.leaf : M.leaf2, 0.42, px, 15.15, pz, 1.35, 0.8, 1)); }
-  const stream = box(new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }), 5.5, 0.14, 42, 20, 0.1, 2); stream.rotation.y = 0.22; g.add(stream);
+  const stream = box(makeWaterMaterial(0.5, 0.5), 5.5, 0.14, 42, 20, 0.1, 2); stream.castShadow = false; stream.rotation.y = 0.22; g.add(stream);
   sofaSet(29, 2, -0.7);
   // Collisioni arredi veri: scaffali, sale vetro (lati), server, bar, biliardo, bancone curvo
   for (let i = 0; i < (mobile ? 4 : 7); i++) colliders.push({ x: -24 + i * 8, z: 47.5, r: 2.0 });
@@ -1136,6 +1137,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       }
     },
     update: (t, camPos) => {
+      waterClock.value = t; // one clock for pool/ponds/stream shader
       for (const fn of anim) fn(t, camPos);
       if (camPos && t - lastLodCheck > 0.6) {
         lastLodCheck = t;

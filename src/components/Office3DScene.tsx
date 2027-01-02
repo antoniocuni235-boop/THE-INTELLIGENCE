@@ -5,6 +5,8 @@ import { FLAT_SHELL } from '../shared/flatShell';
 import { buildOwnerCharacter } from './ownerWalkCity';
 import { buildPhotoScene } from './photoScene';
 import { resolveGroundY, stairBlockAt } from '../shared/nexusAurelia';
+import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
+import { officeAudio } from './officeAudio';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -15,9 +17,9 @@ interface Office3DSceneProps {
   onClearFocusAgent?: () => void; onSelectAgent: (agent: Agent) => void; fullHeight?: boolean;
 }
 
-function marbleTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 1024;
-  const x = c.getContext('2d')!;
+function marbleTexture(size = 1024) {
+  const c = document.createElement('canvas'); c.width = c.height = size; const k = size / 1024;
+  const x = c.getContext('2d')!; x.scale(k, k);
   x.fillStyle = '#d9d5cc'; x.fillRect(0, 0, 1024, 1024);
   for (let i = 0; i < 240; i++) {
     x.strokeStyle = `rgba(${70+Math.random()*50},${72+Math.random()*45},${78+Math.random()*40},${0.08 + Math.random() * 0.28})`;
@@ -72,8 +74,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     camera.fov = portrait ? 72 : 62; camera.updateProjectionMatrix();
     camera.position.set(0, 3.4, 46); // dietro il padrone, guarda la vetrata a 88 m
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, portrait ? 1 : 1.35));
+    const quality = qualityProfile(portrait); // phone: 30 FPS, 1K tex; PC: 60 FPS, 2K
+    const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatioCap));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
     renderer.shadowMap.type = portrait ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -142,11 +145,33 @@ export function Office3DScene(props: Office3DSceneProps) {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
 
-    scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a6f4d, 0.95));
-    const fill = new THREE.DirectionalLight(0xffffff, 0.55); fill.position.set(-40, 30, 60); scene.add(fill);
+    // Baked-light recipe: hemisphere = baked ambient bounce, ONE dynamic
+    // light only (the sun, with shadows). No other per-frame lights.
+    scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a6f4d, 0.92));
+    // Reflection probe (cubemap) baked ONCE from a tiny sky/sea/wood room:
+    // glass, marble and metal reflect it at zero per-frame cost, exactly
+    // like Unity Reflection Probes / Unreal Reflection Captures.
+    {
+      const probeScene = new THREE.Scene();
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(50, 16, 12),
+        new THREE.MeshBasicMaterial({ side: THREE.BackSide, color: 0x9fd4f2 }));
+      probeScene.add(sky);
+      const seaBand = new THREE.Mesh(new THREE.CylinderGeometry(49, 49, 18, 24, 1, true),
+        new THREE.MeshBasicMaterial({ side: THREE.BackSide, color: 0x1b7fae }));
+      seaBand.position.y = -6; probeScene.add(seaBand);
+      const woodFloor = new THREE.Mesh(new THREE.CircleGeometry(49, 24),
+        new THREE.MeshBasicMaterial({ color: 0xb98a5a }));
+      woodFloor.rotation.x = -Math.PI / 2; woodFloor.position.y = -14; probeScene.add(woodFloor);
+      const sunBall = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 8),
+        new THREE.MeshBasicMaterial({ color: 0xfff3d6 }));
+      sunBall.position.set(14, 22, -40); probeScene.add(sunBall);
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromScene(probeScene, 0.04).texture;
+      pmrem.dispose();
+    }
     const sun = new THREE.DirectionalLight(0xfff1dd, 2.6);
     sun.position.set(18, 26, -160); sun.target.position.set(0, 2, 45); scene.add(sun.target); sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(portrait ? 1024 : quality.shadowMapSize, portrait ? 1024 : quality.shadowMapSize);
     sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
     sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55; sun.shadow.camera.far = 320;
     scene.add(sun);
@@ -181,7 +206,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(W, 0.35, D),
-      new THREE.MeshStandardMaterial({ map: marbleTexture(), color: 0xdcc7a8, roughness: 0.35, metalness: 0.03 }),
+      new THREE.MeshStandardMaterial({ map: marbleTexture(portrait ? 512 : 1024), envMapIntensity: 0.55, color: 0xdcc7a8, roughness: 0.35, metalness: 0.03 }),
     );
     floor.position.y = -0.175; floor.receiveShadow = true; scene.add(floor);
 
@@ -205,9 +230,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     }
 
     // Vetrate dritte su tutti i lati + montanti puliti.
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.05, metalness: 0,
-      side: THREE.DoubleSide, depthWrite: false,
+    const glassMat = new THREE.MeshStandardMaterial({ // PBR glass: low roughness, probe reflections
+      color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.04, metalness: 0.1,
+      envMapIntensity: 1.7, side: THREE.DoubleSide, depthWrite: false,
     });
     const frameMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.4, metalness: 0.15 });
     const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
@@ -289,6 +314,18 @@ export function Office3DScene(props: Office3DSceneProps) {
     scene.add(owner.group);
     let ownerHeading = Math.PI;
     let walkPhase = 0;
+    let lastStepIndex = 0;
+    // Footstep decals: pooled fading shoe prints (max 36, zero allocation).
+    const printPool: Array<{ mesh: THREE.Mesh; life: number }> = [];
+    {
+      const printGeo = new THREE.PlaneGeometry(0.11, 0.29);
+      for (let i = 0; i < 36; i++) {
+        const m = new THREE.Mesh(printGeo, new THREE.MeshBasicMaterial({ color: 0x2a2118, transparent: true, opacity: 0, depthWrite: false }));
+        m.rotation.x = -Math.PI / 2; m.visible = false; scene.add(m);
+        printPool.push({ mesh: m, life: 0 });
+      }
+    }
+    let printCursor = 0;
 
     const resize = () => {
       const w = mount.clientWidth || 1, h = mount.clientHeight || 1;
@@ -308,14 +345,16 @@ export function Office3DScene(props: Office3DSceneProps) {
       frameNo++;
       if (now - lastQualityCheck > 2500) { // qualità adattiva vera: lag -> meno pixel/ombre
         lastQualityCheck = now;
-        if (fpsEma < 24 && qualityTier < 2) {
-          qualityTier++;
-          renderer.setPixelRatio(qualityTier === 1 ? 1 : 0.75);
-          if (qualityTier === 2) { renderer.shadowMap.enabled = false; }
+        const nextTier = nextQualityTier(qualityTier, fpsEma, quality.targetFps);
+        if (nextTier !== qualityTier) {
+          qualityTier = nextTier;
+          renderer.setPixelRatio(pixelRatioForTier(qualityTier, quality.pixelRatioCap));
+          renderer.shadowMap.enabled = qualityTier < 2;
+          renderer.shadowMap.needsUpdate = true;
           resize();
         }
         if (showPerfRef.current && perfRef.current) {
-          perfRef.current.textContent = `FPS ${fpsEma.toFixed(0)} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · qualità ${qualityTier}`;
+          perfRef.current.textContent = `FPS ${fpsEma.toFixed(0)}/${quality.targetFps} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · qualità ${qualityTier} · 1 luce`;
         }
       }
       if (frameNo % 2 === 0) renderer.shadowMap.needsUpdate = true;
@@ -366,7 +405,22 @@ export function Office3DScene(props: Office3DSceneProps) {
         ownerHeading += dh * Math.min(1, dt * 10);
         owner.group.rotation.y = ownerHeading;
         walkPhase += (speed * dt) / (run ? 1.05 : 0.78) * Math.PI; // un passo = mezza oscillazione
-        owner.setWalk(walkPhase, speed);
+        // Foot IK input: ground height 0.55 m ahead vs under the body (stairs).
+        const aheadY = resolveGroundY(owner.group.position.x + move.x * 0.55, owner.group.position.z + move.z * 0.55, owner.group.position.y);
+        owner.setWalk(walkPhase, speed, aheadY - owner.group.position.y);
+        // Footstep event each half-cycle: decal + surface sound.
+        const stepIndex = Math.floor(walkPhase / Math.PI);
+        if (stepIndex !== lastStepIndex) {
+          lastStepIndex = stepIndex;
+          const side = stepIndex % 2 === 0 ? -0.11 : 0.11;
+          const px = owner.group.position.x + Math.cos(ownerHeading) * side;
+          const pz = owner.group.position.z - Math.sin(ownerHeading) * side;
+          const slot = printPool[printCursor++ % printPool.length];
+          slot.mesh.position.set(px, owner.group.position.y + 0.02, pz);
+          slot.mesh.rotation.z = -ownerHeading;
+          slot.mesh.visible = true; slot.life = 1;
+          officeAudio.playFootstep(surfaceAt(owner.group.position.y, Math.abs(aheadY - owner.group.position.y) > 0.05), run);
+        }
       } else {
         owner.setWalk(now / 1000, 0);
       }
@@ -388,6 +442,13 @@ export function Office3DScene(props: Office3DSceneProps) {
       } else {
         camera.position.lerp(camTarget, 1 - Math.exp(-dt * 8));
         camera.lookAt(lookBase.x + fwd.x * 2.5, lookBase.y + 0.25, lookBase.z + fwd.z * 2.5);
+      }
+      for (const slot of printPool) {
+        if (slot.life > 0) {
+          slot.life = Math.max(0, slot.life - dt / 6);
+          (slot.mesh.material as THREE.MeshBasicMaterial).opacity = slot.life * 0.32;
+          if (slot.life === 0) slot.mesh.visible = false;
+        }
       }
       photoScene.update(now / 1000, camera.position);
       renderer.render(scene, camera);
@@ -440,6 +501,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       <div className="absolute right-3 top-3 z-10 flex gap-2">
         <button onClick={() => sceneApiRef.current?.resetPhoto()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista foto</button>
         <button onClick={() => setShowPerf((v) => !v)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">FPS</button>
+        <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
       </div>
       {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
       <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · scale salibili · clic agente</div>

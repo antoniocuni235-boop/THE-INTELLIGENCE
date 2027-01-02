@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { twoBoneIK, footPlantLift } from '../shared/renderQuality';
 
 /**
  * CENTRAMIND — The Intelligence City, rebuilt toward the owner's reference
@@ -225,7 +226,7 @@ function glassPod(x: number, z: number, r: number, y = 0) {
 
 export interface OwnerRig {
   group: THREE.Group;
-  setWalk: (t: number, speed: number) => void;
+  setWalk: (t: number, speed: number, stepDelta?: number) => void;
 }
 export function buildOwnerCharacter(): OwnerRig {
   const skin = new THREE.MeshStandardMaterial({ color: '#d9a184', roughness: 0.62 });
@@ -296,7 +297,7 @@ export function buildOwnerCharacter(): OwnerRig {
   // (un passo = pi greco), cosi piedi e suolo restano sincronizzati a ogni
   // velocita. Ginocchio piega solo in oscillazione, braccia opposte alle
   // gambe, bacino oscilla, testa stabile, corsa con fase di volo.
-  const setWalk = (t: number, speed: number) => {
+  const setWalk = (t: number, speed: number, stepDelta = 0) => {
     if (speed < 0.05) {
       const br = Math.sin(t * 1.6) * 0.008;
       body.position.y = br; body.rotation.z *= 0.85; torso.rotation.x = 0.02; torso.rotation.y *= 0.85;
@@ -316,6 +317,16 @@ export function buildOwnerCharacter(): OwnerRig {
     // ginocchio: piega quando la gamba avanza (oscillazione), dritto in appoggio
     legL.knee.rotation.x = Math.max(0, -c) * (run ? 1.55 : 0.85) + Math.max(0, s) * 0.12;
     legR.knee.rotation.x = Math.max(0, c) * (run ? 1.55 : 0.85) + Math.max(0, -s) * 0.12;
+    // Foot IK: on stairs/slopes the stance shoe plants on the higher/lower
+    // tread (two-bone solver), the swing shoe clears it. No floating shoes,
+    // no shoe sinking into the step.
+    const lift = footPlantLift(stepDelta);
+    if (Math.abs(lift) > 0.01) {
+      const ikKnee = twoBoneIK(0.46, 0.46, 0.92 - Math.abs(lift)).knee;
+      if (s >= 0) { legL.knee.rotation.x += ikKnee * 0.8; legL.hip.rotation.x -= lift * 1.4; }
+      else { legR.knee.rotation.x += ikKnee * 0.8; legR.hip.rotation.x -= lift * 1.4; }
+      body.position.y += lift * 0.35;
+    }
     // bacino: sale a ogni appoggio (2x frequenza), rollio laterale dolce
     body.position.y = Math.abs(c) * (run ? 0.075 : 0.032) - (run ? 0.02 : 0);
     body.rotation.z = s * (run ? 0.045 : 0.03);

@@ -105,6 +105,25 @@ export class OfficeAudioEngine {
     }
   }
 
+  /** Footstep: marble = bright tap, wood = warm thock, stairs = hollow knock. */
+  playFootstep(surface: 'marmo' | 'legno' | 'scale', run = false): void {
+    if (!this.enabled || !this.ctx || !this.masterGain) return;
+    try {
+      const ctx = this.ctx; const now = ctx.currentTime;
+      const dur = surface === 'marmo' ? 0.07 : 0.11;
+      const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * dur), ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / data.length, 2.2);
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const filter = ctx.createBiquadFilter(); filter.type = 'bandpass';
+      filter.frequency.value = surface === 'marmo' ? 2400 : surface === 'legno' ? 700 : 420;
+      filter.Q.value = surface === 'marmo' ? 1.2 : 2.4;
+      const gain = ctx.createGain(); gain.gain.value = run ? 0.5 : 0.32;
+      src.connect(filter); filter.connect(gain); gain.connect(this.masterGain);
+      src.start(now);
+    } catch { /* ignore */ }
+  }
+
   setEnabled(on: boolean): void {
     if (on) this.start();
     else this.stop();
