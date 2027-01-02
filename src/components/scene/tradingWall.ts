@@ -139,34 +139,38 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
   draw();
 
   // UNICO arco schermo: CylinderGeometry aperto, una sola mesh/texture.
+  // Alzato (+0,7 m) e avanzato verso il centro (r 31 -> 29,6), altezza
+  // 7,4 m: la balconata superiore ha apertura centrale e non taglia piu'
+  // il pannello dal basso; il bordo alto resta dentro la cupola.
   const a0 = -Math.PI / 2 - 0.48, a1 = -Math.PI / 2 + 0.48;
-  const screenGeo = new THREE.CylinderGeometry(31, 31, 8.2, 64, 1, true, Math.PI / 2 - a1, a1 - a0);
+  const WALL_R = 29.6, WALL_Y = 14.3, WALL_H = 7.4;
+  const screenGeo = new THREE.CylinderGeometry(WALL_R, WALL_R, WALL_H, 64, 1, true, Math.PI / 2 - a1, a1 - a0);
   const screen = new THREE.Mesh(screenGeo, new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
   screen.name = 'trading-wall-single-arc';
-  screen.position.y = 13.6;
+  screen.position.y = WALL_Y;
   g.add(screen);
   // Housing scuro sottile dietro (cornice, non banda nera sul pannello).
   const housing = new THREE.MeshStandardMaterial({
     color: 0x11181f, roughness: 0.6, metalness: 0.4, side: THREE.DoubleSide,
   });
-  const back = cylSegment(housing, 31.45, 8.6, 13.6, a0 - 0.03, a1 + 0.03, 64);
+  const back = cylSegment(housing, WALL_R + 0.45, WALL_H + 0.3, WALL_Y, a0 - 0.03, a1 + 0.03, 64);
   g.add(back);
-  g.add(ringSlab(housing, 30.95, 31.5, 17.9, 0.14, a0 - 0.03, a1 + 0.03, 64)); // chiusura sopra
-  g.add(ringSlab(housing, 30.95, 31.5, 9.44, 0.14, a0 - 0.03, a1 + 0.03, 64)); // chiusura sotto
+  g.add(ringSlab(housing, WALL_R - 0.05, WALL_R + 0.5, WALL_Y + WALL_H / 2 + 0.16, 0.14, a0 - 0.03, a1 + 0.03, 64)); // chiusura sopra
+  g.add(ringSlab(housing, WALL_R - 0.05, WALL_R + 0.5, WALL_Y - WALL_H / 2 - 0.02, 0.14, a0 - 0.03, a1 + 0.03, 64)); // chiusura sotto
   for (const a of [a0 - 0.03, a1 + 0.03]) {
-    g.add(box(housing, 0.55, 8.6, 0.16, Math.cos(a) * 31.2, 13.6, Math.sin(a) * 31.2, -a));
+    g.add(box(housing, 0.55, WALL_H + 0.3, 0.16, Math.cos(a) * (WALL_R + 0.2), WALL_Y, Math.sin(a) * (WALL_R + 0.2), -a));
   }
   // Bezel sottile sui bordi (0.18, non banda vuota).
-  g.add(cylSegment(MAT.darkMetal, 30.95, 0.18, 17.66, a0 - 0.01, a1 + 0.01, 64));
-  g.add(cylSegment(MAT.darkMetal, 30.95, 0.18, 9.54, a0 - 0.01, a1 + 0.01, 64));
+  g.add(cylSegment(MAT.darkMetal, WALL_R - 0.05, 0.18, WALL_Y + WALL_H / 2 - 0.04, a0 - 0.01, a1 + 0.01, 64));
+  g.add(cylSegment(MAT.darkMetal, WALL_R - 0.05, 0.18, WALL_Y - WALL_H / 2 + 0.04, a0 - 0.01, a1 + 0.01, 64));
   for (const a of [a0, a1]) {
-    g.add(box(MAT.darkMetal, 0.14, 8.3, 0.14, Math.cos(a) * 30.95, 13.6, Math.sin(a) * 30.95, -a));
+    g.add(box(MAT.darkMetal, 0.14, WALL_H + 0.1, 0.14, Math.cos(a) * (WALL_R - 0.05), WALL_Y, Math.sin(a) * (WALL_R - 0.05), -a));
   }
   // Supporti radiali housing -> parete curva (r=35.5) con piastre.
   for (const a of [a0 + 0.14, -Math.PI / 2, a1 - 0.14]) {
-    for (const y of [16.7, 10.3]) {
-      g.add(box(MAT.darkMetal, 4.35, 0.22, 0.22, Math.cos(a) * 33.45, y, Math.sin(a) * 33.45, -a));
-      g.add(box(MAT.darkMetal, 0.16, 0.8, 0.8, Math.cos(a) * 31.52, y, Math.sin(a) * 31.52, -a));
+    for (const y of [WALL_Y + 2.9, WALL_Y - 2.9]) {
+      g.add(box(MAT.darkMetal, 5.55, 0.22, 0.22, Math.cos(a) * 32.78, y, Math.sin(a) * 32.78, -a));
+      g.add(box(MAT.darkMetal, 0.16, 0.8, 0.8, Math.cos(a) * (WALL_R + 0.52), y, Math.sin(a) * (WALL_R + 0.52), -a));
       g.add(box(MAT.darkMetal, 0.16, 0.8, 0.8, Math.cos(a) * 35.42, y, Math.sin(a) * 35.42, -a));
     }
   }

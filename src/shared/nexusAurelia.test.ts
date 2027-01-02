@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  BALCONY_Y, ESC_BOT_Y, NEXUS_FLOORS, NEXUS_GROUND_ONLY, NEXUS_ROLES, NVIDIA_MODELS,
-  constrainBalcony, escalatorFrame, escalatorHeightAt, getWalkableHeight,
+  BALCONY2_LOUNGE_ANGLES, BALCONY_LOUNGE_ANGLES, BALCONY_Y, ESC_BOT_Y,
+  ESC_LANDING_CLEAR_RADIUS, HUB_CENTER, NEXUS_FLOORS, NEXUS_GROUND_ONLY,
+  NEXUS_ROLES, NVIDIA_MODELS, constrainBalcony, escalatorFrame,
+  escalatorHeightAt, escalatorLandingPoint, getWalkableHeight,
+  isInEscalatorLandingNoSpawn,
   nexusAssignments, resolveGroundY,
 } from './nexusAurelia';
 
@@ -67,4 +70,29 @@ test('parapetto balconata: niente attraversamenti, corsia scala libera', () => {
   assert.equal(constrainBalcony(0, -28, 0), null);
   const f = escalatorFrame(1);
   assert.equal(constrainBalcony(f.originX, f.originZ, BALCONY_Y), null);
+});
+
+test('sbarco scale libero: no-spawn 3 m e isole lounge lontane', () => {
+  assert.equal(ESC_LANDING_CLEAR_RADIUS, 3);
+  for (const side of [-1, 1] as const) {
+    const p = escalatorLandingPoint(side);
+    assert.equal(isInEscalatorLandingNoSpawn(p.x, p.z), true);
+    assert.equal(isInEscalatorLandingNoSpawn(p.x + 2.99, p.z), true);
+    assert.equal(isInEscalatorLandingNoSpawn(p.x + 3.01, p.z), false);
+  }
+  // Vecchia pianta destra (angolo -0,40, r=31) bloccava lo sbarco: ora
+  // quel punto e' dentro la no-spawn zone e non puo' generare arredi.
+  assert.equal(
+    isInEscalatorLandingNoSpawn(Math.cos(-0.4) * 31, HUB_CENTER.z + Math.sin(-0.4) * 31),
+    true,
+  );
+  for (const a of [...BALCONY_LOUNGE_ANGLES, ...BALCONY2_LOUNGE_ANGLES]) {
+    const x = Math.cos(a) * 32;
+    const z = HUB_CENTER.z + Math.sin(a) * 32;
+    assert.equal(isInEscalatorLandingNoSpawn(x, z), false, `isola lounge ${a}`);
+    for (const side of [-1, 1] as const) {
+      const p = escalatorLandingPoint(side);
+      assert.ok(Math.hypot(x - p.x, z - p.z) > 12, `isola ${a} troppo vicina sbarco ${side}`);
+    }
+  }
 });

@@ -54,6 +54,9 @@ export const ESC_RUN = 12;          // corsa orizzontale rampa
 export const ESC_BOT_Y = 0.14;      // quota pianerottolo basso
 export const ESC_BOT_Z = ESC_TOP_Z + ESC_RUN; // 12.9
 
+export const ESC_LANDING_CLEAR_RADIUS = 3;
+export const BALCONY_LOUNGE_ANGLES = [-2.32, -1.82, -1.32, -0.82] as const;
+export const BALCONY2_LOUNGE_ANGLES = [-2.32, -0.82] as const;
 export interface EscalatorFrame { side: 1 | -1; originX: number; originZ: number; rotY: number }
 /** Frame mondo di una scala mobile: origine sul bordo balconata (y=6.5),
  *  +Z locale discendente verso il floor, +X locale trasversale. */
@@ -65,6 +68,18 @@ export function escalatorFrame(side: 1 | -1): EscalatorFrame {
     originZ: HUB_CENTER.z + Math.sin(aEnd) * ESC_R,
     rotY: side * 0.32,
   };
+}
+/** Punto di sbarco in cima alla scala, coordinate mondo. */
+export function escalatorLandingPoint(side: 1 | -1): { x: number; z: number } {
+  const f = escalatorFrame(side);
+  return { x: f.originX, z: f.originZ };
+}
+/** No-spawn arredi: almeno 3 m liberi attorno a entrambi gli sbarchi. */
+export function isInEscalatorLandingNoSpawn(x: number, z: number): boolean {
+  return ([-1, 1] as const).some((side) => {
+    const p = escalatorLandingPoint(side);
+    return Math.hypot(x - p.x, z - p.z) < ESC_LANDING_CLEAR_RADIUS;
+  });
 }
 /** Coordinate locali scala (lx trasversale, lz lungo la discesa). */
 export function escalatorLocal(side: 1 | -1, x: number, z: number): { lx: number; lz: number } {

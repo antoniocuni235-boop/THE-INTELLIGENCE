@@ -267,7 +267,7 @@ export function Office3DScene(props: Office3DSceneProps) {
           resize();
         }
         if (showPerfRef.current && perfRef.current) {
-          perfRef.current.textContent = `FPS ${fpsEma.toFixed(0)}/${quality.targetFps} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · qualità ${qualityTier} · 1 luce`;
+          perfRef.current.textContent = `${fpsEma.toFixed(0)} FPS · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · Q${qualityTier} · 1 luce`;
         }
       }
       if (frameNo % 4 === 0) renderer.shadowMap.needsUpdate = true; // ombre 1 luce, update rado
@@ -441,7 +441,9 @@ export function Office3DScene(props: Office3DSceneProps) {
         <button onClick={() => setTestRoom(true)} title="Stanza test" aria-label="Stanza test" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Test</button>
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} title="Audio passi" aria-label="Audio passi" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Passi</button>
       </div>
-      {showPerf && <div ref={perfRef} className="absolute right-2 top-10 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
+      {/* Badge statistiche compatto in alto a sinistra, sotto la nav:
+          mai sopra il titolo del maxischermo al centro. */}
+      {showPerf && <div ref={perfRef} className="absolute left-2 top-2 z-10 max-w-[calc(100%_-_1rem)] truncate whitespace-nowrap rounded-full bg-black/55 text-emerald-200 text-[10px] leading-none px-2 py-1.5 pointer-events-none">FPS …</div>}
       {/* Hint tastiera: nascosto su touch (pointer coarse), resta il joystick. */}
       <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none [@media(pointer:coarse)]:hidden">WASD cammina · Shift corre · rotella zoom PC · clic agente</div>
     </div>
