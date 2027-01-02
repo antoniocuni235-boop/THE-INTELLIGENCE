@@ -14,6 +14,14 @@ export const TEST_ROOM = {
   reflectionProbes: 1,
 } as const;
 
+/** Private Trading Suite layout: chair, seated camera, monitors (metres). */
+export const PRIVATE_SUITE = {
+  chair: { x: 0, z: -1.18 },
+  seatedCamera: { x: 0, y: 1.28, z: -1.12 },
+  monitorZ: -2.3,
+  deskTopY: 0.76,
+} as const;
+
 export interface AssetBudget {
   maxDrawCalls: number;
   maxTriangles: number;
@@ -25,7 +33,7 @@ export interface AssetBudget {
 /** Hard budgets. Sources may be 4K; the phone build must ship 1K. */
 export function testRoomBudget(mobile: boolean): AssetBudget {
   return mobile
-    ? { maxDrawCalls: 130, maxTriangles: 180_000, textureMaxPx: 1024, dynamicLights: 1, shadowMapPx: 1024 }
+    ? { maxDrawCalls: 150, maxTriangles: 60_000, textureMaxPx: 1024, dynamicLights: 1, shadowMapPx: 1024 }
     : { maxDrawCalls: 170, maxTriangles: 420_000, textureMaxPx: 2048, dynamicLights: 1, shadowMapPx: 2048 };
 }
 

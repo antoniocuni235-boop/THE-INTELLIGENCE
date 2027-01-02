@@ -426,7 +426,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     if (knobRef.current) knobRef.current.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
   };
   const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; if (knobRef.current) knobRef.current.style.transform = 'translate(-50%,-50%)'; };
-  if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
+  if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} markets={props.markets} paperTrades={props.paperTrades} mt5StatusLabel={props.mt5StatusLabel} mt5Connected={props.mt5Connected} agentsCount={props.agents.length} />;
   return (
     <div className="relative w-full h-full min-h-0">
       <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia Global Trading Hub: cupola vetro sul mare, maxischermo, due balconate, due scale mobili, globo olografico centrale, anelli oro ciano, scrivanie curve con 30 agenti ai computer, cascata primo piano, padrone cammina con WASD o joystick e sale le scale mobili fino alla balconata, chat sotto" />

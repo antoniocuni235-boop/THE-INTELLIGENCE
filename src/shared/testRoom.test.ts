@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TEST_ROOM, testRoomBudget, frameStats, fpsVerdict, testRoomGroundY } from './testRoom';
+import { TEST_ROOM, PRIVATE_SUITE, testRoomBudget, frameStats, fpsVerdict, testRoomGroundY } from './testRoom';
 
 test('test room starts small: one window, puddle, lamp light, three steps', () => {
   assert.equal(TEST_ROOM.dynamicLights, 1);
@@ -32,4 +32,12 @@ test('three steps have real rise/tread ground heights for Foot IK', () => {
   assert.equal(testRoomGroundY(2.7, -1.55), 0.35);
   assert.ok(Math.abs(testRoomGroundY(2.7, -1.9) - 0.525) < 1e-9);
   assert.ok(Math.abs(testRoomGroundY(2.7, -2.6) - 0.525) < 1e-9);
+});
+
+test('private suite: seated camera stays behind monitors, budget mobile capped', () => {
+  assert.ok(PRIVATE_SUITE.seatedCamera.z - PRIVATE_SUITE.monitorZ >= 0.9);
+  assert.ok(PRIVATE_SUITE.seatedCamera.y > PRIVATE_SUITE.deskTopY + 0.35);
+  assert.ok(Math.abs(PRIVATE_SUITE.chair.x - PRIVATE_SUITE.seatedCamera.x) < 0.05);
+  assert.ok(testRoomBudget(true).maxDrawCalls <= 150);
+  assert.ok(testRoomBudget(true).maxTriangles <= 60_000);
 });
