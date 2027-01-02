@@ -28,6 +28,13 @@ export const API_TEAM: ApiProviderDef[] = [
   { id: 'novita', label: 'Novita AI', role: 'modelli open, immagini', freeNote: 'modelli zero-price selezionati', keyEnvs: ['NOVITA_API_KEY'], modelEnv: 'NOVITA_MODEL', defaultModel: 'meta-llama/llama-3.3-70b-instruct', baseUrl: 'https://api.novita.ai/openai', kind: 'openai' },
   { id: 'cloudflare', label: 'Cloudflare Workers AI', role: 'allocazione gratis giornaliera', freeNote: 'free daily, serve account+token env', keyEnvs: ['CLOUDFLARE_API_KEY'], modelEnv: 'CLOUDFLARE_MODEL', defaultModel: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', baseUrl: '', baseEnv: 'CLOUDFLARE_AI_BASE_URL', kind: 'openai' },
   { id: 'arena', label: 'Arena AI API', role: 'router Codex compatibile', freeNote: 'NON gratis: saldo 0 verificato, serve fondi', keyEnvs: ['ARENA_API_KEY'], modelEnv: 'ARENA_MODEL', defaultModel: 'default', baseUrl: 'https://api.arena.ai/v1', kind: 'openai' },
+  // FreeLLMAPI (reel 2027-01-02): router self-hosted che aggrega free tier
+  // con le chiavi del proprietario. NON e' un servizio pubblico: Nexus lo
+  // chiama solo se base URL privata + chiave unificata + modello sono in env
+  // server. Senza env resta CONFIGURAZIONE NECESSARIA e non lavora.
+  // Attenzione privacy: alcuni provider a valle possono addestrare sui
+  // prompt, quindi niente dati personali/MT5/chiavi nei prompt verso di lui.
+  { id: 'freellmapi', label: 'FreeLLMAPI (router gratis self-hosted)', role: 'fallback gratis multi-provider, compiti semplici', freeNote: 'gratis con chiavi free tier del proprietario; quote reali molto sotto i miliardi promessi nel reel; alcuni provider a valle possono addestrare sui prompt', keyEnvs: ['FREELLMAPI_API_KEY'], modelEnv: 'FREELLMAPI_MODEL', defaultModel: '', baseUrl: '', baseEnv: 'FREELLMAPI_BASE_URL', kind: 'openai' },
 ];
 
 const keyOf = (p: ApiProviderDef) => p.keyEnvs.map((e) => process.env[e]?.trim()).find(Boolean);
@@ -35,6 +42,9 @@ export const modelOf = (p: ApiProviderDef) => process.env[p.modelEnv]?.trim() ||
 export function isProviderConfigured(p: ApiProviderDef): boolean {
   if ((!keyOf(p) && !p.keyless) || !modelOf(p)) return false;
   if (p.kind === 'azure' && !process.env.AZURE_OPENAI_ENDPOINT?.trim()) return false;
+  // Provider con endpoint solo da env (FreeLLMAPI privato, Cloudflare):
+  // senza base URL in env server non sono configurati, mai indovinare URL.
+  if (!p.baseUrl && p.baseEnv && !process.env[p.baseEnv]?.trim()) return false;
   return true;
 }
 export function apiTeamStatus() {

@@ -7,6 +7,7 @@ import { buildPhotoScene } from './photoScene';
 import { resolveGroundY, stairBlockAt } from '../shared/nexusAurelia';
 import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
 import { officeAudio } from './officeAudio';
+import { TestRoom3DScene } from './TestRoom3DScene';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -49,6 +50,10 @@ export function Office3DScene(props: Office3DSceneProps) {
   const propsRef = useRef(props); propsRef.current = props;
   const sceneApiRef = useRef<{ setData: (d: never) => void; resetPhoto: () => void; focusAgent: (id: string) => void } | null>(null);
   const [showPerf, setShowPerf] = useState(false);
+  const [testRoom, setTestRoom] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return q.has('stanza-test') || q.has('testroom');
+  });
   const perfRef = useRef<HTMLDivElement>(null);
   const showPerfRef = useRef(false); showPerfRef.current = showPerf;
 
@@ -64,6 +69,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   }, [props.focusedAgentId]);
 
   useEffect(() => {
+    if (testRoom) return; // stanza test leggera: niente città intera in memoria
     const mount = mountRef.current;
     if (!mount) return;
     const { width: W, depth: D, height: H } = FLAT_SHELL;
@@ -473,7 +479,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       sceneApiRef.current = null;
       renderer.dispose(); renderer.forceContextLoss(); mount.removeChild(renderer.domElement);
     };
-  }, []);
+  }, [testRoom]);
 
   const joyPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -486,6 +492,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     if (knobRef.current) knobRef.current.style.transform = `translate(calc(-50% + ${dx * 34}px), calc(-50% + ${dy * 34}px))`;
   };
   const joyEnd = () => { joyRef.current = { x: 0, y: 0 }; if (knobRef.current) knobRef.current.style.transform = 'translate(-50%,-50%)'; };
+  if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
   return (
     <div className="relative w-full h-full min-h-0">
       <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
@@ -501,6 +508,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       <div className="absolute right-3 top-3 z-10 flex gap-2">
         <button onClick={() => sceneApiRef.current?.resetPhoto()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista foto</button>
         <button onClick={() => setShowPerf((v) => !v)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">FPS</button>
+        <button onClick={() => setTestRoom(true)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Stanza test</button>
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
       </div>
       {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}

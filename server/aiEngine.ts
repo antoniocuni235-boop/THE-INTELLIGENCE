@@ -79,7 +79,7 @@ export function aiProviderDiagnostics(): ProviderDiagnostic[] {
   });
   for(const p of API_TEAM){
     const configured=isProviderConfigured(p);
-    rows.push(providerDiagnostics.get(p.id) ?? {id:p.id,label:p.label,provider:p.label,model:modelOf(p)||'(deployment da impostare)',endpoint:p.kind==='azure'?'Azure OpenAI deployment chat/completions':`${p.baseUrl}/chat/completions`,configured,status:configured?'NON TESTATO':'CONFIGURAZIONE NECESSARIA',latencyMs:null,testedAt:null,error:configured?null:`Impostare ${p.keyEnvs.join(' o ')} solo env server`,limits:p.freeNote,assignedAgents:['squadra opzionale / fallback orchestrazione']});
+    rows.push(providerDiagnostics.get(p.id) ?? {id:p.id,label:p.label,provider:p.label,model:modelOf(p)||'(deployment da impostare)',endpoint:p.kind==='azure'?'Azure OpenAI deployment chat/completions':p.baseUrl?`${p.baseUrl}/chat/completions`:`${p.baseEnv ?? 'BASE_URL'} (env server privata)/chat/completions`,configured,status:configured?'NON TESTATO':'CONFIGURAZIONE NECESSARIA',latencyMs:null,testedAt:null,error:configured?null:`Impostare ${p.keyEnvs.join(' o ')}${p.baseEnv&&!p.baseUrl?` + ${p.baseEnv} + ${p.modelEnv}`:''} solo env server`,limits:p.freeNote,assignedAgents:['squadra opzionale / fallback orchestrazione']});
   }
   return rows;
 }
