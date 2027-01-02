@@ -25,7 +25,7 @@ test('step moves, reports heading, run faster than walk', () => {
   assert.equal(stepOwner({ x: 0, z: 13 }, {}, { x: 0, z: 0 }, 1).moving, false);
 });
 test('city feature list covers photo elements', () => {
-  for (const f of ['cupola-vetro','oceano-spiaggia','cascate','stagni-koi','balconi-curvi','scale-mobili','pod-vetro','piscina-lounge','globo-terra','insegna-centramind']) {
+  for (const f of ['cupola-vetro','oceano-spiaggia','cascate','stagni-koi','piano-terra-solo','pod-vetro','piscina-lounge','globo-terra','insegna-centramind']) {
     assert.ok((CITY_FEATURES as readonly string[]).includes(f), f);
   }
 });

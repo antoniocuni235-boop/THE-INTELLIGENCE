@@ -4,7 +4,7 @@ import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, Profit
 import { FLAT_SHELL } from '../shared/flatShell';
 import { buildOwnerCharacter } from './ownerWalkCity';
 import { buildPhotoScene } from './photoScene';
-import { resolveGroundY, stairBlockAt } from '../shared/nexusAurelia';
+import { resolveGroundY } from '../shared/nexusAurelia';
 import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
 import { officeAudio } from './officeAudio';
 import { TestRoom3DScene } from './TestRoom3DScene';
@@ -303,7 +303,7 @@ export function Office3DScene(props: Office3DSceneProps) {
 
     const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
-    // Caricamento a fasi: prima struttura/scale/luci (ordine di creazione),
+    // Caricamento a fasi: prima struttura/luci (ordine di creazione),
     // poi arredi e agenti in ~0,9 s. Niente crollo FPS al primo frame telefono.
     const phaseChildren = photoScene.group.children;
     let revealed = Math.ceil(phaseChildren.length * 0.35);
@@ -383,17 +383,16 @@ export function Office3DScene(props: Office3DSceneProps) {
       const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
       if (mag > 0.08 && move.lengthSq() > 0) {
         move.normalize();
-        // Sotto-passi ≤0,08 m: corsa/lag non saltano pedate (0,30 m), scale vere salibili.
+        // Sotto-passi ≤0,08 m: movimento pulito al piano terra, quota sempre 0.
         const steps = Math.max(1, Math.ceil((speed * dt) / 0.08));
         for (let si = 0; si < steps; si++) {
           const prevY = owner.group.position.y;
-          // Asse per asse: scivola lungo bordi balcone/scale invece di bloccarsi.
+          // Asse per asse: scivola lungo gli ostacoli invece di bloccarsi.
           for (const axis of ['x', 'z'] as const) {
             const prev = owner.group.position[axis];
             owner.group.position[axis] += move[axis] * ((speed * dt) / steps);
-            const groundY = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY);
-            if (prevY - groundY > 1.2 || stairBlockAt(owner.group.position.x, owner.group.position.z, prevY)) owner.group.position[axis] = prev;
-            else owner.group.position.y = groundY;
+            void prev;
+            owner.group.position.y = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY); // solo piano terra: 0
           }
         }
         // Collisioni: muri laterali/dietro e vetrata davanti.
@@ -418,7 +417,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         ownerHeading += dh * Math.min(1, dt * 10);
         owner.group.rotation.y = ownerHeading;
         walkPhase += (speed * dt) / (run ? 1.05 : 0.78) * Math.PI; // un passo = mezza oscillazione
-        // Foot IK input: ground height 0.55 m ahead vs under the body (stairs).
+        // Foot IK input: piano terra piatto, quota avanti = quota corpo = 0.
         const aheadY = resolveGroundY(owner.group.position.x + move.x * 0.55, owner.group.position.z + move.z * 0.55, owner.group.position.y);
         owner.setWalk(walkPhase, speed, aheadY - owner.group.position.y);
         // Footstep event each half-cycle: decal + surface sound.
@@ -511,7 +510,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia come foto dentro struttura 100 metri: cupola vetro mare, balconi curvi, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia dentro struttura 100 metri, solo piano terra niente scale niente livelli sopra: cupola vetro mare, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"
@@ -528,7 +527,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
       </div>
       {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · scale salibili · clic agente</div>
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · solo piano terra · clic agente</div>
     </div>
   );
 }

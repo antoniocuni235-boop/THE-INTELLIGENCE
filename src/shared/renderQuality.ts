@@ -51,7 +51,7 @@ export function footPlantLift(groundDelta: number): number {
   return Math.min(0.19, Math.max(-0.19, groundDelta));
 }
 export type FloorSurface = 'marmo' | 'legno' | 'scale';
-/** Surface under the owner: stairs > balcony wood (y>1) > ground marble. */
+/** Surface under the owner (Nexus solo piano terra: marmo quota 0). */
 export function surfaceAt(groundY: number, onStairs: boolean): FloorSurface {
   if (onStairs) return 'scale';
   return groundY > 1 ? 'legno' : 'marmo';

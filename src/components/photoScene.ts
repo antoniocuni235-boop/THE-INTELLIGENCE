@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Agent, AgentWorkTask, MarketSnapshot, PaperTrade, StudyRecord } from '../shared/types';
-import { STAIR_FLIGHTS, WALKWAYS, STEP_TREAD, STEP_RISE, nexusAssignment } from '../shared/nexusAurelia';
+import { nexusAssignment } from '../shared/nexusAurelia';
 import { makeWaterMaterial, waterClock } from './waterShader';
 
 // Centramind photo scene inside the 90x100x36 m shell. Procedural Three.js,
@@ -31,11 +31,6 @@ const M = {
   trunk: new THREE.MeshStandardMaterial({ color: 0x7a5c40, roughness: 0.9 }),
   sofa: new THREE.MeshStandardMaterial({ color: 0xe8e0d2, roughness: 0.85 }),
   sofaBlue: new THREE.MeshStandardMaterial({ color: 0x33506e, roughness: 0.85 }),
-  // Scale leggibili da lontano: pedata legno chiaro, alzata pietra scura,
-  // profilo LED sul bordo, corrimano metallo scuro (mai fuse col pavimento).
-  stairTread: new THREE.MeshStandardMaterial({ color: 0xc99a63, roughness: 0.62 }),
-  stairRiser: new THREE.MeshStandardMaterial({ color: 0x5d5148, roughness: 0.85 }),
-  stairLed: new THREE.MeshBasicMaterial({ color: 0x7fe7ff }),
   darkMetal: new THREE.MeshStandardMaterial({ color: 0x2b3a46, roughness: 0.35, metalness: 0.75 }),
 };
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -104,7 +99,7 @@ const CLOTH = [0x22344d, 0x3b3f4a, 0x5b2d3a, 0x274e43, 0x6b5636, 0x2d3a67, 0x713
 const HAIR = [0x2e2119, 0x14100d, 0x5a4028, 0x8a8d90, 0x3a2a1c];
 
 // ---------------------------------------------------------------------------
-// PERSONE + PC VERI (solo questo blocco; scale/pavimento non toccati).
+// PERSONE + PC VERI (tutti al piano terra, niente posto di sopra).
 // - Agenti seduti che digitano: spalle/gomiti/polsi articolati, 5 dita per
 //   mano che battono sui tasti, testa che segue i monitor (sguardo sx/centro/dx),
 //   bob della testa, respiro del torso, una mano sul mouse per alcuni.
@@ -518,127 +513,10 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     ring.rotation.x = Math.PI / 2; ring.scale.set(0.98, 0.92, 1); ring.position.set(0, y, -12); g.add(ring);
   }
 
-  // --- Curved balcony levels (left + back), glass rails, desks on levels ---
-  let balconyCount = 0;
-  const balcony = (cx: number, cz: number, r: number, y: number, start: number, len: number) => {
-    balconyCount++;
-    // Balcone vero ad anello (fascia calpestabile 8,5 m), non disco pieno:
-    // settore anulare estruso, fascia bianca + pavimento legno come foto.
-    const band = (rOut: number, depth: number, mat: THREE.Material, yOff: number) => {
-      const shape = new THREE.Shape(); const seg = mobile ? 24 : 40; const rIn = rOut - 8.5;
-      for (let i = 0; i <= seg; i++) { const a = start + (i / seg) * len; const px = Math.sin(a) * rOut, py = Math.cos(a) * rOut; i ? shape.lineTo(px, py) : shape.moveTo(px, py); }
-      for (let i = seg; i >= 0; i--) { const a = start + (i / seg) * len; shape.lineTo(Math.sin(a) * rIn, Math.cos(a) * rIn); }
-      shape.closePath();
-      const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = Math.PI / 2; mesh.position.set(cx, y + yOff, cz);
-      mesh.castShadow = mesh.receiveShadow = true; g.add(mesh); return mesh;
-    };
-    band(r, 1.7, M.white, 0.55);
-    band(r - 0.12, 0.1, M.woodLight, 0.35);
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(r - 8.35, r - 8.35, 1.05, mobile ? 28 : 44, 1, true, start, len), M.glassRail);
-    rail.position.set(cx, y + 1.1, cz); g.add(rail);
-    const hand = new THREE.Mesh(new THREE.TorusGeometry(r - 8.35, 0.05, 6, mobile ? 32 : 52, len), M.gold);
-    hand.rotation.x = Math.PI / 2; hand.rotation.z = -start; hand.position.set(cx, y + 1.65, cz); g.add(hand);
-    const edge = new THREE.Mesh(new THREE.TorusGeometry(r - 8.5, 0.09, 6, mobile ? 32 : 52, len), M.gold);
-    edge.rotation.x = Math.PI / 2; edge.rotation.z = -start; edge.position.set(cx, y - 0.1, cz); g.add(edge);
-    // Profilo LED sottile sul bordo anello: livelli distinti da lontano.
-    const ledEdge = new THREE.Mesh(new THREE.TorusGeometry(r - 8.42, 0.035, 5, mobile ? 32 : 52, len), M.stairLed);
-    ledEdge.rotation.x = Math.PI / 2; ledEdge.rotation.z = -start; ledEdge.position.set(cx, y + 0.38, cz); g.add(ledEdge);
-  };
-  // left sweeping levels
-  balcony(-58, 6, 34, 7, -0.5, 2.05);
-  balcony(-60, 4, 36, 14, -0.45, 2.25);
-  balcony(-62, 2, 40, 21, -0.4, 2.5);
-  // back-right levels
-  balcony(58, 34, 36, 7.5, 2.2, 2.9);
-  balcony(60, 36, 38, 15, 2.25, 2.9);
-  balcony(62, 38, 40, 22.5, 2.3, 2.9);
-  for (const [cx2, cz2, r2, y2, st2, ln2] of [[-58,6,34,7,-0.5,2.05],[-60,4,36,14,-0.45,2.25],[58,34,36,7.5,2.2,2.9],[60,36,38,15,2.25,2.9]] as const) {
-    for (let i = 0; i <= 5; i++) { const a = st2 + (i / 5) * ln2; const px = cx2 + Math.sin(a) * (r2 - 4), pz = cz2 + Math.cos(a) * (r2 - 4);
-      if (Math.abs(px) < 44 && Math.abs(pz) < 49) { g.add(cyl(M.white, 0.42, y2, px, y2 / 2, pz, 12)); } }
-  }
-  // columns under balconies
-  for (const [x, z, h] of [[-38, -16, 21], [-40, 8, 21], [-36, 28, 14], [38, 22, 22.5], [34, 40, 15], [-20, -30, 14], [24, -34, 7.5]] as const) {
-    g.add(cyl(M.white, 0.55, h, x, h / 2, z, 16));
-    colliders.push({ x, z, r: 1 });
-  }
-
-  // --- Scale dritte allineate SALIBILI + scale mobili (geometria nexusAurelia:
-  // stessi numeri della superficie camminabile, alzata 0,175 pedata 0,30) ---
-  const totalSteps = STAIR_FLIGHTS.reduce((n, f) => n + f.steps, 0);
-  // Pedata chiara / alzata scura / LED bordo: 3 istanze, stessi numeri camminabili.
-  const stepInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairTread, totalSteps);
-  const riserInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairRiser, totalSteps);
-  const ledInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairLed, totalSteps);
-  const dummy = new THREE.Object3D(); let si = 0;
-  for (const f of STAIR_FLIGHTS) {
-    const dir = Math.sign(f.zEnd - f.zStart);
-    for (let i = 0; i < f.steps; i++) {
-      const t = (i + 0.5) / f.steps;
-      const topY = f.yStart + (f.yEnd - f.yStart) * ((i + 1) / f.steps);
-      const cz2 = f.zStart + (f.zEnd - f.zStart) * t;
-      dummy.rotation.set(0, 0, 0);
-      dummy.position.set(f.x, topY - 0.045, cz2);
-      dummy.scale.set(f.width, 0.09, STEP_TREAD + 0.04);
-      dummy.updateMatrix(); stepInst.setMatrixAt(si, dummy.matrix);
-      // Alzata verticale scura sul fronte del gradino (contrasto immediato).
-      dummy.position.set(f.x, topY - STEP_RISE / 2, cz2 - dir * (STEP_TREAD / 2));
-      dummy.scale.set(f.width, STEP_RISE, 0.035);
-      dummy.updateMatrix(); riserInst.setMatrixAt(si, dummy.matrix);
-      // Profilo LED sottile sul bordo pedata.
-      dummy.position.set(f.x, topY + 0.012, cz2 - dir * (STEP_TREAD / 2 - 0.02));
-      dummy.scale.set(f.width, 0.025, 0.04);
-      dummy.updateMatrix(); ledInst.setMatrixAt(si, dummy.matrix);
-      si++;
-    }
-    dummy.scale.set(1, 1, 1);
-    // Piano inclinato invisibile di collisione: stessa rampa dei gradini e
-    // della superficie camminabile nexusAurelia (niente salti/affondamenti).
-    {
-      const run0 = Math.abs(f.zEnd - f.zStart), rise0 = f.yEnd - f.yStart;
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(f.width, 0.05, Math.hypot(run0, rise0)),
-        new THREE.MeshBasicMaterial({ visible: false }));
-      ramp.name = `rampa-collisione-${f.id}`;
-      ramp.position.set(f.x, (f.yStart + f.yEnd) / 2, (f.zStart + f.zEnd) / 2);
-      ramp.rotation.x = Math.atan2(rise0, run0) * dir;
-      g.add(ramp);
-    }
-    // cosciali + parapetti vetro + corrimano oro lungo la rampa
-    const run = Math.abs(f.zEnd - f.zStart), rise = f.yEnd - f.yStart;
-    const len = Math.hypot(run, rise), ang = Math.atan2(rise, run) * dir;
-    for (const side of [-1, 1]) {
-      const stringer = box(M.white, 0.18, 0.55, len, f.x + side * (f.width / 2 + 0.09), (f.yStart + f.yEnd) / 2 - 0.32, (f.zStart + f.zEnd) / 2);
-      stringer.rotation.x = ang; g.add(stringer);
-      const railGlass = box(M.glassRail, 0.06, 0.95, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 0.5, (f.zStart + f.zEnd) / 2);
-      railGlass.rotation.x = ang; g.add(railGlass);
-      const hand = box(M.darkMetal, 0.09, 0.07, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 1.0, (f.zStart + f.zEnd) / 2);
-      hand.rotation.x = ang; g.add(hand);
-      // Montanti metallo del corrimano, ancorati ai gradini veri.
-      for (let pi = 0; pi <= 4; pi++) {
-        const pt = pi / 4;
-        g.add(box(M.darkMetal, 0.055, 1.0, 0.055,
-          f.x + side * (f.width / 2 + 0.05),
-          f.yStart + (f.yEnd - f.yStart) * pt + 0.5,
-          f.zStart + (f.zEnd - f.zStart) * pt));
-      }
-    }
-    // pianerottoli piatti alle estremità, a filo dei piani balcone
-    g.add(box(M.woodLight, f.width + 0.6, 0.22, 1.6, f.x, f.yStart - 0.11, f.zStart - dir * 0.8));
-    g.add(box(M.woodLight, f.width + 0.6, 0.22, 1.6, f.x, f.yEnd - 0.11, f.zEnd + dir * 0.8));
-    if (f.escalator) { // gradini mobili: striscia luminosa animata sul corrimano
-      const strip = box(new THREE.MeshBasicMaterial({ color: 0x39d5ff }), 0.08, 0.05, len, f.x, (f.yStart + f.yEnd) / 2 + 0.06, (f.zStart + f.zEnd) / 2);
-      strip.rotation.x = ang; g.add(strip);
-    }
-  }
-  stepInst.count = riserInst.count = ledInst.count = si;
-  stepInst.castShadow = stepInst.receiveShadow = true; riserInst.receiveShadow = true;
-  g.add(stepInst); g.add(riserInst); g.add(ledInst);
-  for (const w of WALKWAYS) { // passerelle piatte scala mobile -> balcone
-    g.add(box(M.woodLight, w.x1 - w.x0, 0.24, w.z1 - w.z0, (w.x0 + w.x1) / 2, w.y - 0.12, (w.z0 + w.z1) / 2));
-    g.add(box(M.glassRail, w.x1 - w.x0, 0.95, 0.06, (w.x0 + w.x1) / 2, w.y + 0.48, w.z0));
-    g.add(box(M.glassRail, w.x1 - w.x0, 0.95, 0.06, (w.x0 + w.x1) / 2, w.y + 0.48, w.z1));
-  }
+  // --- SOLO PIANO TERRA (ordine padrone 2027-01-02) ---
+  // Tolti: 6 balconi/livelli sopra, colonne dei balconi, 9 rampe scale e
+  // scale mobili, passerelle/pianerottoli. Resta solo il posto sotto.
+  const dummy = new THREE.Object3D();
 
   // --- Waterfalls, rock walls, koi ponds, bridge ---
   const fallsTex = fallsTexture();
@@ -763,7 +641,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     rim.rotation.x = Math.PI / 2; rim.position.set(x, y + 0.22, z); g.add(rim);
     if (y < 1) colliders.push({ x, z, r: r * 0.95 });
   };
-  pod(-11, 0.15, 7, 3.8); pod(-17, 0.15, -6, 3.3); pod(7, 0.15, 11, 3.1); pod(-24, 14.4, 18, 3.2);
+  pod(-11, 0.15, 7, 3.8); pod(-17, 0.15, -6, 3.3); pod(7, 0.15, 11, 3.1); pod(-30, 0.15, -21, 3.2); // ex-pod sopra, ora piano terra
 
   // --- Pool + lounge right side ---
   const poolDeck = box(M.woodLight, 20, 0.5, 11, 31, 0.25, -30); g.add(poolDeck);
@@ -844,8 +722,8 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const workstation = (x: number, y: number, z: number, ry: number, idx: number, agent?: Agent) => {
     deskCount++;
     const w = new THREE.Group();
-    // Zone ordinate: anello trading / isole vetro / lounge superiore.
-    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'glass-islands' : 'upper-lounge';
+    // Zone ordinate, tutte piano terra: anello trading / isole vetro / fila dietro.
+    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'glass-islands' : 'piano-terra';
     w.name = `postazione-${w.userData.zone}-${idx}`;
     w.add(box(M.white, 3.1, 0.14, 1.25, 0, 0.78, 0));
     w.add(box(M.woodLight, 3.1, 0.72, 0.1, 0, 0.4, -0.55));
@@ -994,11 +872,12 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   arcRow(-16, 0, 20, Math.PI * 0.62, Math.PI * 1.28, 7);           // left inner tier
   arcRow(-13, 2, 25, Math.PI * 0.66, Math.PI * 1.22, 6);           // left outer tier, dentro struttura
   arcRow(30, -6, 18, Math.PI * 1.15, Math.PI * 1.55, 3);           // right desks under lounge
-  // postazioni balcone sul piano vero del balcone, dentro struttura
-  workstation(-34.5, 7.35, 24.6, 2.2, idx, active[idx]); idx++;
-  workstation(-31.3, 7.35, 19.6, 2.0, idx, active[idx]); idx++;
-  workstation(44, 7.85, 5.3, -2.2, idx, active[idx]); idx++;
-  workstation(36, 7.85, 11, -2.0, idx, active[idx]); idx++;
+  // 4 postazioni ex-balcone spostate al piano terra: fila dietro, quota 0,
+  // faccia verso globo/centro, davanti alle sale (niente posto di sopra).
+  workstation(-18, 0, 34, 0, idx, active[idx]); idx++;
+  workstation(-6, 0, 34, 0, idx, active[idx]); idx++;
+  workstation(6, 0, 34, 0, idx, active[idx]); idx++;
+  workstation(18, 0, 34, 0, idx, active[idx]); idx++;
   while (idx < 30) { workstation(-18 + (idx % 5) * 7, 0, 40 - Math.floor(idx / 5) * 2, Math.PI, idx, active[idx]); idx++; }
   // Bancone curvo continuo primo piano come foto (sotto file PC)
   const counterShape = new THREE.Shape();
@@ -1060,9 +939,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   for (let i=0;i<(mobile?6:11);i++){ const x=-64+i*12.5; plant(x,-57-(i%3)*3,2.0); }
 
   // Insegne foto padrone + lounge biliardo/bar (MT5 onesto NON COLLEGATO)
-  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -19, 12.6, 1, 0.35);
-  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 19, 13.4, 8, -0.3);
-  roomSign('RISK & COMPLIANCE', 21, 7.6, 15, -0.35);
+  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -19, 5.0, 1, 0.35);
+  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 19, 5.0, 8, -0.3);
+  roomSign('RISK & COMPLIANCE', 21, 5.0, 15, -0.35);
   roomSign('DATA ANALYSIS', 23, 3.6, 23, -0.4);
   roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 4, 4.6, -24.5, 0.1);
   const poolTable = new THREE.Group();
@@ -1070,7 +949,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   poolTable.add(box(new THREE.MeshStandardMaterial({ color: 0x0b7a4b, roughness: 0.9 }), 3.1, 0.08, 1.5, 0, 1.0, 0));
   for (const [lx,lz] of [[-1.5,-0.7],[1.5,-0.7],[-1.5,0.7],[1.5,0.7]] as const) poolTable.add(box(M.dark,0.14,0.85,0.14,lx,0.42,lz));
   for (let i=0;i<7;i++) poolTable.add(sph(new THREE.MeshStandardMaterial({color:CLOTH[i%CLOTH.length],roughness:0.25}),0.07,-1+i*0.32,1.1,(i%3-1)*0.3));
-  poolTable.position.set(34, 7.85, 8); poolTable.rotation.y = 0.4; g.add(poolTable);
+  poolTable.position.set(34, 0, 8); // ex-lounge sopra, ora piano terra poolTable.rotation.y = 0.4; g.add(poolTable);
   const barCounter = cyl(M.wood, 3.2, 1.15, 30, 0.58, -2, 28); g.add(barCounter);
   for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,0.38,-2+Math.sin(a)*4.1,12)); }
 
@@ -1171,7 +1050,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     rig.group.traverse((o) => { o.userData.agentId = agent.id; });
     g.add(rig.group);
   }
-  for (let i = 0; i < 18; i++) { const a = -0.4 + i * 0.11; const px = -58 + Math.cos(a) * 33, pz = 6 + Math.sin(a) * 33; g.add(sph(i % 2 ? M.leaf : M.leaf2, 0.42, px, 15.15, pz, 1.35, 0.8, 1)); }
   const stream = box(makeWaterMaterial(0.5, 0.5), 5.5, 0.14, 42, 20, 0.1, 2); stream.castShadow = false; stream.rotation.y = 0.22; g.add(stream);
   sofaSet(29, 2, -0.7);
   // Collisioni arredi veri: scaffali, sale vetro (lati), server, bar, biliardo, bancone curvo
@@ -1180,7 +1058,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     colliders.push({ x: rx - rw / 2, z: rz, r: 1.1 }, { x: rx + rw / 2, z: rz, r: 1.1 }, { x: rx, z: rz + 4.5, r: 1.4 });
   }
   for (let i = 0; i < 6; i++) colliders.push({ x: 33 + i * 1.7, z: 36.5, r: 0.9 });
-  colliders.push({ x: 30, z: -2, r: 3.6 }, { x: 34, z: 8, r: 2.0, y: 7.85 });
+  colliders.push({ x: 30, z: -2, r: 3.6 }, { x: 34, z: 8, r: 2.0 });
   for (let i = 0; i <= 10; i++) { const a = Math.PI * 0.2 + (i / 10) * Math.PI * 0.6; colliders.push({ x: Math.cos(a) * 28.4, z: -4 + Math.sin(a) * 28.4, r: 1.5 }); }
   // LOD consumo: dettagli piccoli (libri, penne, tazze, rotelle, tasti...) 
   // invisibili da lontano, veri da vicino. Taglia draw call senza perdere PC/persone.
@@ -1242,6 +1120,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
         sc.nextDraw = t + sc.interval * (d > 13 ? 3.5 : 1);
       }
     },
-    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: balconyCount, pods: podCount, waterfalls: waterfallCount, stairs: STAIR_FLIGHTS.length, rooms: 8 },
+    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: 0, pods: podCount, waterfalls: waterfallCount, stairs: 0, rooms: 8 },
   };
 }

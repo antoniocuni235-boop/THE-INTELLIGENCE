@@ -229,7 +229,7 @@ export async function executeChatTask(params: {
   let sources: ChatTaskResult['sources'] = [];
 
   if (task.intent === 'CENTRAMIND_BUILD') {
-    const zones = ['cupola vetro/sfondo mare vero', 'balconi curvi livelli', 'scale dritte salibili e scale mobili', 'camminata naturale personaggio', 'cascate e laghetti koi', 'pod vetro riunioni', 'piscina e lounge', 'globo Terra centro', 'PC veri monitor dati/task agenti', 'luce/materiali PBR Unreal/Blender package', 'mobile fluido LOD/test'];
+    const zones = ['cupola vetro/sfondo mare vero', 'solo piano terra niente scale/livelli sopra', 'postazioni PC piano terra', 'camminata naturale personaggio', 'cascate e laghetti koi', 'pod vetro riunioni', 'piscina e lounge', 'globo Terra centro', 'PC veri monitor dati/task agenti', 'luce/materiali PBR Unreal/Blender package', 'mobile fluido LOD/test'];
     let created = 0; let existing = 0;
     const taskIds: string[] = [];
     active.forEach((a, i) => {
@@ -278,7 +278,7 @@ export async function executeChatTask(params: {
     appendAuditLog(state, { category: 'SISTEMA', agentId: speaker.id, agentName: speaker.name, message: `Comando foto eseguito: brief a ${active.length} agenti, task creati ${created}, già in coda ${existing}, collaborazioni visibili ${collabs}.` });
     let apiLine: string;
     try {
-      const orch = await orchestrateAllApis(`${NEXUS_AURELIA_BRIEF}\nCostruire Nexus Aurelia uguale alla foto, scale salibili, camminata naturale, PC veri. Comando proprietario: ${message}`);
+      const orch = await orchestrateAllApis(`${NEXUS_AURELIA_BRIEF}\nCostruire Nexus Aurelia solo piano terra, niente scale niente posto di sopra, camminata naturale, PC veri. Comando proprietario: ${message}`);
       const okProviders = orch.contributions.filter((c) => c.ok).map((c) => `${c.provider}/${c.model}`);
       const failed = orch.contributions.filter((c) => !c.ok).map((c) => c.provider);
       apiLine = `API insieme in parallelo: ${okProviders.length}/${orch.contributions.length} risposte (${okProviders.join(', ') || 'nessuna'})${failed.length ? `; fallite dichiarate: ${failed.join(', ')}` : ''}.\n${orch.text}`;
@@ -289,7 +289,7 @@ export async function executeChatTask(params: {
       `COMANDO FOTO ESEGUITO — non risposta generica.`,
       `Agenti: ${active.length} con brief foto/PDF in memoria. Task visibili in coda: ${created} nuovi + ${existing} già attivi = ${taskIds.length} (priorità 10, zone assegnate: ${zones.join(' · ')}).`,
       `Collaborazioni visibili salvate: ${collabs} coppie, tutti i ${active.length} agenti coinvolti (tab Collaborazioni agenti).`,
-      `Scena nel sito: cupola vetro mare, balconi curvi/livelli, scale/scale mobili, cascate/laghetti, pod vetro, piscina, globo centro, scrivanie curve con PC e 30 agenti seduti, lounge, personaggio che cammina, chat sotto.`,
+      `Scena nel sito: cupola vetro mare, solo piano terra (niente scale/livelli sopra), cascate/laghetti, pod vetro, piscina, globo centro, scrivanie curve con PC e 30 agenti seduti, lounge, personaggio che cammina, chat sotto.`,
       apiLine,
     ].join('\n');
   } else   if (task.intent === 'YOUTUBE' || task.intent === 'WEB') {

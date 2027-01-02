@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { NEXUS_ROLES, NVIDIA_MODELS, STAIR_FLIGHTS, STEP_RISE, STEP_TREAD, nexusAssignments, resolveGroundY, walkableHeightsAt } from './nexusAurelia';
+import { NEXUS_FLOORS, NEXUS_GROUND_ONLY, NEXUS_ROLES, NVIDIA_MODELS, nexusAssignments, resolveGroundY } from './nexusAurelia';
 
 test('30 ruoli Nexus, 4 modelli NVIDIA assegnati a rotazione', () => {
   assert.equal(NEXUS_ROLES.length, 30);
@@ -10,27 +10,13 @@ test('30 ruoli Nexus, 4 modelli NVIDIA assegnati a rotazione', () => {
   assert.ok(a.every((x) => x.model.includes('/')));
 });
 
-test('scale: alzata/pedata reali, salita continua gradino per gradino fino ai balconi', () => {
-  assert.ok(STEP_RISE <= 0.18 && STEP_TREAD >= 0.28);
-  assert.ok(Math.abs(2 * STEP_RISE + STEP_TREAD - 0.65) < 0.01);
-  for (const f of STAIR_FLIGHTS) {
-    assert.equal(f.steps, Math.round(Math.abs(f.yEnd - f.yStart) / STEP_RISE), f.id);
-    let y = f.yStart; let prev = y;
-    for (let i = 0; i <= 60; i++) {
-      const z = f.zStart + (f.zEnd - f.zStart) * (i / 60);
-      y = resolveGroundY(f.x, z, y);
-      assert.ok(y >= prev - 0.001, `${f.id} non scende salendo: ${prev} -> ${y}`);
-      assert.ok(y - prev <= STEP_RISE + 0.001, `${f.id} salto ${prev} -> ${y}`);
-      prev = y;
+test('solo piano terra: niente scale, niente posto di sopra, quota sempre 0', () => {
+  assert.equal(NEXUS_GROUND_ONLY, true);
+  assert.deepEqual([...NEXUS_FLOORS], ['piano-terra']);
+  for (let x = -44; x <= 44; x += 4) {
+    for (let z = -49; z <= 49; z += 4) {
+      assert.equal(resolveGroundY(x, z, 0), 0, `${x},${z}`);
+      assert.equal(resolveGroundY(x, z, 21.35), 0, `ex-livello ${x},${z}`);
     }
-    assert.ok(Math.abs(y - f.yEnd) < 0.01, `${f.id} arriva ${y} atteso ${f.yEnd}`);
   }
-});
-
-test('sotto il balcone resta a terra, sul balcone cammina sul piano', () => {
-  assert.equal(resolveGroundY(-30, 12, 0), 0);
-  assert.ok(walkableHeightsAt(-30, 12).some((h) => h > 7));
-  assert.equal(resolveGroundY(-30, 12, 7.35), 7.35);
-  // arrivo scala sinistra L1: dal pianerottolo si entra sul piano balcone
-  assert.equal(resolveGroundY(-30, 12, 7.35), 7.35);
 });

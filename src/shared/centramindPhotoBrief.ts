@@ -1,9 +1,9 @@
 // Permanent owner brief (photo 1000037640): every agent builds this together.
 export const NEXUS_AURELIA_BRIEF = [
   'NEXUS AURELIA — THE AUTONOMOUS AI FINANCIAL CITY (comando proprietario, dettaglio completo nel PDF docs/Nexus-Aurelia-Build-Brief.pdf):',
-  'Foto/sfondo veri: cupola vetro curva, fuori mare vero con acqua/onde/spiaggia/palme/cielo della foto proprietario (animazione leggera acqua/palme/cielo), dentro balconi curvi livelli, cascate/laghetti koi, pod vetro, piscina, globo Terra centro, scrivanie curve PC, lounge/biblioteca, bianco/legno/vetro/oro, luce naturale cinematografica.',
-  'SCALE VERE SALIBILI: rampe dritte allineate ai balconi, alzata 0,175 m pedata 0,30 m, pianerottoli a filo piano, parapetti vetro/corrimento, scale mobili collegate da passerelle; personaggio proprietario sale ai livelli e cammina sui balconi, parapetto blocca bordi senza scala. Niente scale a caso/decorative.',
-  'PERSONAGGIO: proporzioni umane ~1,78 m, camminata naturale sincronizzata alla distanza (ginocchia in oscillazione, braccia opposte, bacino, testa stabile), corsa Shift con inclinazione e fase volo, joystick mobile, camera dietro segue quota scale/balconi.',
+  'Foto/sfondo veri: cupola vetro curva, fuori mare vero con acqua/onde/spiaggia/palme/cielo della foto proprietario (animazione leggera acqua/palme/cielo), dentro SOLO PIANO TERRA (niente scale, niente balconi/livelli sopra), cascate/laghetti koi, pod vetro, piscina, globo Terra centro, scrivanie curve PC, lounge/biblioteca, bianco/legno/vetro/oro, luce naturale cinematografica.',
+  'SOLO PIANO TERRA (ordine padrone 2027-01-02): tolte tutte le scale, scale mobili, balconi, livelli e passerelle sopra; resta solo il posto sotto, quota 0. Mai rimettere scale o posto di sopra senza nuovo ordine padrone.',
+  'PERSONAGGIO: proporzioni umane ~1,78 m, camminata naturale sincronizzata alla distanza (ginocchia in oscillazione, braccia opposte, bacino, testa stabile), corsa Shift con inclinazione e fase volo, joystick mobile, camera dietro al piano terra quota 0.',
   'PC VERI: monitor centrale di ogni agente mostra nome, ruolo Nexus, modello NVIDIA assegnato, task/stato/output reali dal server, mercato reale con fonte/timestamp (DATA UNAVAILABLE se manca, mai inventato), PnL solo misurato. Clic su PC/agente apre dettaglio. Lavoro visibile: digitazione, testa sugli schermi, luce stato verde/gialla/rossa.',
   '30 AGENTI NEXUS con ruoli distinti (CEO, Trading Director, Risk, Quant, Gold, BTC, ETH, Forex, Technical, Price Action, Market Structure, Order Flow, Macro, News, ML, Deep Learning, RL, MQL5, MT5, Algo, Backtesting, Portfolio, Statistica, Market Data, Strategy Discovery, Cybersecurity, Software, Database/Memoria, Auditor, Research Director) e modelli NVIDIA assegnati a rotazione: Kimi K3.1 Pro, MiniMax M3.1 Flash, GLM 5.3 Flash, Nemotron 3 Ultra 550B; orchestrazione parallela tutte API configurate, sintesi unica, falliti dichiarati.',
   'Grafica migliori strumenti: web ora Three.js/WebGL PBR/HDRI/bloom desktop/AO/riflessi/LOD mobile fluido; Unreal Engine 5 + Blender + MetaHuman + Substance 3D + Houdini pacchetto separato PC Windows GPU (luce vera Lumen/Nanite, persone MetaHuman, materiali Substance, acqua/effetti Houdini), mai fingere Unreal nel browser telefono.',
@@ -14,7 +14,7 @@ export const CENTRAMIND_PHOTO_BRIEF = [
   'COMANDO PERMANENTE PROPRIETARIO — COSTRUIRE CENTRAMIND COME FOTO:',
   'Base resta struttura enorme 100 m, personaggio proprietario cammina ovunque (WASD/joystick), chat sotto, agenti/memoria/intelligenza mai cancellati.',
   'Architettura: cupola vetro curva enorme con vista mare, spiaggia, palme e colline verdi; luce naturale calda, bianco/legno chiaro/vetro/oro pulito, niente fake/cartoon, niente pannelli sporchi.',
-  'Livelli: balconi curvi bianchi su più piani con parapetti vetro, scale curve, due scale mobili, ponti vetro tra livelli, sale riunioni e uffici ai piani alti.',
+  'Solo piano terra: niente balconi, niente scale/scale mobili, niente ponti o uffici ai piani alti; sale riunioni, uffici e lounge tutti sotto quota 0.',
   'Natura interna: cascate su roccia, laghetti con koi e pietre, piante tropicali, ponte legno sopra acqua.',
   'Centro: globo Terra olografico grande rotante su plaza circolare, scrivanie curve intorno con PC veri multi-monitor (grafici/dati reali), insegna CENTRAMIND THE INTELLIGENCE CITY.',
   'Zone: pod vetro sferici riunioni, piscina lounge con bar/sofa, Profit Lounge, Research Academy/biblioteca, file curve di scrivanie PC agenti che lavorano, lounge relax.',
@@ -35,7 +35,7 @@ export const PROVIDER_ROLES = [
 
 export function isCentramindBuildCommand(message: string): boolean {
   const m = message.toLowerCase();
-  if (/(centramind|intelligence city|nexus|aurelia|cupola|cascat|balcon|pod vetro|globo|scale salibili|personaggio cammina)/.test(m)) return true;
+  if (/(centramind|intelligence city|nexus|aurelia|cupola|cascat|balcon|pod vetro|globo|scale|piano terra|personaggio cammina)/.test(m)) return true;
   if (/(foto|struttura|sala|ufficio)/.test(m) && /(costru|fai|fare|crea|metti|sistema|uguale|come|tutto|loro|agenti|api)/.test(m)) return true;
   if (/(tutte le api|api insieme|squadra api|microsoft|nvidia|kimi|nemotron)/.test(m) && /(lavora|insieme|crea|costru|foto|tutto|metti|collega)/.test(m)) return true;
   // Owner follow-ups about the photo brief already given to the agents.
