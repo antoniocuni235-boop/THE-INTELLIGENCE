@@ -183,33 +183,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55; sun.shadow.camera.far = 320;
     scene.add(sun);
 
-    // Fuori vetrata: NESSUNA foto incollata a caso. Solo mare/cielo/spiaggia
-    // continui diurni come foto riferimento, shader animato onde/schiuma.
-    const seaUniforms = { uTime: { value: 0 } };
-    const seaMat = new THREE.ShaderMaterial({
-      uniforms: seaUniforms,
-      vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-      fragmentShader: `
-        uniform float uTime; varying vec2 vUv;
-        void main(){
-          float horizon = 0.66;
-          vec3 sky = mix(vec3(0.82,0.93,0.99), vec3(0.42,0.73,0.94), smoothstep(horizon,1.0,vUv.y));
-          // nuvole leggere continue
-          float cloud = sin(vUv.x*14.0 + uTime*0.05)*sin(vUv.y*22.0)*0.5+0.5;
-          sky += smoothstep(0.72,0.95,cloud)*0.05*smoothstep(horizon,0.85,vUv.y);
-          float wave = sin(vUv.x*90.0 + vUv.y*160.0 + uTime*1.4)*0.5+0.5;
-          float foam = smoothstep(0.86,0.98,sin(vUv.y*95.0 - uTime*1.1 + sin(vUv.x*22.0)*1.4)*0.5+0.5);
-          vec3 sea = mix(vec3(0.03,0.34,0.55), vec3(0.16,0.62,0.70), smoothstep(0.18,horizon,vUv.y));
-          sea += wave*0.025 + foam*0.16*smoothstep(0.52,0.30,vUv.y);
-          vec3 beach = vec3(0.94,0.86,0.68);
-          vec3 col = vUv.y > horizon ? sky : (vUv.y > 0.30 ? sea : mix(beach, sea, smoothstep(0.16,0.30,vUv.y)));
-          col = pow(col, vec3(0.85)) * 1.12; gl_FragColor = vec4(col, 1.0);
-        }`,
-    });
-    const seaBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(W * 2.2, H * 1.5), seaMat);
-    seaBackdrop.position.set(0, H * 0.62, -D / 2 - 34);
-    scene.add(seaBackdrop);
-
+    // PULIZIA padrone: niente vetri dietro, niente mare/fondale, niente cose dietro.
     // Pavimento unico, piatto, dritto, marmo pulito.
     const floor = new THREE.Mesh(
       new THREE.BoxGeometry(W, 0.35, D),
@@ -217,90 +191,8 @@ export function Office3DScene(props: Office3DSceneProps) {
     );
     floor.position.y = -0.175; floor.receiveShadow = true; scene.add(floor);
 
-    // Tetto/soffitto tutto chiuso, piatto e dritto.
-    const ceiling = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 1.2, 0.55, 34),
-      new THREE.MeshStandardMaterial({ color: 0xf7f7f4, roughness: 0.55 }),
-    );
-    ceiling.position.set(0, H + 0.275, D / 2 - 17); ceiling.castShadow = true; scene.add(ceiling); // cupola vetro davanti, soffitto solo dietro
-    const ceilingInner = new THREE.Mesh(
-      new THREE.PlaneGeometry(W, 34),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, side: THREE.DoubleSide }),
-    );
-    ceilingInner.rotation.x = Math.PI / 2; ceilingInner.position.set(0, H - 0.02, D / 2 - 17); scene.add(ceilingInner);
-
-    // Luci soffitto dritte e pulite.
-    const lightMat = new THREE.MeshBasicMaterial({ color: 0xfff6dd });
-    for (let ix = -4; ix <= 4; ix++) { // solo dietro, sopra sale: cupola libera davanti
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 30), lightMat);
-      strip.position.set(ix * 10, H - 0.08, D / 2 - 16); scene.add(strip);
-    }
-
-    // Vetrate dritte su tutti i lati + montanti puliti.
-    const glassMat = new THREE.MeshStandardMaterial({ // PBR glass: low roughness, probe reflections
-      color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.04, metalness: 0.1,
-      envMapIntensity: 1.7, side: THREE.DoubleSide, depthWrite: false,
-    });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b3a46, roughness: 0.35, metalness: 0.65 }); // montanti scuri sottili: profondita vetro
-    const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
-      const g = new THREE.Group();
-      const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, H), glassMat);
-      glass.position.y = H / 2; g.add(glass);
-      const top = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); top.position.y = H; g.add(top);
-      const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); bottom.position.y = 0.14; g.add(bottom);
-      const count = Math.round(w / 4.5);
-      for (let i = 0; i <= count; i++) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, H, 0.09), frameMat);
-        m.position.set(-w / 2 + (i * w) / count, H / 2, 0); m.castShadow = true; g.add(m);
-      }
-      const mid = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.08), frameMat); mid.position.y = H * 0.55; g.add(mid);
-      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
-    };
-    // Solo davanti vetro. Dietro e lati: muri solidi puliti.
-    addGlassWall(W, 0, -D / 2, 0);
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8f5ee, roughness: 0.72 });
-    const wallTrimMat = new THREE.MeshStandardMaterial({ color: 0xd8cfc0, roughness: 0.5, metalness: 0.12 });
-    const addSolidWall = (w: number, x: number, z: number, rotY: number) => {
-      const g = new THREE.Group();
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, H, 0.55), wallMat);
-      wall.position.y = H / 2; wall.receiveShadow = true; g.add(wall);
-      const panels = Math.max(4, Math.round(w / 12));
-      for (let i = 0; i <= panels; i++) {
-        const seam = new THREE.Mesh(new THREE.BoxGeometry(0.14, H, 0.08), wallTrimMat);
-        seam.position.set(-w / 2 + (i * w) / panels, H / 2, -0.32); g.add(seam);
-      }
-      for (const y of [0.35, H * 0.52, H - 0.35]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(w, 0.16, 0.08), wallTrimMat);
-        rail.position.set(0, y, -0.32); g.add(rail);
-      }
-      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
-    };
-    addSolidWall(W, 0, D / 2, 0);
-    addGlassWall(D, -W / 2, 0, Math.PI / 2);
-    addGlassWall(D, W / 2, 0, -Math.PI / 2);
-    const columnMat = new THREE.MeshStandardMaterial({ color: 0xe6dfd2, roughness: 0.45 });
-    for (let iz = -4; iz <= 4; iz++) for (const sx of [-1, 1]) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, H, 0.9), columnMat);
-      col.position.set(sx * (W / 2 - 0.8), H / 2, iz * 11); col.castShadow = true; col.receiveShadow = true; scene.add(col);
-    }
-    // Parete dietro completa, enorme e pulita come la vetrata davanti:
-    // grande pannello centrale a tutta altezza con cornice oro sottile.
-    const backPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(W * 0.62, H * 0.78, 0.18),
-      new THREE.MeshStandardMaterial({ color: 0xe9e4d8, roughness: 0.6 }),
-    );
-    backPanel.position.set(0, H * 0.47, D / 2 - 0.42); backPanel.receiveShadow = true; scene.add(backPanel);
-    const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a45c, roughness: 0.32, metalness: 0.75 });
-    const bw = W * 0.62, bh = H * 0.78, by = H * 0.47, bz = D / 2 - 0.55;
-    for (const [w2, h2, x2, y2] of [[bw, 0.18, 0, by + bh / 2], [bw, 0.18, 0, by - bh / 2], [0.18, bh, -bw / 2, by], [0.18, bh, bw / 2, by]] as const) {
-      const trim = new THREE.Mesh(new THREE.BoxGeometry(w2, h2, 0.1), goldMat);
-      trim.position.set(x2, y2, bz); scene.add(trim);
-    }
-    for (let i = -2; i <= 2; i++) {
-      const seam = new THREE.Mesh(new THREE.BoxGeometry(0.1, bh, 0.06), wallTrimMat);
-      seam.position.set(i * bw / 5, by, bz); scene.add(seam);
-    }
-
+    // PULIZIA: via soffitto, vetrate, muri, colonne, pannello dietro.
+    // Resta solo pavimento pulito + globo in mezzo + computer.
     const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
     // Caricamento a fasi: prima struttura/luci (ordine di creazione),
@@ -352,7 +244,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (document.hidden) { lastT = performance.now(); return; } // consumo zero a scheda nascosta
-      const now = performance.now(); seaUniforms.uTime.value = now / 1000;
+      const now = performance.now();
       const rawDt = (now - lastT) / 1000; const dt = Math.min(0.05, rawDt); lastT = now;
       if (rawDt > 0) fpsEma = fpsEma * 0.95 + (1 / rawDt) * 0.05;
       frameNo++;
@@ -510,7 +402,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia dentro struttura 100 metri, solo piano terra niente scale niente livelli sopra: cupola vetro mare, cascate, pod vetro, piscina, globo centro, 30 agenti ai PC, padrone cammina con WASD o joystick, chat sotto" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia pulito, solo piano terra: niente scale, niente vetri dietro, niente tabelle, solo globo in mezzo e 30 computer con agenti seduti che lavorano, padrone cammina con WASD o joystick, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"
@@ -527,7 +419,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
       </div>
       {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · solo piano terra · clic agente</div>
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · pulito: globo + computer · clic agente</div>
     </div>
   );
 }

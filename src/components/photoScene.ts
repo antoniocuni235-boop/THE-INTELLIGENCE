@@ -492,188 +492,20 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const colliders: PhotoSceneRefs['colliders'] = [];
   const anim: Array<(t: number, camPos?: THREE.Vector3) => void> = [];
 
-  // --- Glass dome over the front half (sea/sky backdrop, NO pasted photo) ---
-  const dome = new THREE.Mesh(
-    new THREE.SphereGeometry(46, mobile ? 28 : 44, mobile ? 16 : 24, 0, Math.PI * 2, 0, Math.PI * 0.52),
-    M.glass,
-  );
-  dome.scale.set(0.98, 0.72, 0.92); dome.position.set(0, 2.5, -12); g.add(dome);
-  for (let i = 0; i < (mobile ? 9 : 15); i++) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(45.2, 0.045, 6, mobile ? 28 : 44, Math.PI * 0.54), new THREE.MeshStandardMaterial({ color: 0x2b3a46, transparent: true, opacity: 0.55, roughness: 0.35, metalness: 0.6 }));
-    rib.scale.set(0.98, 0.72, 1); rib.position.set(0, 2.5, -12);
-    rib.rotation.y = (i / (mobile ? 8 : 14)) * Math.PI; rib.rotation.z = Math.PI * 0.48;
-    // orient arc over the top: rotate so arc spans front-back / side-side
-    rib.rotation.set(0, (i / (mobile ? 8 : 14)) * Math.PI, 0);
-    rib.geometry = new THREE.TorusGeometry(45.2, 0.07, 6, mobile ? 28 : 44, Math.PI);
-    rib.scale.set(0.98, 0.72, 0.92);
-    g.add(rib);
-  }
-  for (const [r, y] of [[38, 16], [29, 23], [17, 28.5]] as const) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, mobile ? 36 : 56), new THREE.MeshStandardMaterial({ color: 0x2b3a46, transparent: true, opacity: 0.5, roughness: 0.35, metalness: 0.6 }));
-    ring.rotation.x = Math.PI / 2; ring.scale.set(0.98, 0.92, 1); ring.position.set(0, y, -12); g.add(ring);
-  }
-
+  // PULIZIA padrone 2027-01-02: niente vetri dietro, niente cupola.
   // --- SOLO PIANO TERRA (ordine padrone 2027-01-02) ---
   // Tolti: 6 balconi/livelli sopra, colonne dei balconi, 9 rampe scale e
   // scale mobili, passerelle/pianerottoli. Resta solo il posto sotto.
   const dummy = new THREE.Object3D();
 
-  // --- Waterfalls, rock walls, koi ponds, bridge ---
-  const fallsTex = fallsTexture();
-  const fallsMat = new THREE.MeshBasicMaterial({ map: fallsTex, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false, color: 0xeaf7ff });
-  let waterfallCount = 0;
-  const waterfall = (x: number, z: number, w: number, h: number, ry: number) => {
-    waterfallCount++;
-    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
-    const rockMats = [0x6e6252, 0x7d7160, 0x5d5346].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 1, flatShading: true }));
-    for (let ri2 = 0; ri2 < 26; ri2++) {
-      const col = (ri2 % 5) - 2, row = Math.floor(ri2 / 5);
-      const rw = new THREE.Mesh(rockGeo, rockMats[ri2 % 3]);
-      const rs = 0.9 + ((ri2 * 37) % 10) / 9;
-      rw.scale.set(rs * 1.35, rs * 0.95, rs);
-      rw.position.set(
-        x + Math.cos(ry) * col * w * 0.19 + Math.sin(ry) * (((ri2 * 29) % 7) - 3) * 0.22,
-        0.7 + row * h * 0.19,
-        z - Math.sin(ry) * col * w * 0.19 + Math.cos(ry) * (((ri2 * 29) % 7) - 3) * 0.22);
-      rw.rotation.set(ri2 * 1.7, ri2 * 2.3, ri2 * 0.9); rw.castShadow = rw.receiveShadow = true; g.add(rw);
-    }
-    for (let gi = 0; gi < 22; gi++) { const side = gi % 2 ? 1 : -1; const gr = sph(M.leaf, 0.30 + (gi % 3) * 0.10, x + Math.cos(ry) * side * w * (0.34 + (gi % 3) * 0.05), 0.8 + (gi % 5) * h * 0.20, z - Math.sin(ry) * side * w * 0.38 + 0.8, 1.25, 0.55, 0.65); g.add(gr); }
-    const foam = cyl(new THREE.MeshBasicMaterial({ color: 0xeafcff, transparent: true, opacity: 0.75 }), w * 0.42, 0.08, x + Math.sin(ry) * 2.2, 0.32, z + Math.cos(ry) * 2.2, 22); foam.scale.z *= 0.55; g.add(foam);
-    const fall = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.82, h), fallsMat);
-    fall.position.set(x + Math.sin(ry) * 2.1, h / 2 + 0.4, z + Math.cos(ry) * 2.1); fall.rotation.y = ry; g.add(fall);
-    const fall2 = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, h * 0.92), fallsMat);
-    fall2.position.set(x + Math.sin(ry) * 2.45, h / 2 + 0.3, z + Math.cos(ry) * 2.45); fall2.rotation.y = ry + 0.12; g.add(fall2);
-    // Particelle soft SOLO vicino al salto: schizzi leggeri, LOD distanza.
-    {
-      const N = mobile ? 60 : 120;
-      const pos = new Float32Array(N * 3); const seed = new Float32Array(N);
-      for (let i = 0; i < N; i++) seed[i] = (i * 0.618) % 1;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      const pts = new THREE.Points(geo, new THREE.PointsMaterial({
-        color: 0xeafcff, size: 0.14, transparent: true, opacity: 0.55,
-        depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
-      }));
-      pts.position.set(x + Math.sin(ry) * 2.3, 0, z + Math.cos(ry) * 2.3);
-      pts.rotation.y = ry; g.add(pts);
-      const base = new THREE.Vector3(pts.position.x, 0.4, pts.position.z);
-      anim.push((t, camPos) => {
-        pts.visible = !camPos || camPos.distanceTo(base) < 38;
-        if (!pts.visible) return;
-        for (let i = 0; i < N; i++) {
-          const ph = (seed[i] + t * 0.9) % 1;
-          pos[i * 3] = (seed[(i + 7) % N] - 0.5) * w * 0.7;
-          pos[i * 3 + 1] = 0.35 + Math.sin(ph * Math.PI) * (0.5 + seed[i] * 0.9);
-          pos[i * 3 + 2] = ph * 1.1;
-        }
-        geo.attributes.position.needsUpdate = true;
-      });
-    }
-    const pond = cyl(makeWaterMaterial(0.5, 0.5), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
-    pond.scale.z *= 0.62; g.add(pond);
-    colliders.push({ x: pond.position.x, z: pond.position.z, r: w * 0.72 });
-    // koi
-    for (let i = 0; i < (mobile ? 4 : 8); i++) {
-      const koi = sph(new THREE.MeshStandardMaterial({ color: i % 2 ? 0xff7b33 : 0xffffff, roughness: 0.5 }), 0.16,
-        pond.position.x + Math.sin(i * 2.4) * w * 0.45, 0.26, pond.position.z + Math.cos(i * 1.9) * w * 0.24, 1.9, 0.45, 0.7);
-      g.add(koi);
-      anim.push((t) => { koi.position.x = pond.position.x + Math.sin(t * 0.35 + i * 2.4) * w * 0.48; koi.rotation.y = Math.cos(t * 0.35 + i * 2.4) * 1.2; });
-    }
-  };
-  waterfall(15, -22, 7, 10, 0.25);
-  waterfall(20, -8, 6, 8, 0.35);
-  waterfall(24, 6, 5.5, 6, 0.45);
-  anim.push((t) => { fallsTex.offset.y = -(t * 0.55 % 1); });
-  // wooden bridge over central pond
-  const bridge = new THREE.Group();
-  for (let i = 0; i < 9; i++) bridge.add(box(M.wood, 2.4, 0.16, 0.95, 0, Math.sin(i / 8 * Math.PI) * 0.75, -4 + i));
-  for (const s of [-1, 1]) bridge.add(box(M.wood, 0.12, 0.12, 8.6, 1.15 * s, 1.05, 0));
-  bridge.position.set(18, 0.25, 20); bridge.rotation.y = 0.9; g.add(bridge);
-  // rocks + tropical plants (instanced)
-  const rockInst = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.7, 0), M.rock, mobile ? 36 : 70);
-  for (let i = 0; i < rockInst.count; i++) {
-    const a = i * 2.399; const zone = i % 3;
-    const cx = zone === 0 ? 14 : zone === 1 ? 20 : 26; const cz = zone === 0 ? -16 : zone === 1 ? 2 : 18;
-    dummy.position.set(cx + Math.cos(a) * (4 + (i % 7)), 0.3, cz + Math.sin(a) * (3 + (i % 5)));
-    dummy.rotation.set(i, i * 1.7, i * 0.6); const s = 0.32 + (i % 5) * 0.22; dummy.scale.set(s, s * 0.75, s);
-    dummy.updateMatrix(); rockInst.setMatrixAt(i, dummy.matrix);
-  }
-  dummy.scale.set(1, 1, 1); rockInst.castShadow = true; g.add(rockInst);
-  const plant = (x: number, z: number, s = 1) => {
-    const p = new THREE.Group();
-    // palma vera: tronco segmentato inclinato + fronde lunghe cadenti
-    let px = 0; const lean = 0.16 * s;
-    for (let i = 0; i < 5; i++) { const seg = cyl(M.trunk, (0.13 - i * 0.014) * s, 0.85 * s, px, (0.42 + i * 0.8) * s, 0, 8); seg.rotation.z = -0.1; p.add(seg); px += lean * 0.55; }
-    const topY = 4.35 * s;
-    for (let i = 0; i < (mobile ? 7 : 11); i++) {
-      const a = i / (mobile ? 7 : 11) * Math.PI * 2;
-      for (let j = 0; j < 3; j++) {
-        const d = (0.55 + j * 0.75) * s;
-        const leaf = sph(j % 2 ? M.leaf : M.leaf2, 0.5 * s, px + Math.cos(a) * d, topY + (0.42 - j * j * 0.22) * s, Math.sin(a) * d, 1.9 - j * 0.35, 0.1, 0.34);
-        leaf.rotation.y = -a; leaf.rotation.z = Math.cos(a) * (0.25 + j * 0.3); leaf.rotation.x = -Math.sin(a) * (0.25 + j * 0.3);
-        p.add(leaf);
-      }
-    }
-    p.add(sph(M.trunk, 0.16 * s, px, topY - 0.12 * s, 0));
-    p.position.set(x, 0, z); g.add(p);
-    plantLods.push({ pos: new THREE.Vector3(x, 2, z), leaves: p.children.filter((c) => c !== p.children[0]) });
-  };
-  const plantSpots: Array<[number, number, number]> = [[-34, -24, 1.2], [-32, 10, 1.0], [-24, 30, 0.9], [30, 30, 0.9], [28, 2, 1.1], [36, -14, 1.2], [38, 24, 1.0], [-38, 32, 1.0], [12, -36, 1.1], [-14, -34, 1.1], [40, -30, 1.0], [-40, -34, 1.0]];
-  plantSpots.slice(0, mobile ? 8 : 12).forEach(([x, z, s]) => plant(x, z, s));
-
-  // --- Glass pods ---
-  let podCount = 0;
-  const pod = (x: number, y: number, z: number, r: number) => {
-    podCount++;
-    const domePod = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r * 0.95, mobile ? 20 : 30, 1, true), M.glass);
-    domePod.position.set(x, y + r * 0.48, z); g.add(domePod);
-    for (let mi = 0; mi < 8; mi++) { const ma = mi / 8 * Math.PI * 2; g.add(box(M.darkMetal, 0.07, r * 0.95, 0.07, x + Math.cos(ma) * r, y + r * 0.48, z + Math.sin(ma) * r)); }
-    const podTop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 36), M.white);
-    podTop.rotation.x = Math.PI / 2; podTop.position.set(x, y + r * 0.96, z); g.add(podTop);
-    g.add(cyl(M.white, r * 0.96, 0.3, x, y + 0.05, z, 26));
-    g.add(cyl(M.woodLight, r * 0.42, 0.12, x, y + 0.85, z, 20));
-    g.add(cyl(M.steel, 0.09, 0.8, x, y + 0.45, z, 10));
-    for (let i = 0; i < 5; i++) {
-      const a = i / 5 * Math.PI * 2;
-      g.add(box(M.sofa, 0.62, 0.85, 0.62, x + Math.cos(a) * r * 0.66, y + 0.62, z + Math.sin(a) * r * 0.66, -a));
-    }
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.99, 0.06, 6, 36), M.gold);
-    rim.rotation.x = Math.PI / 2; rim.position.set(x, y + 0.22, z); g.add(rim);
-    if (y < 1) colliders.push({ x, z, r: r * 0.95 });
-  };
-  pod(-11, 0.15, 7, 3.8); pod(-17, 0.15, -6, 3.3); pod(7, 0.15, 11, 3.1); pod(-30, 0.15, -21, 3.2); // ex-pod sopra, ora piano terra
-
-  // --- Pool + lounge right side ---
-  const poolDeck = box(M.woodLight, 20, 0.5, 11, 31, 0.25, -30); g.add(poolDeck);
-  const poolWater = box(makeWaterMaterial(0.5, 0.5, 0x0a6d8f, 0x3fc3d4), 17.5, 0.32, 8.4, 31, 0.56, -30);
-  poolWater.castShadow = false;
-  g.add(poolWater);
-  colliders.push({ x: 31, z: -30, r: 7.5 });
-  for (let i = 0; i < 4; i++) {
-    g.add(box(M.sofa, 2.1, 0.35, 0.85, 23.5 + i * 4.6, 0.72, -37.2));
-    const back = box(M.sofa, 2.1, 0.8, 0.22, 23.5 + i * 4.6, 1.05, -37.65); back.rotation.x = -0.35; g.add(back);
-  }
-  // lounge sofas + bar back-right
-  const sofaSet = (x: number, z: number, ry: number) => {
-    const s = new THREE.Group();
-    s.add(box(M.sofa, 4.6, 0.65, 1.5, 0, 0.5, 0)); s.add(box(M.sofa, 4.6, 1, 0.35, 0, 1.05, 0.62));
-    s.add(box(M.sofaBlue, 1.5, 0.65, 3.2, -2.9, 0.5, -0.8)); s.add(box(M.sofaBlue, 0.35, 1, 3.2, -3.6, 1.05, -0.8));
-    s.add(cyl(M.wood, 0.85, 0.14, -0.6, 0.48, -1.9, 20)); s.add(cyl(M.dark, 0.09, 0.45, -0.6, 0.22, -1.9, 10));
-    s.position.set(x, 0, z); s.rotation.y = ry; g.add(s); colliders.push({ x, z, r: 3 });
-  };
-  sofaSet(28, 38, Math.PI); sofaSet(-32, 42, 0.4); sofaSet(38, 16, -Math.PI / 2);
-  g.add(box(M.wood, 9, 1.15, 1.4, 36, 0.58, 44));
-  g.add(box(M.gold, 9.3, 0.12, 1.7, 36, 1.22, 44));
-  for (let i = 0; i < 5; i++) g.add(cyl(M.dark, 0.34, 0.85, 32.6 + i * 1.8, 0.43, 42.4, 12));
-
+  // PULIZIA: via cascate, rocce, palme, pod vetro, piscina, lounge, bar.
+  // Resta solo: pavimento pulito + globo in mezzo + computer con agenti.
   // --- Central holographic Earth globe + plaza ring + sign ---
-  const plaza = cyl(M.whiteMatte, 15.5, 0.24, 0, 0.12, -2, 48); plaza.scale.z = 15.5 * 2 * 0.78; g.add(plaza);
-  const woodOval = cyl(new THREE.MeshStandardMaterial({ map: woodTexture(), roughness: 0.55 }), 37, 0.14, 0, 0.07, 4, 56); woodOval.scale.z = 37 * 2 * 0.72; woodOval.receiveShadow = true; g.add(woodOval);
-  const creamOval = cyl(M.whiteMatte, 18, 0.1, 0, 0.09, 0, 52); creamOval.scale.z = 18 * 2 * 0.74; creamOval.receiveShadow = true; g.add(creamOval);
-  for (const rr of [19, 35]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.09, 6, 72), M.gold); ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.74, 1); ring.position.set(0, 0.16, rr === 34 ? 4 : 0); g.add(ring); }
-  const goldRing = new THREE.Mesh(new THREE.TorusGeometry(15.5, 0.14, 8, 64), M.gold);
-  goldRing.rotation.x = Math.PI / 2; goldRing.scale.set(1, 0.78, 1); goldRing.position.set(0, 0.28, -2); g.add(goldRing);
-  const globe = new THREE.Group(); globe.position.set(2, 3.6, -2);
+  // Pavimento legno ovale pulito, niente ovali bianchi/anelli a terra.
+  const woodOval = cyl(new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0xa87c50, roughness: 0.72, envMapIntensity: 0.25 }), 34, 0.14, 0, 0.07, -2, 56);
+  woodOval.scale.z = 34 * 2 * 0.78; // cyl() scala gia r*2: ovale vero
+  woodOval.receiveShadow = true; g.add(woodOval);
+  const globe = new THREE.Group(); globe.position.set(0, 3.6, -2);
   const earth = new THREE.Mesh(new THREE.SphereGeometry(2.15, mobile ? 32 : 48, mobile ? 22 : 32),
     new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.42, transparent: true, opacity: 0.92 }));
   globe.add(earth);
@@ -691,14 +523,11 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     new THREE.MeshBasicMaterial({ color: 0x3fa9e0, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }));
   globe.add(halo);
   g.add(globe);
-  g.add(cyl(M.whiteMatte, 2.5, 0.55, 2, 0.45, -2, 30));
-  g.add(cyl(M.gold, 2.7, 0.16, 2, 0.8, -2, 30));
-  colliders.push({ x: 2, z: -2, r: 3.2 });
+  g.add(cyl(M.whiteMatte, 2.5, 0.55, 0, 0.45, -2, 30));
+  g.add(cyl(M.gold, 2.7, 0.16, 0, 0.8, -2, 30));
+  colliders.push({ x: 0, z: -2, r: 3.2 });
   anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; glowRing.rotation.z = t * 0.25; globe.position.y = 3.6 + Math.sin(t * 0.8) * 0.12; });
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), new THREE.MeshBasicMaterial({ map: signTexture() }));
-  sign.position.set(-13, 5.2, -25.8); sign.rotation.y = 0.18; g.add(sign);
-  const signBack = box(M.dark, 15.4, 2.2, 0.25, -13, 5.2, -26.05); signBack.rotation.y = 0.18; g.add(signBack);
-
+  // PULIZIA: via insegna grande dietro.
   // --- Postazioni PC vere + 30 agenti veri (niente file extra con persone finte) ---
   let deskCount = 0;
   const liveScreens: LiveScreen[] = [];
@@ -707,23 +536,16 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const sideScreenSets: Array<{ idx: number; mats: THREE.MeshBasicMaterial[] }> = [];
   type Activity = 'seated' | 'walk' | 'read' | 'talk' | 'look';
   const absent: Array<{ idx: number; agent: Agent; activity: Activity }> = [];
-  const activityFor = (idx: number, agent?: Agent, task?: AgentWorkTask): Activity => {
-    if (!agent) return 'seated';
-    if (task?.status === 'IN_CORSO') return 'seated'; // chi lavora resta al PC vero
-    if ([4, 13, 21].includes(idx)) return 'walk';
-    if ([16, 24].includes(idx)) return 'read';
-    if ([8, 9].includes(idx)) return 'talk';
-    if (idx === 2) return 'look';
-    if (agent.status === 'pausa' || agent.status === 'riunione' || task?.kind === 'COLLABORAZIONE') return 'look';
-    return 'seated';
-  };
+  // PULIZIA padrone: tutti seduti al computer, mani su tastiera/mouse.
+  // Niente persone in piedi con mani strane (parlano/leggono/guardano).
+  const activityFor = (_idx: number, _agent?: Agent, _task?: AgentWorkTask): Activity => 'seated';
   const kbSide = new THREE.MeshStandardMaterial({ color: 0x161c26, roughness: 0.6 });
   const kbTop = new THREE.MeshStandardMaterial({ map: keyboardTexture(), roughness: 0.55 });
   const workstation = (x: number, y: number, z: number, ry: number, idx: number, agent?: Agent) => {
     deskCount++;
     const w = new THREE.Group();
     // Zone ordinate, tutte piano terra: anello trading / isole vetro / fila dietro.
-    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'glass-islands' : 'piano-terra';
+    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'isole-pc' : 'piano-terra';
     w.name = `postazione-${w.userData.zone}-${idx}`;
     w.add(box(M.white, 3.1, 0.14, 1.25, 0, 0.78, 0));
     w.add(box(M.woodLight, 3.1, 0.72, 0.1, 0, 0.4, -0.55));
@@ -868,198 +690,15 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       workstation(x, y, z, ry, idx, active[idx]);
     }
   };
-  arcRow(0, -4, 28, Math.PI * 0.20, Math.PI * 0.80, 10);           // foreground curved desks like photo bottom
-  arcRow(-16, 0, 20, Math.PI * 0.62, Math.PI * 1.28, 7);           // left inner tier
-  arcRow(-13, 2, 25, Math.PI * 0.66, Math.PI * 1.22, 6);           // left outer tier, dentro struttura
-  arcRow(30, -6, 18, Math.PI * 1.15, Math.PI * 1.55, 3);           // right desks under lounge
-  // 4 postazioni ex-balcone spostate al piano terra: fila dietro, quota 0,
-  // faccia verso globo/centro, davanti alle sale (niente posto di sopra).
-  workstation(-18, 0, 34, 0, idx, active[idx]); idx++;
-  workstation(-6, 0, 34, 0, idx, active[idx]); idx++;
-  workstation(6, 0, 34, 0, idx, active[idx]); idx++;
-  workstation(18, 0, 34, 0, idx, active[idx]); idx++;
-  while (idx < 30) { workstation(-18 + (idx % 5) * 7, 0, 40 - Math.floor(idx / 5) * 2, Math.PI, idx, active[idx]); idx++; }
-  // Bancone curvo continuo primo piano come foto (sotto file PC)
-  const counterShape = new THREE.Shape();
-  for (let i = 0; i <= 40; i++) { const a = Math.PI * 0.18 + (i / 40) * Math.PI * 0.64; const px = Math.cos(a) * 29.6, py = -4 + Math.sin(a) * 29.6; i ? counterShape.lineTo(px, py) : counterShape.moveTo(px, py); }
-  for (let i = 40; i >= 0; i--) { const a = Math.PI * 0.18 + (i / 40) * Math.PI * 0.64; counterShape.lineTo(Math.cos(a) * 27.2, -4 + Math.sin(a) * 27.2); }
-  counterShape.closePath();
-  const counter = new THREE.Mesh(new THREE.ExtrudeGeometry(counterShape, { depth: 0.55, bevelEnabled: false }), M.woodLight);
-  counter.rotation.x = Math.PI / 2; counter.position.y = 0.55; counter.castShadow = counter.receiveShadow = true; g.add(counter);
-  // bookshelves / academy back wall
-  for (let i = 0; i < (mobile ? 4 : 7); i++) {
-    const shelf = new THREE.Group();
-    shelf.add(box(M.wood, 3.4, 4.6, 0.5, 0, 2.3, 0));
-    for (let r = 0; r < 4; r++) for (let b = 0; b < 8; b++) {
-      shelf.add(box(new THREE.MeshStandardMaterial({ color: CLOTH[(i + r + b) % CLOTH.length], roughness: 0.8 }),
-        0.24, 0.72, 0.34, -1.35 + b * 0.38, 0.75 + r * 1.05, -0.32));
-    }
-    shelf.position.set(-24 + i * 8, 0, 47.5); shelf.rotation.y = Math.PI; g.add(shelf);
-  }
-
-  // --- Sale funzionali firmate: Academy, Biblioteca, MT5, Quant, Server,
-  // Cinema, Bar/Ristorante, Directors, Research. Ambienti aperti navigabili,
-  // arredi reali semplici e insegne leggibili, non stanze decorative chiuse.
-  const roomSign = (text: string, x: number, y: number, z: number, ry = 0) => {
-    const tex = canvasTex(768, 96, (c) => { c.fillStyle = '#f7f3ea'; c.fillRect(0,0,768,96); c.fillStyle = '#1c2733'; c.font = `bold ${Math.min(40, Math.floor(730 / Math.max(10, text.length * 0.60)))}px sans-serif`; c.textAlign='center'; c.fillText(text,384,62); });
-    const signMesh = new THREE.Mesh(new THREE.PlaneGeometry(12, 1.5), new THREE.MeshBasicMaterial({ map: tex }));
-    signMesh.position.set(x,y,z); signMesh.rotation.y = ry; g.add(signMesh);
-    const back = box(M.white, 12.2, 1.7, 0.18, x - Math.sin(ry) * 0.12, y, z - Math.cos(ry) * 0.12, ry); g.add(back);
-  };
-  const roomFrame = (label: string, x: number, z: number, w: number, d: number, ry = 0) => {
-    const room = new THREE.Group();
-    room.add(box(M.woodLight, w, 0.18, d, 0, 0.09, 0));
-    room.add(box(M.glassRail, w, 3.1, 0.08, 0, 1.65, d/2));
-    room.add(box(M.glassRail, 0.08, 3.1, d, -w/2, 1.65, 0));
-    room.add(box(M.glassRail, 0.08, 3.1, d, w/2, 1.65, 0));
-    room.add(box(M.gold, w, 0.12, 0.12, 0, 3.25, d/2));
-    room.position.set(x,0,z); room.rotation.y = ry; g.add(room);
-    roomSign(label, x, 3.9, z + Math.cos(ry)*(d/2+0.15), ry);
-    colliders.push({ x: x-w/2, z, r: 0.7 }, { x: x+w/2, z, r: 0.7 });
-  };
-  roomFrame('AI RESEARCH ACADEMY', -30, 43, 17, 9);
-  roomFrame('KNOWLEDGE LIBRARY', -8, 44, 15, 8);
-  roomFrame('MT5 OPERATIONS CENTER', 14, 44, 16, 8);
-  roomFrame('QUANTITATIVE LAB', 34, 42, 15, 9);
-  roomFrame('AI DIRECTORS ROOM', -38, -38, 14, 8, 0.25);
-  roomFrame('SERVER & TECHNOLOGY', 38, 34, 13, 8, -0.2);
-  roomFrame('EXECUTIVE CINEMA', -38, 24, 13, 8, 0.35);
-  roomFrame('BAR · RISTORANTE · LOUNGE', 34, -42, 17, 8, -0.15);
-  // server racks with real status lights, cinema screen, academy tables
-  for (let i=0;i<6;i++){ g.add(box(M.dark,1.1,2.6,0.8,33+i*1.7,1.3,36.5)); for(let r=0;r<5;r++) g.add(sph(new THREE.MeshBasicMaterial({color:r%2?0x2ecc71:0x39d5ff}),0.035,33+i*1.7,0.65+r*0.42,36.05)); }
-  const cinema = new THREE.Mesh(new THREE.PlaneGeometry(9,4.4), new THREE.MeshBasicMaterial({ map: signTexture() })); cinema.position.set(-38,2.6,27.6); cinema.rotation.y=Math.PI+0.35; g.add(cinema);
-  for (let i=0;i<4;i++){ g.add(cyl(M.white,1.15,0.12,-36+i*4.2,0.78,43,20)); g.add(cyl(M.steel,0.09,0.75,-36+i*4.2,0.38,43,10)); }
-  // Exterior 3D sea/beach/palms beyond front glass (NO pasted photo;
-  // but water/land are navigable-depth geometry, animated shader-like opacity).
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(170, 70, mobile?24:48, mobile?10:20),
-    new THREE.MeshStandardMaterial({ color: 0x2e9db8, transparent: true, opacity: 0.85, roughness: 0.15 }));
-  sea.rotation.x = -Math.PI/2; sea.position.set(0, -0.25, -82); g.add(sea);
-  const beach = box(new THREE.MeshStandardMaterial({ color: 0xe8d3a2, roughness: 0.9 }), 170, 0.35, 16, 0, -0.05, -58); g.add(beach);
-  anim.push((t)=>{ sea.position.y=-0.25+Math.sin(t*0.7)*0.08; (sea.material as THREE.MeshPhysicalMaterial).opacity=0.86+Math.sin(t*1.3)*0.05; });
-  for (let i=0;i<(mobile?6:11);i++){ const x=-64+i*12.5; plant(x,-57-(i%3)*3,2.0); }
-
-  // Insegne foto padrone + lounge biliardo/bar (MT5 onesto NON COLLEGATO)
-  roomSign('EXECUTIVE & ALGORITHMIC TRADING SUITES', -19, 5.0, 1, 0.35);
-  roomSign('THE PROFIT LOUNGE - PRIVATE REWARD CLUB', 19, 5.0, 8, -0.3);
-  roomSign('RISK & COMPLIANCE', 21, 5.0, 15, -0.35);
-  roomSign('DATA ANALYSIS', 23, 3.6, 23, -0.4);
-  roomSign(`MT5 ${opts.mt5Label ?? 'NON COLLEGATO'}`, 4, 4.6, -24.5, 0.1);
-  const poolTable = new THREE.Group();
-  poolTable.add(box(M.wood, 3.4, 0.25, 1.8, 0, 0.85, 0));
-  poolTable.add(box(new THREE.MeshStandardMaterial({ color: 0x0b7a4b, roughness: 0.9 }), 3.1, 0.08, 1.5, 0, 1.0, 0));
-  for (const [lx,lz] of [[-1.5,-0.7],[1.5,-0.7],[-1.5,0.7],[1.5,0.7]] as const) poolTable.add(box(M.dark,0.14,0.85,0.14,lx,0.42,lz));
-  for (let i=0;i<7;i++) poolTable.add(sph(new THREE.MeshStandardMaterial({color:CLOTH[i%CLOTH.length],roughness:0.25}),0.07,-1+i*0.32,1.1,(i%3-1)*0.3));
-  poolTable.position.set(34, 0, 8); // ex-lounge sopra, ora piano terra poolTable.rotation.y = 0.4; g.add(poolTable);
-  const barCounter = cyl(M.wood, 3.2, 1.15, 30, 0.58, -2, 28); g.add(barCounter);
-  for (let i=0;i<8;i++){ const a=i/8*Math.PI*2; g.add(cyl(M.dark,0.32,0.75,30+Math.cos(a)*4.1,0.38,-2+Math.sin(a)*4.1,12)); }
-
-  // Agenti veri fuori postazione: camminano, leggono, parlano, guardano.
-  // Sono gli stessi agenti delle postazioni accese qui sopra, niente comparse.
-  let walkN = 0, readN = 0, talkN = 0, lookN = 0;
-  const lookSpots: Array<[number, number, number]> = [[-3.6, -6.8, 2.6], [6.4, -7.6, -2.4], [-7.8, 3.4, 1.9], [9.2, 5.2, -1.8], [-5.2, 16.5, 0.3], [13.5, -3.5, -1.2]];
-  for (const { idx, agent, activity } of absent) {
-    const rig = buildPerson(idx);
-    poseStanding(rig);
-    rig.group.scale.setScalar(0.97);
-    const phase = idx * 2.31;
-    if (activity === 'walk') {
-      const slot = walkN++;
-      anim.push((t) => {
-        const a = phase + t * 0.14; // giro ellittico intorno al globo, ~1.25 m/s come i passi
-        const px = Math.cos(a) * 8.6, pz = -2.5 + Math.sin(a) * 9.6;
-        rig.group.position.set(px, Math.abs(Math.sin(t * 4.6 + phase)) * 0.035, pz);
-        rig.group.rotation.y = Math.atan2(-Math.sin(a) * 8.6, Math.cos(a) * 9.6) + Math.PI;
-        const swing = Math.sin(t * 4.6 + phase);
-        rig.thigh[0].rotation.x = swing * 0.52; rig.thigh[1].rotation.x = -swing * 0.52;
-        rig.knee[0].rotation.x = -0.08 - Math.max(0, -Math.cos(t * 4.6 + phase)) * 0.75;
-        rig.knee[1].rotation.x = -0.08 - Math.max(0, Math.cos(t * 4.6 + phase)) * 0.75;
-        if (slot === 1) { // cammina leggendo il tablet
-          rig.shoulder[0].rotation.x = 0.72; rig.elbow[0].rotation.x = 0.62; rig.wrist[0].rotation.x = -1.1;
-          rig.shoulder[1].rotation.x = -swing * 0.4; rig.elbow[1].rotation.x = 0.35;
-          rig.head.rotation.x = -0.38; rig.head.rotation.y = Math.sin(t * 0.7 + phase) * 0.12;
-        } else {
-          rig.shoulder[0].rotation.x = -swing * 0.42; rig.shoulder[1].rotation.x = swing * 0.42;
-          rig.elbow[0].rotation.x = 0.32 + Math.max(0, swing) * 0.25;
-          rig.elbow[1].rotation.x = 0.32 + Math.max(0, -swing) * 0.25;
-          rig.head.rotation.x = -0.03 + Math.sin(t * 9.2 + phase) * 0.02;
-          rig.head.rotation.y = Math.sin(t * 0.4 + phase) * 0.3; // guarda in giro / il globo
-        }
-        rig.torso.rotation.y = swing * 0.07;
-      });
-      if (slot === 1) { // tablet in mano
-        const tablet = box(M.dark, 0.3, 0.42, 0.025, -0.14, 1.16, -0.44); tablet.rotation.x = -0.55; rig.group.add(tablet);
-        const tabScr = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.37), new THREE.MeshBasicMaterial({ map: logScreenTexture(agent, workTasks.find((tt) => tt.agentId === agent.id)) }));
-        tabScr.position.set(-0.14, 1.175, -0.426); tabScr.rotation.x = -0.55; rig.group.add(tabScr);
-      }
-    } else if (activity === 'read') {
-      const slot = readN++;
-      const spots: Array<[number, number, number]> = [[-8, 41.5, Math.PI], [-6.8, -9.5, 2.35]];
-      const [px, pz, ry] = spots[slot % spots.length];
-      rig.group.position.set(px, 0, pz); rig.group.rotation.y = ry;
-      // libro aperto vero in mano: copertina, due pagine, pagina che gira
-      const book = new THREE.Group(); book.position.set(0, 1.17, -0.43); book.rotation.x = -0.52; rig.group.add(book);
-      const cover = box(new THREE.MeshStandardMaterial({ color: CLOTH[idx % CLOTH.length], roughness: 0.6 }), 0.46, 0.32, 0.025, 0, 0, -0.014); book.add(cover);
-      for (const s of [-1, 1]) {
-        const page = box(M.whiteMatte, 0.21, 0.3, 0.012, 0.108 * s, 0, 0); page.rotation.y = -s * 0.1; book.add(page);
-        for (let ln = 0; ln < 6; ln++) book.add(box(M.dark, 0.16, 0.008, 0.004, 0.108 * s, 0.1 - ln * 0.038, 0.008));
-      }
-      const flip = new THREE.Group(); flip.position.set(0, 0, 0.008); book.add(flip);
-      const flipPage = box(M.whiteMatte, 0.21, 0.3, 0.006, 0.105, 0, 0); flip.add(flipPage);
-      anim.push((t) => {
-        for (const ai of [0, 1] as const) {
-          rig.shoulder[ai].rotation.x = 0.74; rig.elbow[ai].rotation.x = 0.6; rig.wrist[ai].rotation.x = -1.12;
-        }
-        rig.head.rotation.x = -0.44 + Math.sin(t * 1.3 + phase) * 0.02;
-        rig.head.rotation.y = Math.sin(t * 0.55 + phase) * 0.16; // segue le righe
-        rig.torso.rotation.x = -0.05 + Math.sin(t * 1.05 + phase) * 0.012;
-        const flipCycle = (t * 0.11 + phase * 0.07) % 1; // volta pagina ogni ~9 s
-        flip.rotation.y = flipCycle < 0.12 ? -Math.sin(flipCycle / 0.12 * Math.PI) * 2.6 : 0;
-        rig.elbow[1].rotation.x = 0.6 + (flipCycle < 0.12 ? Math.sin(flipCycle / 0.12 * Math.PI) * 0.35 : 0);
-      });
-    } else if (activity === 'talk') {
-      const slot = talkN++;
-      const spots: Array<[number, number, number]> = [[5.6, 4.6, -0.785], [6.9, 3.3, 2.356]]; // si guardano in faccia
-      const [px, pz, ry] = spots[slot % spots.length];
-      rig.group.position.set(px, 0, pz); rig.group.rotation.y = ry;
-      anim.push((t) => {
-        const gest = Math.sin(t * 2.4 + phase) * 0.5 + Math.sin(t * 5.1 + phase) * 0.18;
-        rig.shoulder[1].rotation.x = 0.55 + gest * 0.35;
-        rig.elbow[1].rotation.x = 0.7 + Math.cos(t * 3.2 + phase) * 0.3;
-        rig.wrist[1].rotation.x = -0.5 + Math.sin(t * 4.4 + phase) * 0.25;
-        rig.fingers[1].forEach((f, fi) => { f.rotation.x = -0.25 + Math.sin(t * 5 + fi + phase) * 0.18; });
-        rig.shoulder[0].rotation.x = 0.18 + Math.sin(t * 1.8 + phase) * 0.1;
-        rig.elbow[0].rotation.x = 0.85;
-        rig.head.rotation.y = Math.sin(t * 0.9 + phase) * 0.14;
-        rig.head.rotation.x = -0.04 + Math.pow(Math.max(0, Math.sin(t * 2.8 + phase)), 3) * 0.09; // annuisce
-        rig.torso.rotation.y = Math.sin(t * 1.1 + phase) * 0.06;
-        rig.group.position.y = Math.abs(Math.sin(t * 2.2 + phase)) * 0.012;
-      });
-    } else { // look: braccia conserte, guarda globo/schermi, sposta il peso
-      const [px, pz, ry] = lookSpots[lookN++ % lookSpots.length];
-      rig.group.position.set(px, 0, pz); rig.group.rotation.y = ry;
-      anim.push((t) => {
-        rig.shoulder[0].rotation.set(0.48, 0, 0.72); rig.elbow[0].rotation.x = 1.28; rig.wrist[0].rotation.x = -0.4;
-        rig.shoulder[1].rotation.set(0.52, 0, -0.72); rig.elbow[1].rotation.x = 1.34; rig.wrist[1].rotation.x = -0.4;
-        rig.head.rotation.y = Math.sin(t * 0.32 + phase) * 0.42;
-        rig.head.rotation.x = 0.05 + Math.sin(t * 0.5 + phase) * 0.07; // sguardo in alto al globo
-        rig.torso.rotation.z = Math.sin(t * 0.45 + phase) * 0.025;
-        rig.hips.position.x = Math.sin(t * 0.45 + phase) * 0.03;
-        rig.knee[0].rotation.x = -0.06 + Math.max(0, Math.sin(t * 0.45 + phase)) * 0.1;
-      });
-    }
-    rig.group.traverse((o) => { o.userData.agentId = agent.id; });
-    g.add(rig.group);
-  }
-  const stream = box(makeWaterMaterial(0.5, 0.5), 5.5, 0.14, 42, 20, 0.1, 2); stream.castShadow = false; stream.rotation.y = 0.22; g.add(stream);
-  sofaSet(29, 2, -0.7);
-  // Collisioni arredi veri: scaffali, sale vetro (lati), server, bar, biliardo, bancone curvo
-  for (let i = 0; i < (mobile ? 4 : 7); i++) colliders.push({ x: -24 + i * 8, z: 47.5, r: 2.0 });
-  for (const [rx, rz, rw] of [[-30,43,17],[-8,44,15],[14,44,16],[34,42,15],[-38,-38,14],[38,34,13],[-38,24,13],[34,-42,17]] as const) {
-    colliders.push({ x: rx - rw / 2, z: rz, r: 1.1 }, { x: rx + rw / 2, z: rz, r: 1.1 }, { x: rx, z: rz + 4.5, r: 1.4 });
-  }
-  for (let i = 0; i < 6; i++) colliders.push({ x: 33 + i * 1.7, z: 36.5, r: 0.9 });
-  colliders.push({ x: 30, z: -2, r: 3.6 }, { x: 34, z: 8, r: 2.0 });
-  for (let i = 0; i <= 10; i++) { const a = Math.PI * 0.2 + (i / 10) * Math.PI * 0.6; colliders.push({ x: Math.cos(a) * 28.4, z: -4 + Math.sin(a) * 28.4, r: 1.5 }); }
+  // 30 computer in 3 anelli puliti intorno al globo in mezzo, tutti
+  // faccia al globo, agenti seduti a lavorare. Nient'altro intorno.
+  arcRow(0, -2, 12.5, 0.31, 0.31 + Math.PI * 2 * 9 / 10, 10);
+  arcRow(0, -2, 19, 0.05, 0.05 + Math.PI * 2 * 11 / 12, 12);
+  arcRow(0, -2, 25.5, 0.39, 0.39 + Math.PI * 2 * 7 / 8, 8);
+  // PULIZIA: via bancone a gradini sopra i PC, scaffali, sale vetro,
+  // tutte le tabelle/insegne (Profit Lounge e altre), mare/spiaggia dietro,
+  // biliardo e bar. Solo computer + globo in mezzo.
+  // PULIZIA: nessun agente in piedi fuori postazione; tutti ai PC.
   // LOD consumo: dettagli piccoli (libri, penne, tazze, rotelle, tasti...) 
   // invisibili da lontano, veri da vicino. Taglia draw call senza perdere PC/persone.
   g.updateMatrixWorld(true);
@@ -1120,6 +759,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
         sc.nextDraw = t + sc.interval * (d > 13 ? 3.5 : 1);
       }
     },
-    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: 0, pods: podCount, waterfalls: waterfallCount, stairs: 0, rooms: 8 },
+    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: 0, pods: 0, waterfalls: 0, stairs: 0, rooms: 0 },
   };
 }
