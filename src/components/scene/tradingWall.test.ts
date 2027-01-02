@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WALL_CLOCKS, WALL_TEXTURE, zonedTime } from './tradingWall';
 
-test('maxischermo: texture 2048x512 anisotropy clamp 4, update controllato', () => {
-  assert.equal(WALL_TEXTURE.width, 2048);
-  assert.equal(WALL_TEXTURE.height, 512);
+test('maxischermo: texture 3072x768 anisotropy clamp 4, update controllato', () => {
+  assert.equal(WALL_TEXTURE.width, 3072);
+  assert.equal(WALL_TEXTURE.height, 768);
   assert.ok(WALL_TEXTURE.anisotropy <= 4);
   assert.equal(WALL_TEXTURE.clockMsNear, 100);
   assert.equal(WALL_TEXTURE.clockMsFar, 250);

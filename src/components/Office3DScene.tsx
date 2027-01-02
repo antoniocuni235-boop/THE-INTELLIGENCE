@@ -441,19 +441,19 @@ export function Office3DScene(props: Office3DSceneProps) {
       </div>
       {/* Bottoni compatti, sempre UNA riga: etichette corte, niente wrap,
           su schermi stretti la riga scorre in orizzontale senza andare a capo. */}
-      <div className="absolute right-2 top-2 z-10 flex flex-nowrap gap-1.5 max-w-[calc(100%_-_1rem)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <button onClick={() => sceneApiRef.current?.resetHub()} title="Vista panoramica Hub" aria-label="Vista panoramica Hub" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Hub</button>
-        <button onClick={() => sceneApiRef.current?.resetPhoto()} title="Vista foto" aria-label="Vista foto" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Foto</button>
-        <button onClick={() => setShowWall((v) => !v)} title="Zoom schermo maxischermo" aria-label="Zoom schermo maxischermo" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Schermo</button>
-        <button onClick={() => setShowPerf((v) => !v)} title="Mostra FPS e draw call" aria-label="Mostra FPS e draw call" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">FPS</button>
-        <button onClick={() => setTestRoom(true)} title="Stanza test" aria-label="Stanza test" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Test</button>
-        <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} title="Audio passi" aria-label="Audio passi" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Passi</button>
+      <div className="absolute right-2 top-2 z-30 flex flex-nowrap gap-1.5 max-w-[calc(100%_-_1rem)] overflow-x-auto rounded-full bg-[#0b1220]/95 p-1 shadow-lg ring-1 ring-white/15 backdrop-blur-[8px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button onClick={() => sceneApiRef.current?.resetHub()} title="Vista panoramica Hub" aria-label="Vista panoramica Hub" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Hub</button>
+        <button onClick={() => sceneApiRef.current?.resetPhoto()} title="Vista foto" aria-label="Vista foto" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Foto</button>
+        <button onClick={() => setShowWall((v) => !v)} title="Zoom schermo maxischermo" aria-label="Zoom schermo maxischermo" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Schermo</button>
+        <button onClick={() => setShowPerf((v) => !v)} title="Mostra FPS e draw call" aria-label="Mostra FPS e draw call" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">FPS</button>
+        <button onClick={() => setTestRoom(true)} title="Stanza test" aria-label="Stanza test" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Test</button>
+        <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} title="Audio passi" aria-label="Audio passi" className="shrink-0 whitespace-nowrap rounded-full bg-white/10 text-white ring-1 ring-white/10 text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Passi</button>
       </div>
       {/* Badge statistiche compatto in alto a sinistra, sotto la nav:
           mai sopra il titolo del maxischermo al centro. */}
-      {showPerf && <div ref={perfRef} className="absolute left-2 top-2 z-10 max-w-[calc(100%_-_1rem)] truncate whitespace-nowrap rounded-full bg-black/55 text-emerald-200 text-[10px] leading-none px-2 py-1.5 pointer-events-none">FPS …</div>}
+      {showPerf && <div ref={perfRef} className="absolute left-2 top-2 z-10 max-w-[calc(100%_-_1rem)] truncate whitespace-nowrap rounded-full bg-[#0b1220]/95 text-emerald-200 ring-1 ring-white/15 backdrop-blur-[8px] text-[10px] leading-none px-2 py-1.5 pointer-events-none">FPS …</div>}
       {showWall && (
-        <div className="absolute inset-x-2 top-11 bottom-16 z-20 overflow-auto rounded-2xl bg-[#081426]/95 text-white p-3 shadow-2xl" role="dialog" aria-label="Zoom maxischermo Nexus Aurelia">
+        <div className="absolute inset-x-2 top-11 bottom-16 z-40 overflow-auto rounded-2xl bg-[#081426]/95 text-white p-3 shadow-2xl" role="dialog" aria-label="Zoom maxischermo Nexus Aurelia">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-serif font-bold text-base sm:text-xl">NEXUS AURELIA - GLOBAL TRADING HUB</div>

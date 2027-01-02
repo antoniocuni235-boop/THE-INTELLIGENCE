@@ -64,10 +64,10 @@ function balconyLevel(
     g.add(cylSegment(MAT.gold, BALC_R_OUT - 0.06, 0.07, y + 0.035, arcA0, arcA1));
   }
   // Montanti parapetto regolari (statici: fusi dall'optimizer, 0 draw extra).
-  const postGeo = new THREE.BoxGeometry(0.07, 1.1, 0.07);
+  const postGeo = new THREE.BoxGeometry(0.05, 1.1, 0.05);
   const postAngles: number[] = [];
   for (const [arcA0, arcA1] of arcs) {
-    const count = Math.max(2, Math.round(33 * ((arcA1 - arcA0) / (BACK_A1 - BACK_A0))));
+    const count = Math.max(2, Math.round(17 * ((arcA1 - arcA0) / (BACK_A1 - BACK_A0))));
     for (let i = 0; i < count; i++) postAngles.push(arcA0 + (arcA1 - arcA0) * (i / (count - 1)));
   }
   const posts = new THREE.InstancedMesh(postGeo, MAT.darkMetal, postAngles.length);

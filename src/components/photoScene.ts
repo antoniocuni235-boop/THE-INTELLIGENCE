@@ -54,14 +54,42 @@ function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D) => 
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }
 function earthTexture() {
-  return canvasTex(512, 256, (x) => {
-    const g = x.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, '#2a8fd0'); g.addColorStop(1, '#0d4d8a');
-    x.fillStyle = g; x.fillRect(0, 0, 512, 256);
-    x.fillStyle = '#3f9e57';
-    const blob = (cx: number, cy: number, r: number) => { x.beginPath(); for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; const rr = r * (0.65 + ((i * 37) % 10) / 18); const px = cx + Math.cos(a) * rr * 1.5, py = cy + Math.sin(a) * rr; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); x.fill(); };
-    blob(105, 82, 42); blob(145, 165, 30); blob(275, 78, 48); blob(292, 150, 34); blob(405, 95, 52); blob(430, 180, 24);
-    x.fillStyle = 'rgba(255,255,255,.38)';
-    for (let i = 0; i < 46; i++) { x.beginPath(); x.ellipse((i * 83) % 512, (i * 47) % 256, 18 + (i % 5) * 7, 5 + (i % 3) * 3, 0.3, 0, 7); x.fill(); }
+  // Equirettangolare 1024x512 ad alto contrasto: oceani navy pieni,
+  // continenti definiti con costa chiara, griglia sottile. Niente macchie
+  // sfocate ne' nuvole bianche che sbiancano il bordo.
+  return canvasTex(1024, 512, (x) => {
+    const g = x.createLinearGradient(0, 0, 0, 512);
+    g.addColorStop(0, '#123a63'); g.addColorStop(0.5, '#0b2c52'); g.addColorStop(1, '#123a63');
+    x.fillStyle = g; x.fillRect(0, 0, 1024, 512);
+    const land: Array<Array<[number, number]>> = [
+      // Nord America
+      [[70,120],[120,80],[210,70],[270,95],[300,130],[275,165],[240,180],[225,215],[190,225],[165,200],[130,205],[105,175],[75,160]],
+      // Sud America
+      [[235,255],[285,250],[310,290],[295,360],[265,430],[240,445],[230,370],[215,300]],
+      // Europa
+      [[470,105],[520,80],[575,85],[600,115],[565,145],[520,150],[495,135],[465,135]],
+      // Africa
+      [[480,185],[560,175],[610,215],[600,300],[555,380],[520,395],[495,320],[470,250]],
+      // Asia
+      [[600,90],[720,65],[850,80],[910,125],[880,180],[800,200],[760,250],[720,215],[665,225],[630,175],[600,140]],
+      // Sud-est asiatico / Indonesia
+      [[745,270],[800,260],[845,285],[820,315],[765,310]],
+      // Australia
+      [[815,340],[900,330],[935,370],[900,410],[830,405],[805,375]],
+      // Groenlandia
+      [[320,70],[375,60],[390,95],[345,115],[315,100]],
+    ];
+    for (const poly of land) {
+      x.beginPath();
+      poly.forEach(([px, py], i) => { if (i) x.lineTo(px, py); else x.moveTo(px, py); });
+      x.closePath();
+      x.fillStyle = '#2e7d5b'; x.fill();
+      x.strokeStyle = 'rgba(180,240,220,0.85)'; x.lineWidth = 2.5; x.stroke();
+    }
+    x.strokeStyle = 'rgba(140,210,255,0.16)'; x.lineWidth = 1;
+    for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo(i * 1024 / 12, 0); x.lineTo(i * 1024 / 12, 512); x.stroke(); }
+    for (let i = 1; i < 6; i++) { x.beginPath(); x.moveTo(0, i * 512 / 6); x.lineTo(1024, i * 512 / 6); x.stroke(); }
+    x.fillStyle = 'rgba(240,248,255,0.9)'; x.fillRect(0, 0, 1024, 14); x.fillRect(0, 498, 1024, 14);
   });
 }
 function signTexture() {
@@ -570,27 +598,42 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   woodOval.scale.z = 34 * 2 * 0.78; // cyl() scala gia r*2: ovale vero
   woodOval.receiveShadow = true; g.add(woodOval);
   const globe = new THREE.Group(); globe.position.set(0, 3.6, -2); globe.userData.dynamic = true;
-  const earth = new THREE.Mesh(new THREE.SphereGeometry(2.15, mobile ? 32 : 48, mobile ? 22 : 32),
-    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.42, transparent: true, opacity: 0.92 }));
+  // Globo originale a strati: Terra opaca nitida 64x48, griglia sottile
+  // r*1.006, Fresnel solo sul bordo, 2 anelli Torus puliti, base scura
+  // a gradini con glow solo sotto il polo sud. Niente alone che sbianca.
+  const GLOBE_R = 2.15;
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_R, 64, 48),
+    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.55, emissive: 0x0d3a5e, emissiveIntensity: 0.22 }));
   globe.add(earth);
-  const wire = new THREE.Mesh(new THREE.SphereGeometry(2.32, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0x6fd3ff, wireframe: true, transparent: true, opacity: 0.07 }));
+  const wire = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_R * 1.006, 48, 32),
+    new THREE.MeshBasicMaterial({ color: 0x9fe8ff, wireframe: true, transparent: true, opacity: 0.22, depthWrite: false }));
   globe.add(wire);
-  const orbit = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.04, 6, 64),
-    new THREE.MeshBasicMaterial({ color: 0xf3d27a, transparent: true, opacity: 0.8 }));
-  orbit.rotation.x = Math.PI / 2.35; globe.add(orbit);
-  // Anello luminoso esterno + glow additive controllato (non brucia il bianco).
-  const glowRing = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.035, 6, 72),
-    new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
-  glowRing.rotation.x = Math.PI / 2; globe.add(glowRing);
-  const halo = new THREE.Mesh(new THREE.SphereGeometry(2.42, 24, 16),
-    new THREE.MeshBasicMaterial({ color: 0x3fa9e0, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }));
-  globe.add(halo);
+  const fresnel = new THREE.Mesh(new THREE.SphereGeometry(GLOBE_R * 1.035, 64, 48), new THREE.ShaderMaterial({
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0); gl_FragColor = vec4(vec3(0.35,0.75,1.0) * f, f * 0.9); }',
+  }));
+  globe.add(fresnel);
+  const orbit = new THREE.Mesh(new THREE.TorusGeometry(GLOBE_R * 1.28, 0.014, 12, 160),
+    new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.85 }));
+  orbit.rotation.x = Math.PI / 2 - 0.31; orbit.rotation.y = 0.35; globe.add(orbit);
+  const orbit2 = new THREE.Mesh(new THREE.TorusGeometry(GLOBE_R * 1.38, 0.01, 12, 160),
+    new THREE.MeshBasicMaterial({ color: 0xf3d27a, transparent: true, opacity: 0.7 }));
+  orbit2.rotation.x = Math.PI / 2 + 0.42; orbit2.rotation.y = -0.5; globe.add(orbit2);
   g.add(globe);
-  g.add(cyl(M.whiteMatte, 2.5, 0.55, 0, 0.45, -2, 30));
-  g.add(cyl(M.gold, 2.7, 0.16, 0, 0.8, -2, 30));
+  // Base a gradini: anello metallico scuro con tacche + glow sotto il globo.
+  g.add(cyl(sharedMat(0x1a2432, 0.45), 2.75, 0.22, 0, 0.25, -2, 48));
+  g.add(cyl(sharedMat(0x232f42, 0.4), 2.45, 0.3, 0, 0.5, -2, 48));
+  g.add(cyl(M.gold, 2.5, 0.07, 0, 0.68, -2, 48));
+  for (let i = 0; i < 24; i++) {
+    const a = i / 24 * Math.PI * 2;
+    g.add(box(sharedMat(0x3d4c63, 0.4), 0.09, 0.16, 0.22, Math.cos(a) * 2.62, 0.42, -2 + Math.sin(a) * 2.62, -a));
+  }
+  const southGlow = new THREE.Mesh(new THREE.CircleGeometry(1.25, 40),
+    new THREE.MeshBasicMaterial({ color: 0x3fa9e0, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  southGlow.rotation.x = -Math.PI / 2; southGlow.position.set(0, 0.73, -2); g.add(southGlow);
   colliders.push({ x: 0, z: -2, r: 3.2 });
-  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; glowRing.rotation.z = t * 0.25; globe.position.y = 3.6 + Math.sin(t * 0.8) * 0.12; });
+  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.04; orbit.rotation.z = t * 0.1; orbit2.rotation.z = -t * 0.07; globe.position.y = 3.6 + Math.sin(t * 0.8) * 0.12; });
   // PULIZIA: via insegna grande dietro.
   // --- Postazioni PC vere + 30 agenti veri (niente file extra con persone finte) ---
   let deskCount = 0;
@@ -678,8 +721,8 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     // torre PC con vetro, ventole e luce di stato reale del task
     w.add(box(M.dark, 0.42, 0.62, 0.85, 1.14, 0.33, -0.05)); // mini-PC sotto il piano
     for (let f = 0; f < 2; f++) {
-      const fan = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 6, 20), sharedBasic(0x39d5ff));
-      fan.position.set(1.14, 0.24 + f * 0.26, 0.385); w.add(fan);
+      const fan = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.009, 8, 28), sharedBasic(0x2a7fa8));
+      fan.position.set(1.14, 0.24 + f * 0.26, 0.382); w.add(fan);
     }
     const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
     const statusLight = sph(sharedBasic(task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12), 0.04, 1.14, 0.68, -0.05);

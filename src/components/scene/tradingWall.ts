@@ -3,7 +3,7 @@ import type { MarketSnapshot } from '../../shared/types';
 import { HUB_CENTER, MAT, box, cylSegment, ringSlab } from './common';
 
 // Maxischermo curvo "NEXUS AURELIA - GLOBAL TRADING HUB": UN solo arco
-// CylinderGeometry aperto con UNA CanvasTexture 2048x512, disegno a
+// CylinderGeometry aperto con UNA CanvasTexture 3072x768 (layout logico 2048x512, scala 1.5), disegno a
 // livelli per nitidezza senza uccidere gli FPS telefono:
 // - statico (sfondo, griglia, pannelli, quadranti orologi, titolo)
 //   disegnato UNA volta su canvas offscreen e riusato;
@@ -26,7 +26,7 @@ export const WALL_CLOCKS: Array<[string, string]> = [
   ['TOKYO', 'Asia/Tokyo'],
   ['SYDNEY', 'Australia/Sydney'],
 ];
-export const WALL_TEXTURE = { width: 2048, height: 512, anisotropy: 4, clockMsNear: 100, clockMsFar: 250 } as const;
+export const WALL_TEXTURE = { width: 3072, height: 768, logicalWidth: 2048, logicalHeight: 512, anisotropy: 4, clockMsNear: 100, clockMsFar: 250 } as const;
 
 // Ora vera in un fuso, secondi fluidi: parti da Intl + millisecondi reali
 // (gli offset di fuso sono minuti interi, i ms sono gli stessi ovunque).
@@ -41,7 +41,7 @@ export function zonedTime(tz: string, now = new Date()): { h: number; m: number;
 const fmtPrice = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: v < 10 ? 4 : 2 });
 
 export function buildTradingWall(mobile: boolean): TradingWallRefs {
-  void mobile; // stessa texture fissa 2048x512 su telefono e PC
+  void mobile; // stessa texture fissa 3072x768 su telefono e PC
   const g = new THREE.Group(); g.name = 'trading-wall';
   g.position.set(HUB_CENTER.x, 0, HUB_CENTER.z);
   const W = WALL_TEXTURE.width, H = WALL_TEXTURE.height;
@@ -52,7 +52,7 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1; // vista da dentro cilindro
+  tex.wrapS = THREE.ClampToEdgeWrapping; tex.repeat.x = -1; tex.offset.x = 1; // UV 0..1 specchiata, niente doppie bande
 
   let markets: MarketSnapshot[] = [];
   let mt5Label = 'NON COLLEGATO';
@@ -65,19 +65,19 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
   // --- Livello statico: disegnato una volta sola su canvas offscreen. ---
   const staticCanvas = document.createElement('canvas'); staticCanvas.width = W; staticCanvas.height = H;
   {
-    const x = staticCanvas.getContext('2d')!;
+    const x = staticCanvas.getContext('2d')!; x.scale(W / 2048, H / 512);
     const grad = x.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, '#0d2038'); grad.addColorStop(0.55, '#0a1828'); grad.addColorStop(1, '#081220');
-    x.fillStyle = grad; x.fillRect(0, 0, W, H);
+    x.fillStyle = grad; x.fillRect(0, 0, 2048, 512);
     x.strokeStyle = 'rgba(99,220,255,0.06)'; x.lineWidth = 1;
-    for (let gx = 0; gx <= W; gx += 64) { x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, H); x.stroke(); }
-    for (let gy = 0; gy <= H; gy += 64) { x.beginPath(); x.moveTo(0, gy); x.lineTo(W, gy); x.stroke(); }
-    x.strokeStyle = 'rgba(99,220,255,0.55)'; x.lineWidth = 4; x.strokeRect(4, 4, W - 8, H - 8);
+    for (let gx = 0; gx <= 2048; gx += 64) { x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, 512); x.stroke(); }
+    for (let gy = 0; gy <= 512; gy += 64) { x.beginPath(); x.moveTo(0, gy); x.lineTo(2048, gy); x.stroke(); }
+    x.strokeStyle = 'rgba(99,220,255,0.55)'; x.lineWidth = 4; x.strokeRect(4, 4, 2040, 504);
     // Header + titolo (statico), stato connessione disegnato nel dinamico.
-    x.fillStyle = 'rgba(16,42,72,0.92)'; x.fillRect(8, 8, W - 16, 76);
+    x.fillStyle = 'rgba(16,42,72,0.92)'; x.fillRect(8, 8, 2032, 76);
     x.fillStyle = '#ffffff'; x.textAlign = 'center';
     x.font = 'bold 50px Georgia,serif';
-    x.fillText('NEXUS AURELIA - GLOBAL TRADING HUB', W / 2, 60);
+    x.fillText('NEXUS AURELIA - GLOBAL TRADING HUB', 1024, 60);
     x.textAlign = 'left';
     const panel = (px: number, py: number, pw: number, ph: number) => {
       x.fillStyle = 'rgba(13,34,58,0.9)'; x.fillRect(px, py, pw, ph);
@@ -118,20 +118,21 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
     panel(352, 312, 880, 132);
     panel(1248, 312, 784, 132);
     // Barra ticker in basso.
-    x.fillStyle = 'rgba(8,20,38,0.96)'; x.fillRect(8, 456, W - 16, 48);
-    x.strokeStyle = 'rgba(243,210,122,0.5)'; x.lineWidth = 2; x.strokeRect(8, 456, W - 16, 48);
+    x.fillStyle = 'rgba(8,20,38,0.96)'; x.fillRect(8, 456, 2032, 48);
+    x.strokeStyle = 'rgba(243,210,122,0.5)'; x.lineWidth = 2; x.strokeRect(8, 456, 2032, 48);
   }
 
   const draw = (t: number) => {
     const x = canvas.getContext('2d')!;
-    x.drawImage(staticCanvas, 0, 0); // statico cachato, mai ridisegnato
+    x.save(); x.scale(W / 2048, H / 512);
+    x.drawImage(staticCanvas, 0, 0, 2048, 512); // statico cachato, mai ridisegnato
     const rows = markets.filter((m) => typeof m.price === 'number' && m.price > 0).slice(0, 8);
     const now = new Date();
     // Stato connessione + ora locale/UTC nell'header.
     x.textAlign = 'right'; x.fillStyle = '#63dcff'; x.font = 'bold 24px sans-serif';
-    x.fillText(`MT5 ${mt5Label} · LIVE ${rows.length}/25`, W - 28, 44);
+    x.fillText(`MT5 ${mt5Label} · LIVE ${rows.length}/25`, 2020, 44);
     x.fillStyle = '#9fc6dd'; x.font = '21px monospace';
-    x.fillText(`${now.toLocaleTimeString('it-IT')} locale · ${now.toISOString().slice(11, 19)} UTC`, W - 28, 72);
+    x.fillText(`${now.toLocaleTimeString('it-IT')} locale · ${now.toISOString().slice(11, 19)} UTC`, 2020, 72);
     x.textAlign = 'left'; x.fillStyle = '#f3d27a'; x.font = 'bold 24px sans-serif';
     x.fillText('PAPER NON PROVATO', 28, 44);
     x.fillStyle = '#9fc6dd'; x.font = '21px sans-serif';
@@ -260,12 +261,13 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
       ? rows.map((m) => `${m.symbol} ${fmtPrice(m.price!)} ${typeof m.change24hPct === 'number' ? `${m.change24hPct >= 0 ? '+' : ''}${m.change24hPct.toFixed(2)}%` : 'n/d'}`).join('   ◆   ')
       : 'MERCATI DATA UNAVAILABLE · nessun prezzo inventato';
     x.save();
-    x.beginPath(); x.rect(12, 458, W - 24, 44); x.clip();
+    x.beginPath(); x.rect(12, 458, 2024, 44); x.clip();
     x.fillStyle = '#f3d27a'; x.font = 'bold 27px monospace';
     const tw = Math.max(1, x.measureText(ticker).width);
     const offset = -((t * 90) % (tw + 240));
     x.fillText(ticker, 24 + offset, 490);
     x.fillText(ticker, 24 + offset + tw + 240, 490);
+    x.restore();
     x.restore();
     tex.needsUpdate = true;
   };
