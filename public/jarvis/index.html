@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Jarvis 2 — Nexus</title>
+<meta name="description" content="Jarvis 2 Nexus: assistente vocale italiano, sala controllo Nexus Aurelia sul telefono.">
+<meta name="theme-color" content="#04070d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#04070d;--panel:#0a1220;--line:#173a5e;--cyan:#38e1ff;--gold:#f5c451;--txt:#e8f4ff;--mut:#8fb3cc;--ok:#3ddc97;--bad:#ff6b6b}
+*{box-sizing:border-box}html,body{margin:0;background:radial-gradient(120% 90% at 50% 0%,#0b1d33 0%,var(--bg) 60%);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100%}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 4px}
+h1{font-size:20px;letter-spacing:.35em;margin:0}h1 span{color:var(--cyan)}
+.sub{color:var(--mut);font-size:12px;letter-spacing:.12em}
+#clock{font-variant-numeric:tabular-nums;color:var(--gold);font-weight:600}
+main{padding:8px 14px 110px;max-width:560px;margin:0 auto}
+#orbWrap{display:flex;flex-direction:column;align-items:center;padding:10px 0 2px}
+#orb{width:210px;height:210px;border-radius:50%;border:0;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#state{font-size:15px;color:var(--cyan);min-height:22px;text-align:center}
+#heard{color:var(--mut);font-size:13px;min-height:18px;text-align:center;padding:0 10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.card{background:linear-gradient(160deg,var(--panel),#060d18);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card h2{margin:0 0 6px;font-size:11px;letter-spacing:.22em;color:var(--mut);font-weight:600}
+.big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.small{font-size:12px;color:var(--mut);margin-top:3px;line-height:1.45}
+.neg{color:var(--bad)}.pos{color:var(--ok)}.warn{color:var(--gold)}
+#markets{grid-column:1/-1}
+.mrow{display:flex;justify-content:space-between;padding:5px 0;border-top:1px solid #10263f;font-variant-numeric:tabular-nums}
+.mrow b{letter-spacing:.06em}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button.chip{background:#0b1a2c;color:var(--txt);border:1px solid var(--line);border-radius:999px;padding:10px 14px;font-size:14px;cursor:pointer}
+button.chip:active{background:#123153}
+button.chip.on{border-color:var(--cyan);color:var(--cyan)}
+#log{margin-top:16px;display:flex;flex-direction:column;gap:8px}
+.msg{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.5;white-space:pre-wrap}
+.msg.me{align-self:flex-end;background:#0e2a47;max-width:88%}
+.msg.j{align-self:flex-start;background:var(--panel);max-width:94%}
+footer{position:fixed;left:0;right:0;bottom:0;background:rgba(4,7,13,.92);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+form{display:flex;gap:8px;max-width:560px;margin:0 auto}
+input{flex:1;background:#0b1a2c;border:1px solid var(--line);border-radius:999px;color:var(--txt);padding:13px 16px;font-size:16px;outline:none}
+#send{background:var(--gold);color:#1a1200;border:0;border-radius:999px;padding:0 20px;font-weight:700;font-size:15px;cursor:pointer}
+.note{color:var(--mut);font-size:11px;text-align:center;margin-top:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>JARVIS <span>2</span></h1><div class="sub">NEXUS AURELIA · SALA CONTROLLO</div></div>
+  <div id="clock">--:--</div>
+</header>
+<main>
+  <div id="orbWrap">
+    <button id="orb" aria-label="Parla con Jarvis"><canvas id="cv" width="420" height="420" style="width:210px;height:210px"></canvas></button>
+    <div id="state">Tocca il cerchio e parla, padrone</div>
+    <div id="heard"></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h2>SERVER NEXUS</h2><div class="big" id="cServer">…</div><div class="small" id="cServerSub">controllo…</div></div>
+    <div class="card"><h2>AGENTI</h2><div class="big" id="cAgents">…</div><div class="small" id="cAgentsSub">—</div></div>
+    <div class="card"><h2>LAVORI AGENTI</h2><div class="big" id="cQueue">…</div><div class="small" id="cQueueSub">—</div></div>
+    <div class="card"><h2>PAPER PNL</h2><div class="big" id="cPnl">…</div><div class="small" id="cPnlSub">paper, NON PROVATO</div></div>
+    <div class="card" id="markets"><h2>MERCATI VERI</h2><div id="mRows"><div class="small">carico prezzi…</div></div></div>
+    <div class="card"><h2>MT5</h2><div class="big warn" id="cMt5">…</div><div class="small">soldi veri bloccati</div></div>
+    <div class="card"><h2>API AI</h2><div class="big" id="cApi">…</div><div class="small" id="cApiSub">—</div></div>
+  </div>
+  <div class="btns">
+    <button class="chip" data-cmd="aggiornamento">☀️ Aggiornamento</button>
+    <button class="chip" data-cmd="stato server">🖥️ Server</button>
+    <button class="chip" data-cmd="mercati">📈 Mercati</button>
+    <button class="chip" data-cmd="agenti">🤖 Agenti</button>
+    <button class="chip" id="wakeBtn">🎙️ Hey Jarvis: OFF</button>
+    <button class="chip" id="installBtn" hidden>📲 Installa app</button>
+    <button class="chip" id="nexusBtn">🏛️ Apri Nexus</button>
+  </div>
+  <div id="log"></div>
+  <p class="note">Voce italiana. “Hey Jarvis” funziona con app aperta. Dati veri dal server Nexus; PAPER non è guadagno vero, MT5 resta NON COLLEGATO finché non c’è heartbeat DEMO.</p>
+</main>
+<footer><form id="f"><input id="in" placeholder="Scrivi o parla: aggiornamento, mercati, agenti…" autocomplete="off"><button id="send" type="submit">Invia</button></form></footer>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const API=(location.protocol.startsWith('http')&&!location.hostname.includes('localhost'))?'':'https://the-intelligence-xi.vercel.app';
+let status=null,lastFetch=0,speaking=false,listening=false,wakeOn=false,level=0;
+const fmt=(n,d=2)=>n==null||isNaN(n)?'N/D':Number(n).toLocaleString('it-IT',{minimumFractionDigits:d,maximumFractionDigits:d});
+function clock(){$('clock').textContent=new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});}
+clock();setInterval(clock,15000);
+function log(text,me){const d=document.createElement('div');d.className='msg '+(me?'me':'j');d.textContent=text;$('log').prepend(d);while($('log').children.length>14)$('log').lastChild.remove();}
+function setState(t){$('state').textContent=t;}
+// ---- voce in uscita: nativa APK o browser ----
+function speak(text){
+  log(text,false);setState('Jarvis parla…');speaking=true;
+  const done=()=>{speaking=false;setState(wakeOn?'Di’ “Hey Jarvis”…':'Tocca il cerchio e parla, padrone');};
+  if(window.JarvisNative&&JarvisNative.speak){try{JarvisNative.speak(text);}catch(e){}setTimeout(done,Math.min(16000,1800+text.length*55));return;}
+  try{
+    speechSynthesis.cancel();
+    const u=new SpeechSynthesisUtterance(text);u.lang='it-IT';u.rate=1.02;u.pitch=1.05;
+    const vs=speechSynthesis.getVoices().filter(v=>v.lang&&v.lang.toLowerCase().startsWith('it'));
+    const fem=vs.find(v=>/female|donna|elsa|alice|federica|giulia|chiara/i.test(v.name))||vs[0];
+    if(fem)u.voice=fem;
+    u.onend=done;u.onerror=done;speechSynthesis.speak(u);
+    setTimeout(()=>{if(speaking)done();},Math.min(20000,2500+text.length*70));
+  }catch(e){done();}
+}
+// ---- dati veri Nexus ----
+async function fetchStatus(force){
+  if(!force&&status&&Date.now()-lastFetch<20000)return status;
+  const r=await fetch(API+'/api/jarvis/status',{cache:'no-store'});
+  if(!r.ok)throw new Error('server '+r.status);
+  status=await r.json();lastFetch=Date.now();render();return status;
+}
+function render(){
+  const s=status;if(!s)return;
+  $('cServer').textContent='ONLINE';$('cServer').className='big pos';
+  $('cServerSub').textContent='uptime '+Math.floor(s.server.uptimeSec/60)+' min · '+s.server.backend;
+  $('cAgents').textContent=s.agents.active+'/'+s.agents.total;
+  $('cAgentsSub').textContent=s.memories.toLocaleString('it-IT')+' memorie · '+s.studies+' studi';
+  $('cQueue').textContent=s.workQueue.running+' in corso';
+  $('cQueueSub').textContent=s.workQueue.queued+' in coda · '+s.workQueue.completed+' fatti · '+s.workQueue.blocked+' bloccati';
+  const pnl=s.paper.totalNetPnlEur;
+  $('cPnl').textContent=(pnl>=0?'+':'')+fmt(pnl)+' €';
+  $('cPnl').className='big '+(pnl>=0?'pos':'neg');
+  $('cPnlSub').textContent='paper '+s.paper.open+' aperti / '+s.paper.closed+' chiusi · '+s.paper.verdict;
+  $('cMt5').textContent=s.mt5Connected?'DEMO OK':'NON COLLEGATO';
+  $('cMt5').className='big '+(s.mt5Connected?'pos':'warn');
+  $('cApi').textContent=s.providers.ok+'/'+s.providers.total+' OK';
+  $('cApiSub').textContent=s.providers.configured+' configurate';
+  $('mRows').innerHTML=s.markets.top.map(m=>'<div class="mrow"><b>'+m.symbol+'</b><span>'+(m.price==null?'DATA UNAVAILABLE':fmt(m.price,m.price<10?4:2))+(m.change24hPct==null?'':' <span class="'+(m.change24hPct>=0?'pos':'neg')+'">'+(m.change24hPct>=0?'+':'')+fmt(m.change24hPct)+'%</span>')+'</span></div>').join('')
+    +'<div class="small" style="margin-top:6px">'+s.markets.live+'/'+s.markets.total+' mercati con prezzo · '+s.markets.open+' aperti · '+s.markets.unavailable+' non disponibili</div>';
+}
+async function morning(){
+  const s=await fetchStatus(true);
+  const h=new Date().getHours(),sal=h<12?'Buongiorno':h<18?'Buon pomeriggio':'Buonasera';
+  const btc=s.markets.top.find(m=>m.symbol==='BTCUSD');
+  return sal+' padrone. Server Nexus online, '+s.agents.active+' agenti su '+s.agents.total+' attivi. '
+    +s.workQueue.running+' lavori in corso, '+s.workQueue.queued+' in coda, '+s.workQueue.completed+' completati. '
+    +'Mercati con prezzo vero: '+s.markets.live+' su '+s.markets.total+(btc&&btc.price!=null?', Bitcoin '+fmt(btc.price,0)+' dollari':'')+'. '
+    +'Paper P N L totale '+fmt(s.paper.totalNetPnlEur)+' euro, '+s.paper.verdict.toLowerCase()+', non è guadagno vero. '
+    +'MT5 '+(s.mt5Connected?'demo collegato':'non collegato')+', soldi veri bloccati. API AI ok: '+s.providers.ok+' su '+s.providers.total+'.';
+}
+// ---- comandi ----
+async function handle(raw){
+  const text=(raw||'').trim();if(!text)return;
+  log(text,true);$('heard').textContent='';
+  const t=text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  try{
+    if(/aggiornamento|buongiorno|mattina|riepilogo|come va|stato generale/.test(t)){speak(await morning());return;}
+    if(/server|salute|online|deploy/.test(t)){const s=await fetchStatus(true);speak('Server Nexus online da '+Math.floor(s.server.uptimeSec/60)+' minuti, backend '+s.server.backend+'. API AI ok '+s.providers.ok+' su '+s.providers.total+', configurate '+s.providers.configured+'.');return;}
+    if(/mercat|bitcoin|btc|ethereum|oro|prezz/.test(t)){const s=await fetchStatus(true);speak('Mercati veri: '+s.markets.top.map(m=>m.symbol+' '+(m.price==null?'dato non disponibile':fmt(m.price,m.price<10?4:2))).join(', ')+'. Prezzi su '+s.markets.live+' mercati su '+s.markets.total+'.');return;}
+    if(/agent|lavor|coda|task/.test(t)){const s=await fetchStatus(true);speak(s.agents.active+' agenti attivi su '+s.agents.total+'. Lavori: '+s.workQueue.running+' in corso, '+s.workQueue.queued+' in coda, '+s.workQueue.completed+' completati, '+s.workQueue.blocked+' bloccati. Memorie '+s.memories+', studi '+s.studies+'.');return;}
+    if(/pnl|profitto|guadagn|paper|soldi/.test(t)){const s=await fetchStatus(true);speak('Paper totale '+fmt(s.paper.totalNetPnlEur)+' euro, realizzato '+fmt(s.paper.realizedNetPnlEur)+' euro, '+s.paper.open+' aperti e '+s.paper.closed+' chiusi. Verdetto '+s.paper.verdict+'. Soldi veri: zero, bloccati.');return;}
+    if(/mt5|metatrader/.test(t)){const s=await fetchStatus(true);speak(s.mt5Connected?'MT5 demo collegato con heartbeat vero.':'MT5 non collegato, padrone. Nessun ordine, soldi veri bloccati.');return;}
+    if(/apri nexus|ufficio|globo/.test(t)){speak('Apro Nexus, padrone.');setTimeout(()=>{location.href=API+'/';},700);return;}
+    if(/ora|che ore/.test(t)){speak('Sono le '+new Date().toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+', padrone.');return;}
+    if(/ciao|hey jarvis|ehi jarvis/.test(t)&&t.length<24){speak('Dimmi padrone. Posso darti aggiornamento, server, mercati, agenti o paper.');return;}
+    setState('Chiedo agli agenti Nexus…');
+    const r=await fetch(API+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,targetAgentId:'ALL'})});
+    const j=await r.json().catch(()=>null);
+    const msgs=j&&j.state&&j.state.messages?j.state.messages:[];
+    const last=[...msgs].reverse().find(m=>m.senderType==='NPC'||m.senderType==='SISTEMA');
+    speak(last?String(last.text).slice(0,600):'Comando mandato agli agenti, padrone. Risposta non leggibile, controlla la chat Nexus.');
+    fetchStatus(true).catch(()=>{});
+  }catch(e){
+    $('cServer').textContent='OFFLINE';$('cServer').className='big neg';
+    speak('Padrone, server Nexus non risponde adesso. Riprova tra poco: Render gratis può dormire e svegliarsi lento.');
+  }
+}
+// ---- voce in entrata ----
+let rec=null;
+function browserListen(wake){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){setState('Voce non supportata qui: usa Chrome o APK Jarvis');return;}
+  if(rec){try{rec.stop();}catch(e){}rec=null;if(!wake){listening=false;setState('Tocca il cerchio e parla, padrone');return;}}
+  rec=new SR();rec.lang='it-IT';rec.interimResults=true;rec.continuous=!!wake;listening=true;
+  setState(wake?'Di’ “Hey Jarvis”…':'Ti ascolto, padrone…');
+  rec.onresult=e=>{
+    let fin='',inter='';
+    for(const res of e.results){if(res.isFinal)fin+=res[0].transcript;else inter+=res[0].transcript;}
+    $('heard').textContent=inter||fin;level=1;
+    if(!fin)return;
+    const low=fin.toLowerCase();
+    if(wake){
+      const m=low.match(/(?:hey|ehi|hei)\s*jarvis[, ]*(.*)/);
+      if(m){const cmd=(m[1]||'').trim();if(cmd.length>2)handle(cmd);else speak('Dimmi padrone.');}
+    }else{listening=false;handle(fin);}
+  };
+  rec.onerror=e=>{if(e.error==='not-allowed')setState('Permesso microfono negato: attivalo nelle impostazioni');};
+  rec.onend=()=>{rec=null;if(wakeOn&&!speaking)setTimeout(()=>browserListen(true),350);else if(!wake)listening=false;};
+  try{rec.start();}catch(e){}
+}
+function listenOnce(){
+  if(window.JarvisNative&&JarvisNative.listen){setState('Ti ascolto, padrone…');listening=true;try{JarvisNative.listen();}catch(e){browserListen(false);}return;}
+  browserListen(false);
+}
+window.jarvisHeard=function(text){listening=false;if(text)handle(text);else setState('Non ho capito, padrone. Riprova.');};
+window.jarvisError=function(msg){listening=false;setState(msg||'Microfono non disponibile');};
+$('orb').addEventListener('click',()=>{if(speaking&&window.speechSynthesis)speechSynthesis.cancel();listenOnce();});
+document.querySelectorAll('[data-cmd]').forEach(b=>b.addEventListener('click',()=>handle(b.dataset.cmd)));
+$('f').addEventListener('submit',e=>{e.preventDefault();const v=$('in').value;$('in').value='';handle(v);});
+$('nexusBtn').addEventListener('click',()=>{location.href=API+'/';});
+$('wakeBtn').addEventListener('click',()=>{
+  wakeOn=!wakeOn;$('wakeBtn').textContent='🎙️ Hey Jarvis: '+(wakeOn?'ON':'OFF');$('wakeBtn').classList.toggle('on',wakeOn);
+  if(wakeOn){if(window.JarvisNative)speak('Nell APK tocca il cerchio per parlare, padrone. Hey Jarvis continuo funziona in Chrome con app aperta.');else browserListen(true);}
+  else if(rec){try{rec.stop();}catch(e){}rec=null;setState('Tocca il cerchio e parla, padrone');}
+});
+// installa PWA
+let deferred=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('installBtn').hidden=false;});
+$('installBtn').addEventListener('click',async()=>{if(deferred){deferred.prompt();await deferred.userChoice;deferred=null;$('installBtn').hidden=true;}});
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+// orb animato
+const cv=$('cv'),ctx=cv.getContext('2d');let a=0;
+(function draw(){
+  a+=speaking?0.05:listening?0.035:0.012;level*=0.94;
+  const pulse=1+Math.sin(a*3)*0.03+(speaking?Math.abs(Math.sin(a*7))*0.08:0)+level*0.05;
+  ctx.clearRect(0,0,420,420);ctx.save();ctx.translate(210,210);
+  for(let i=0;i<3;i++){ctx.beginPath();ctx.strokeStyle=i?'rgba(56,225,255,'+(0.55-i*0.14)+')':'rgba(245,196,81,.9)';ctx.lineWidth=i?3:4;ctx.setLineDash([26-i*5,14]);ctx.lineDashOffset=a*(i%2?-46:34);ctx.arc(0,0,(118+i*34)*pulse,0,Math.PI*2);ctx.stroke();}
+  const g=ctx.createRadialGradient(-30,-40,10,0,0,112*pulse);g.addColorStop(0,'#bffbff');g.addColorStop(.35,'#1e9fd8');g.addColorStop(1,'#06283f');
+  ctx.beginPath();ctx.setLineDash([]);ctx.fillStyle=g;ctx.arc(0,0,104*pulse,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,.92)';ctx.font='700 30px system-ui';ctx.textAlign='center';ctx.fillText('J2',0,11);
+  ctx.restore();requestAnimationFrame(draw);
+})();
+fetchStatus(true).then(()=>log('Jarvis 2 pronto, padrone. Tocca il cerchio o di’: aggiornamento.',false))
+  .catch(()=>{log('Server Nexus non risponde ancora: Render gratis può svegliarsi lento. Riprova tra poco.',false);});
+setInterval(()=>fetchStatus(false).catch(()=>{}),45000);
+</script>
+</body>
+</html>

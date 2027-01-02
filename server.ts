@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import fs from 'fs';
-import { sanitizeConfig } from './src/shared/riskEngine';
+import { calculatePerformanceStats, sanitizeConfig } from './src/shared/riskEngine';
 import {
   appendAgentMemory,
   appendAuditLog,
@@ -79,7 +79,7 @@ async function createApp() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
     next();
   });
 
@@ -148,6 +148,49 @@ async function createApp() {
       persistence: getPersistenceStatus(),
       workQueue: workQueueSummary(state),
       backend: isServerless?'vercel-serverless':'render-permanent',
+    });
+  });
+
+  // Jarvis 2 phone app (PWA + APK WebView): lightweight true status.
+  // CORS only for these read endpoints + public chat (admin directives in
+  // chat stay blocked without OWNER_API_TOKEN, as before).
+  app.use(['/api/jarvis/status', '/api/health', '/api/chat'], (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') { res.status(204).end(); return; }
+    next();
+  });
+  app.get('/api/jarvis/status', (_req, res) => {
+    const perf = calculatePerformanceStats(state.paperTrades, state.config.paperCapitalEur);
+    const diag = aiProviderDiagnostics();
+    const pick = (sym: string) => {
+      const m = state.markets.find((x) => x.symbol === sym);
+      return m ? { symbol: m.symbol, price: m.price, change24hPct: m.change24hPct, status: m.status, timestamp: m.timestamp } : null;
+    };
+    res.json({
+      ok: true,
+      generatedAt: new Date().toISOString(),
+      server: { status: 'ok', uptimeSec: Math.round((Date.now() - startedAtMs) / 1000), backend: isServerless ? 'vercel' : 'render' },
+      agents: { total: state.agents.length, active: state.agents.filter((a) => !a.fired && !a.poweredOff).length },
+      markets: {
+        total: state.markets.length,
+        live: state.markets.filter((m) => m.price !== null).length,
+        open: state.markets.filter((m) => m.status === 'APERTO').length,
+        unavailable: state.markets.filter((m) => m.status === 'DATA UNAVAILABLE').length,
+        top: ['BTCUSD', 'ETHUSD', 'SOLUSD', 'XAUUSD'].map(pick).filter(Boolean),
+      },
+      workQueue: workQueueSummary(state),
+      paper: {
+        open: perf.openTrades, closed: perf.totalClosedTrades,
+        totalNetPnlEur: perf.totalNetPnlEur, realizedNetPnlEur: perf.realizedNetPnlEur,
+        verdict: perf.verdict, realMoneyLocked: true,
+      },
+      providers: { total: diag.length, configured: diag.filter((d) => d.configured).length, ok: diag.filter((d) => d.status === 'OK').length },
+      memories: state.structuredMemories.length,
+      studies: state.studies.length,
+      mt5Connected: Boolean(process.env.MT5_BRIDGE_URL?.trim()) && Boolean(state.mt5HeartbeatAt),
+      killSwitchActive: state.killSwitchActive,
     });
   });
 
