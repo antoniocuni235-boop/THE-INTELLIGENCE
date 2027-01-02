@@ -5,7 +5,7 @@ import { FLAT_SHELL } from '../shared/flatShell';
 import { buildOwnerCharacter } from './ownerWalkCity';
 import { buildDesksAndAgents } from './scene/desksAndAgents';
 import { buildGlobalTradingHub } from './scene/globalTradingHub';
-import { resolveGroundY } from '../shared/nexusAurelia';
+import { constrainBalcony, getWalkableHeight } from '../shared/nexusAurelia';
 import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
 import { officeAudio } from './officeAudio';
 import { TestRoom3DScene } from './TestRoom3DScene';
@@ -283,18 +283,22 @@ export function Office3DScene(props: Office3DSceneProps) {
       const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
       if (mag > 0.08 && move.lengthSq() > 0) {
         move.normalize();
-        // Sotto-passi ≤0,08 m: movimento pulito al piano terra, quota sempre 0.
+        // Sotto-passi ≤0,08 m: quota da getWalkableHeight (floor, rampe
+        // scale mobili lineari, balconata 6.5). Salita continua, mai
+        // teletrasporto: aggancia solo superfici entro +0,6 m.
         const steps = Math.max(1, Math.ceil((speed * dt) / 0.08));
         for (let si = 0; si < steps; si++) {
-          const prevY = owner.group.position.y;
-          // Asse per asse: scivola lungo gli ostacoli invece di bloccarsi.
           for (const axis of ['x', 'z'] as const) {
-            const prev = owner.group.position[axis];
             owner.group.position[axis] += move[axis] * ((speed * dt) / steps);
-            void prev;
-            owner.group.position.y = resolveGroundY(owner.group.position.x, owner.group.position.z, prevY); // solo piano terra: 0
+            const targetY = getWalkableHeight(owner.group.position.x, owner.group.position.z, owner.group.position.y);
+            // In rampa/balconata segue la superficie; se la superficie
+            // cade (uscita laterale), la quota resta e cade sotto (gravita').
+            if (targetY >= owner.group.position.y - 0.55) owner.group.position.y = targetY;
           }
         }
+        // Parapetto balconata: niente attraversamenti (corsia scala libera).
+        const clamped = constrainBalcony(owner.group.position.x, owner.group.position.z, owner.group.position.y);
+        if (clamped) { owner.group.position.x = clamped.x; owner.group.position.z = clamped.z; }
         // Collisioni: muri laterali/dietro e vetrata davanti.
         owner.group.position.x = THREE.MathUtils.clamp(owner.group.position.x, -W / 2 + 1.2, W / 2 - 1.2);
         owner.group.position.z = THREE.MathUtils.clamp(owner.group.position.z, -D / 2 + 1.2, D / 2 - 1.2);
@@ -317,8 +321,8 @@ export function Office3DScene(props: Office3DSceneProps) {
         ownerHeading += dh * Math.min(1, dt * 10);
         owner.group.rotation.y = ownerHeading;
         walkPhase += (speed * dt) / (run ? 1.05 : 0.78) * Math.PI; // un passo = mezza oscillazione
-        // Foot IK input: piano terra piatto, quota avanti = quota corpo = 0.
-        const aheadY = resolveGroundY(owner.group.position.x + move.x * 0.55, owner.group.position.z + move.z * 0.55, owner.group.position.y);
+        // Foot IK input: quota avanti vera (rampa scala inclusa).
+        const aheadY = getWalkableHeight(owner.group.position.x + move.x * 0.55, owner.group.position.z + move.z * 0.55, owner.group.position.y);
         owner.setWalk(walkPhase, speed, aheadY - owner.group.position.y);
         // Footstep event each half-cycle: decal + surface sound.
         const stepIndex = Math.floor(walkPhase / Math.PI);
@@ -335,6 +339,14 @@ export function Office3DScene(props: Office3DSceneProps) {
         }
       } else {
         owner.setWalk(now / 1000, 0);
+      }
+      // Gravita': se la superficie sotto e' caduta (uscita laterale rampa),
+      // scende dolce fino alla quota vera, mai restare sospeso.
+      {
+        const groundY = getWalkableHeight(owner.group.position.x, owner.group.position.z, owner.group.position.y);
+        if (owner.group.position.y > groundY + 0.55) {
+          owner.group.position.y = Math.max(groundY, owner.group.position.y - 10 * dt);
+        }
       }
       // Camera segue dietro il padrone, gira 360 con trascinamento.
       if (joyRef.current.x || joyRef.current.y) { photoView = false; focusTarget = null; }
@@ -410,7 +422,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia Global Trading Hub: cupola vetro sul mare, maxischermo, due balconate, due scale mobili, globo olografico centrale, anelli oro ciano, scrivanie curve con 30 agenti ai computer, cascata primo piano, padrone cammina piano terra con WASD o joystick, chat sotto" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia Global Trading Hub: cupola vetro sul mare, maxischermo, due balconate, due scale mobili, globo olografico centrale, anelli oro ciano, scrivanie curve con 30 agenti ai computer, cascata primo piano, padrone cammina con WASD o joystick e sale le scale mobili fino alla balconata, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"

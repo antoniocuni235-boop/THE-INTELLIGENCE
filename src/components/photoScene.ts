@@ -466,6 +466,13 @@ function marketScreenTexture(market: MarketSnapshot | undefined, mt5Label: strin
   marketTexCache.set(key, tex);
   return tex;
 }
+const marketMatCache = new Map<string, THREE.MeshBasicMaterial>();
+function marketScreenMaterial(market: MarketSnapshot | undefined, mt5Label: string): THREE.MeshBasicMaterial {
+  const tex = marketScreenTexture(market, mt5Label);
+  let mat = marketMatCache.get(tex.uuid);
+  if (!mat) { mat = new THREE.MeshBasicMaterial({ map: tex }); marketMatCache.set(tex.uuid, mat); }
+  return mat;
+}
 function logScreenTexture(agent: Agent | undefined, task: AgentWorkTask | undefined): THREE.CanvasTexture {
   return canvasTex(512, 320, (x) => {
     x.fillStyle = '#0a101c'; x.fillRect(0, 0, 512, 320);
@@ -581,9 +588,12 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     deskCount++;
     const w = new THREE.Group();
     // Zone ordinate, tutte piano terra: anello trading / isole vetro / fila dietro.
-    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'isole-pc' : 'piano-terra';
+    w.userData.zone = idx < 8 ? 'arco-interno' : idx < 18 ? 'arco-medio' : 'arco-esterno';
     w.name = `postazione-${w.userData.zone}-${idx}`;
+    // Scrivania bianca con bordo scuro continuo (foto Hub).
+    w.add(box(M.dark, 3.22, 0.07, 1.37, 0, 0.735, 0)); // bordo scuro sotto il piano
     w.add(box(M.white, 3.1, 0.14, 1.25, 0, 0.78, 0));
+    w.add(box(M.dark, 3.14, 0.05, 0.06, 0, 0.83, -0.64)); // profilo scuro fronte
     w.add(box(M.woodLight, 3.1, 0.72, 0.1, 0, 0.4, -0.55));
     for (const s of [-1, 1]) w.add(box(M.white, 0.1, 0.74, 1.15, 1.48 * s, 0.39, 0));
     const task = agent ? workTasks.find((t) => t.agentId === agent.id && (t.status === 'IN_CORSO' || t.status === 'IN_CODA')) ?? workTasks.find((t) => t.agentId === agent.id) : undefined;
@@ -592,25 +602,26 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     const live = makeLiveScreen(agent, idx, task, market, studyCount, opts.mt5Label ?? 'NON COLLEGATO', mobile, new THREE.Vector3(x, y + 1.4, z));
     liveScreens.push(live.screen); sideScreenSets.push({ idx, mats: [] });
     const sideMats = [
-      new THREE.MeshBasicMaterial({ map: marketScreenTexture(market, opts.mt5Label ?? 'NON COLLEGATO') }),
+      marketScreenMaterial(market, opts.mt5Label ?? 'NON COLLEGATO'),
       live.material,
       new THREE.MeshBasicMaterial({ map: logScreenTexture(agent, task) }),
     ];
     sideScreenSets[sideScreenSets.length - 1].mats = sideMats;
-    const monCount = mobile ? 2 : 3;
-    for (let i = 0; i < monCount; i++) {
-      const slot = mobile ? i + 1 : i; // mobile: centro codice + destra log; desktop: mercato|codice|log
-      const mx = mobile ? (i === 0 ? -0.58 : 0.62) : (i - 1) * 1.2;
+    // SEMPRE 3 monitor (anche telefono): mercato | codice live | log,
+    // centrale dritto, laterali inclinati verso l'agente. Niente LED
+    // pallino verde flottante.
+    for (let slot = 0; slot < 3; slot++) {
+      const mx = (slot - 1) * 1.18;
       const center = slot === 1;
-      const mw = center ? 1.24 : 0.94, mh = center ? 0.78 : 0.6;
+      const mw = center ? 1.24 : 0.96, mh = center ? 0.78 : 0.62;
       const mon = new THREE.Group();
+      mon.name = `monitor-${slot}`;
       mon.add(box(M.dark, mw, mh, 0.045, 0, 0, 0));
       const scr = new THREE.Mesh(new THREE.PlaneGeometry(mw - 0.07, mh - 0.07), sideMats[slot]);
       scr.position.z = 0.026; mon.add(scr);
-      mon.add(sph(sharedBasic(0x2ecc71), 0.012, mw / 2 - 0.05, -mh / 2 + 0.035, 0.03)); // LED
       mon.add(box(M.dark, 0.09, 0.2, 0.07, 0, -mh / 2 - 0.08, -0.05)); // collo stand
       const base = cyl(M.dark, 0.21, 0.035, 0, -mh / 2 - 0.19, -0.02, 18); base.scale.z *= 0.72; mon.add(base);
-      mon.position.set(mx, center ? 1.46 : 1.37, -0.4); mon.rotation.y = -mx * 0.26; mon.rotation.x = -0.04; w.add(mon);
+      mon.position.set(mx, center ? 1.46 : 1.38, center ? -0.42 : -0.34); mon.rotation.y = -mx * 0.3; mon.rotation.x = -0.04; w.add(mon);
     }
     // tastiera vera con tasti + poggiapolsi, mouse con rotella e cavo
     const kb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.35), kbTop); // 1 materiale: fusione statica 1 draw
@@ -728,13 +739,13 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       workstation(x, y, z, ry, idx, active[idx]);
     }
   };
-  // Foto Global Trading Hub: scrivanie curve in 2 archi fronte (primo
-  // piano foto) + cluster laterali, tutti faccia al globo centrale.
-  // Retro libero per balconate/scale mobili/maxischermo (moduli scene/).
-  arcRow(0, -2, 15.5, 0.42, Math.PI - 0.42, 10);        // arco fronte interno
-  arcRow(0, -2, 21.5, 0.5, Math.PI - 0.5, 8);           // arco fronte esterno
-  arcRow(0, -2, 23.5, -0.32, 0.34, 6);                  // cluster destro
-  arcRow(0, -2, 23.5, Math.PI - 0.34, Math.PI + 0.32, 6); // cluster sinistro
+  // File curve ordinate: 3 archi concentrici intorno al globo, stesso
+  // raggio per fila, angoli equidistanti, orientamento faccia al globo.
+  // Niente isole sparse ne' schermi singoli. Retro libero per
+  // balconate/scale mobili/maxischermo (moduli scene/).
+  arcRow(0, -2, 14.5, Math.PI / 2 - 0.95, Math.PI / 2 + 0.95, 8);   // arco interno
+  arcRow(0, -2, 19.5, Math.PI / 2 - 1.08, Math.PI / 2 + 1.08, 10);  // arco medio
+  arcRow(0, -2, 24.5, Math.PI / 2 - 1.18, Math.PI / 2 + 1.18, 12);  // arco esterno
   // Ombre morbide a terra: gradiente radiale alpha, ellisse sotto
   // agente+sedia, UNA InstancedMesh per tutti gli agenti (1 draw).
   // Quota 0.155 = appena sopra l'ovale legno (top 0.14), niente z-fighting.

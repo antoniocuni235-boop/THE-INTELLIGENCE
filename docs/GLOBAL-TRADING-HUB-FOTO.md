@@ -14,11 +14,19 @@ scrivanie curve con monitor, 30 agenti seduti ai PC, cascata primo piano.
 - `architectureAndEscalators.ts` — 2 balconate curve, parapetti vetro,
   colonne istanziate, porte/vetrate, targhe nitide (MANAGEMENT SUITES,
   CAFETERIA / CO-WORKING, RESEARCH & TECH ACADEMY, VECTOR CENTER),
-  divani/piante, portale centrale, 2 scale mobili simmetriche con gradini
-  istanziati e collisione. Padrone cammina piano terra.
-- `tradingWall.ts` — maxischermo curvo CanvasTexture: mercati VERI server,
-  orologi veri NY/Londra/Dubai/Tokyo, MT5 NON COLLEGATO onesto, redraw 1/sec.
-- `desksAndAgents.ts` — 30 postazioni curve (2 archi fronte + cluster lati),
+  divani/piante, portale centrale, 2 scale mobili simmetriche SALIBILI:
+  corsia centrale libera, collisori solo balaustre laterali, quota da
+  `getWalkableHeight` (shared/nexusAurelia, stessa geometria: rampa
+  lineare y=0,14 -> 6,5, sbarco a filo balconata 1, parapetto chiuso
+  con battipiede/montanti/LED bordo, anti-teletrasporto +0,6 m).
+- `tradingWall.ts` — maxischermo UN solo arco CylinderGeometry aperto +
+  UNA CanvasTexture 2048x512 (header/KPI/orologi veri/mercati VERI
+  server/grafico in un blocco continuo, niente bande vuote ne' pallini
+  verdi), MT5 NON COLLEGATO onesto, redraw 1/sec.
+- `desksAndAgents.ts` — 30 postazioni in 3 archi concentrici regolari
+  (8+10+12, angoli equidistanti, faccia al globo), scrivania bianca bordo
+  scuro, sedia, SEMPRE 3 monitor (mercato|codice live|log, laterali
+  inclinati, anche telefono),
   agenti seduti digitano, monitor live task/mercato/log veri, click focus,
   LOD lontano (dettagli nascosti oltre 26-30 m).
 - `waterfallForeground.ts` — rocce istanziate, palme, cascata UV-scroll,

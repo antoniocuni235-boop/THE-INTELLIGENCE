@@ -1,33 +1,38 @@
 import * as THREE from 'three';
 import { HUB_CENTER, MAT, box, cyl, cylSegment, ringSlab, signPlane } from './common';
+import {
+  BALCONY_A0, BALCONY_A1, BALCONY_R_IN, BALCONY_R_OUT, BALCONY_RAIL_R, BALCONY_Y,
+  ESC_BOT_Y, ESC_HALF_W, ESC_R, ESC_RUN, ESC_TOP_Z, escalatorHeightAt,
+} from '../../shared/nexusAurelia';
 
 // Due livelli curvi con balconate (retro, verso maxischermo), targhe
 // leggibili, porte, divani/piante sui balconi e 2 scale mobili laterali
 // simmetriche agganciate all'estremita' della balconata 1 (y=6.5) e al
 // floor (y=0). Niente colonne bianche isolate: solette a sbalzo dalla
 // parete curva. Parapetti continui con ritorni radiali + end cap alle
-// estremita' (niente buchi). Padrone cammina piano terra: scale mobili
-// con collisione.
+// estremita' (niente buchi). Scale mobili SALIBILI: corsia centrale libera
+// (getWalkableHeight in shared/nexusAurelia, stessa geometria), collisori
+// solo sulle balaustre laterali e sui piedi di supporto.
 export interface ArchRefs {
   group: THREE.Group;
   colliders: Array<{ x: number; z: number; r: number; y?: number }>;
   counts: { balconies: number; escalators: number };
 }
 
-const BACK_A0 = -Math.PI + 0.32, BACK_A1 = -0.32; // arco retro (sin<0 => -Z)
-const BALC_R_IN = 26.5, BALC_R_OUT = 35.5, RAIL_R = 26.9;
-const BALC1_Y = 6.5;
+const BACK_A0 = BALCONY_A0, BACK_A1 = BALCONY_A1; // arco retro (sin<0 => -Z)
+const BALC_R_IN = BALCONY_R_IN, BALC_R_OUT = BALCONY_R_OUT, RAIL_R = BALCONY_RAIL_R;
+const BALC1_Y = BALCONY_Y;
 // Centro scala mobile sul bordo di estremita' balconata: larghezza 2.6,
 // span radiale 29.5..32.1, parapetto (r=26.9) resta continuo di fianco.
-const ESC_R = 30.8, ESC_HALF_W = 1.3;
 
 function balconyLevel(
   y: number,
   signs: Array<[string, number]>,
   mobile: boolean,
   escalatorEnds: boolean,
-): THREE.Group {
+): { group: THREE.Group; colliders: ArchRefs['colliders'] } {
   const g = new THREE.Group();
+  const colliders: ArchRefs['colliders'] = [];
   const slab = ringSlab(MAT.white, BALC_R_IN, BALC_R_OUT, y, 0.55, BACK_A0, BACK_A1, mobile ? 40 : 60);
   g.add(slab);
   const woodTop = ringSlab(MAT.woodDark, 26.6, 35.4, y + 0.03, 0.05, BACK_A0, BACK_A1, mobile ? 40 : 60);
@@ -41,6 +46,25 @@ function balconyLevel(
   g.add(rail);
   const hand = cylSegment(MAT.steel, RAIL_R, 0.09, y + 1.1, BACK_A0, BACK_A1);
   g.add(hand);
+  // Chiusura perimetro: battipiede continuo sotto il vetro, profilo LED
+  // ciano sul bordo interno della soletta, trim oro sul bordo esterno a
+  // filo parete: niente buchi ne' tagli a raso gambe girando l'anello.
+  g.add(cylSegment(MAT.darkMetal, RAIL_R, 0.2, y + 0.1, BACK_A0, BACK_A1));
+  g.add(cylSegment(MAT.cyanGlow, BALC_R_IN + 0.04, 0.05, y + 0.03, BACK_A0, BACK_A1));
+  g.add(cylSegment(MAT.gold, BALC_R_OUT - 0.06, 0.07, y + 0.035, BACK_A0, BACK_A1));
+  // Montanti parapetto regolari (statici: fusi dall'optimizer, 0 draw extra).
+  const postGeo = new THREE.BoxGeometry(0.07, 1.1, 0.07);
+  const posts = new THREE.InstancedMesh(postGeo, MAT.darkMetal, 33);
+  posts.name = 'balcony-rail-posts';
+  {
+    const d = new THREE.Object3D();
+    for (let i = 0; i < 33; i++) {
+      const a = BACK_A0 + (BACK_A1 - BACK_A0) * (i / 32);
+      d.position.set(Math.cos(a) * RAIL_R, y + 0.55, Math.sin(a) * RAIL_R);
+      d.rotation.set(0, -a, 0); d.updateMatrix(); posts.setMatrixAt(i, d.matrix);
+    }
+  }
+  g.add(posts);
   // Chiusure di estremita': end cap soletta/fascia + ritorno radiale del
   // parapetto (vetro+corrimano) + montanti di chiusura. Al livello 1 resta
   // aperta solo la luce della scala mobile, riempita dal suo pianerottolo.
@@ -115,14 +139,16 @@ function balconyLevel(
     sofa.add(box(MAT.sofa, 0.3, 0.62, 1.0, -1.3, 0.55, 0));
     sofa.add(box(MAT.sofa, 0.3, 0.62, 1.0, 1.3, 0.55, 0));
     sofa.position.set(px, y + 0.05, pz); sofa.rotation.y = ry; g.add(sofa);
+    colliders.push({ x: px, z: pz, r: 1.45, y });
     const plant = new THREE.Group();
     plant.add(cyl(MAT.whiteMatte, 0.32, 0.55, 0, 0.28, 0, 12));
     const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), MAT.leaf);
     leaf.position.y = 1.05; leaf.scale.y = 1.25; leaf.castShadow = true; plant.add(leaf);
     plant.position.set(Math.cos(a + 0.22) * 31, y + 0.05, Math.sin(a + 0.22) * 31);
     g.add(plant);
+    colliders.push({ x: plant.position.x, z: plant.position.z, r: 0.55, y });
   }
-  return g;
+  return { group: g, colliders };
 }
 
 // Scala mobile: UNICO Group per scala. Frame locale: origine sul piano di
@@ -137,7 +163,7 @@ function escalator(side: 1 | -1, mobile: boolean): { group: THREE.Group; collide
   g.position.set(px, 0, pz);
   g.rotation.y = side * 0.32; // +Z locale -> tangente uscente dall'arco
 
-  const TOP_Y = BALC1_Y, BOT_Y = 0.14, RUN = 12, Z_TOP = 0.9;
+  const TOP_Y = BALC1_Y, BOT_Y = ESC_BOT_Y, RUN = ESC_RUN, Z_TOP = ESC_TOP_Z;
   const Z_BOT = Z_TOP + RUN; // 12.9
   const rise = TOP_Y - BOT_Y;
   const ang = Math.atan2(rise, RUN); // inclinazione rampa ~27.9 gradi
@@ -206,10 +232,21 @@ function escalator(side: 1 | -1, mobile: boolean): { group: THREE.Group; collide
   }
   g.add(box(MAT.darkMetal, 2.28, 0.14, 0.14, 0, 0.5, 8.6));
 
-  // Collider lungo la centerline (coordinate locali architettura).
-  const tx = Math.sin(g.rotation.y), tz = Math.cos(g.rotation.y);
-  const colliders: ArchRefs['colliders'] = [0.5, 2.5, 4.5, 6.5, 8.5, 10.5, 12.5, 14.2]
-    .map((z) => ({ x: px + tx * z, z: pz + tz * z, r: 1.75 }));
+  // Corsia centrale LIBERA (salibile): collisori solo sulle balaustre
+  // laterali (lx=+-1.45, quota = superficie rampa) e sui piedi supporto.
+  // Coordinate locali architettura (buildArchitecture aggiunge HUB_CENTER.z).
+  const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y);
+  const toLocal = (lx: number, lz: number) => ({
+    x: px + lx * c + lz * s,
+    z: pz - lx * s + lz * c,
+  });
+  const colliders: ArchRefs['colliders'] = [];
+  for (const lz of [-0.6, 1.2, 3, 4.8, 6.6, 8.4, 10.2, 12, 13.8, 14.8]) {
+    for (const lx of [-1.48, 1.48]) {
+      colliders.push({ ...toLocal(lx, lz), r: 0.42, y: escalatorHeightAt(lz) });
+    }
+  }
+  for (const lx of [-1.05, 1.05]) colliders.push({ ...toLocal(lx, 8.6), r: 0.3, y: 0 });
   return { group: g, colliders };
 }
 
@@ -243,10 +280,10 @@ export function buildArchitecture(mobile: boolean): ArchRefs {
   const g = new THREE.Group(); g.name = 'architecture-and-escalators';
   g.position.set(HUB_CENTER.x, 0, HUB_CENTER.z);
   const l1 = balconyLevel(BALC1_Y, [['MANAGEMENT SUITES', -2.35], ['CAFETERIA / CO-WORKING', -0.8]], mobile, true);
-  l1.name = 'balcony-level-1';
+  l1.group.name = 'balcony-level-1';
   const l2 = balconyLevel(12, [['RESEARCH & TECH ACADEMY', -2.35], ['VECTOR CENTER', -0.8]], mobile, false);
-  l2.name = 'balcony-level-2';
-  g.add(l1); g.add(l2);
+  l2.group.name = 'balcony-level-2';
+  g.add(l1.group); g.add(l2.group);
   // Portale centrale sotto maxischermo: porte vetro verso mare.
   const portal = new THREE.Group();
   portal.add(box(MAT.white, 11, 0.8, 0.6, 0, 5.6, -34.6));
@@ -257,12 +294,14 @@ export function buildArchitecture(mobile: boolean): ArchRefs {
     portal.add(box(MAT.darkMetal, 0.09, 1.1, 0.09, i * 3.35 + 0.5, 2.4, -34.45));
   }
   g.add(portal);
-  // Collider: portale + scale mobili. Niente collider colonne (rimosse).
+  // Collider: portale + balaustre scale mobili + arredi balconata 1.
+  // Corsia scale e sbarco liberi: il padrone sale fino alla balconata.
   const colliders: ArchRefs['colliders'] = [{ x: 0, z: HUB_CENTER.z - 34.6, r: 5.6 }];
+  for (const c of l1.colliders) colliders.push({ x: c.x, z: c.z + HUB_CENTER.z, r: c.r, y: c.y });
   for (const side of [-1, 1] as const) {
     const esc = escalator(side, mobile);
     g.add(esc.group);
-    for (const c of esc.colliders) colliders.push({ x: c.x, z: c.z + HUB_CENTER.z, r: c.r });
+    for (const c of esc.colliders) colliders.push({ x: c.x, z: c.z + HUB_CENTER.z, r: c.r, y: c.y });
   }
   if (debugBboxEnabled()) addArchitectureDebugBoundingBoxes(g);
   return { group: g, colliders, counts: { balconies: 2, escalators: 2 } };

@@ -7,8 +7,10 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 //    ogni frame dai rig veri, animazioni intatte).
 // 2) mergeGeometries per tutto lo statico (scrivanie, sedie, costole,
 //    parapetti, gradini, architettura): 1 draw call per materiale.
-// 3) Schermi CanvasTexture lasciati singoli (texture uniche vere), ma
-//    aggiornati throttled dai moduli esistenti, mai ogni frame tutti.
+// 3) Schermi CanvasTexture: quelli con materiale condiviso (monitor
+//    mercato stesso simbolo, tastiere, insegne) fusi per materiale;
+//    texture uniche vere (codice live agente, maxischermo) restano
+//    1 draw ciascuna, aggiornate throttled, mai ogni frame tutte.
 // Target: da ~1607 draw a <300 su mobile.
 export interface DrawOptimizer {
   update: () => void;
@@ -51,10 +53,9 @@ export function optimizeDrawCalls(root: THREE.Group): DrawOptimizer {
 
   for (const mesh of meshes) {
     const mat = mesh.material as THREE.Material;
-    // Salta: proxy invisibili click, multi-materiale, schermi/glow basic
-    // (texture uniche), materiali shader acqua.
+    // Salta: proxy invisibili click, multi-materiale, materiali shader acqua.
     const basic = mat as THREE.MeshBasicMaterial;
-    if (Array.isArray(mesh.material) || mat.visible === false || (mat as THREE.ShaderMaterial).isShaderMaterial || (basic.isMeshBasicMaterial && basic.map)) {
+    if (Array.isArray(mesh.material) || mat.visible === false || (mat as THREE.ShaderMaterial).isShaderMaterial) {
       skipped++;
       continue;
     }
@@ -64,7 +65,7 @@ export function optimizeDrawCalls(root: THREE.Group): DrawOptimizer {
       if (anc.userData?.dynamic) { dynamic = true; break; }
       anc = anc.parent;
     }
-    if (dynamic || basic.isMeshBasicMaterial) { // basic senza texture: LED/ventole/stato istanziati
+    if (dynamic || (basic.isMeshBasicMaterial && !basic.map)) { // basic senza texture: ventole/stato/glow istanziati
       const key = `${geometryKey(mesh.geometry)}|${mat.uuid}`;
       let bucket = dynamicByType.get(key);
       if (!bucket) { bucket = { geo: mesh.geometry, mat, meshes: [] }; dynamicByType.set(key, bucket); }
