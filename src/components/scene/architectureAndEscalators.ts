@@ -3,7 +3,11 @@ import { HUB_CENTER, MAT, box, cyl, cylSegment, ringSlab, signPlane } from './co
 
 // Due livelli curvi con balconate (retro, verso maxischermo), targhe
 // leggibili, porte, divani/piante sui balconi e 2 scale mobili laterali
-// simmetriche. Padrone cammina piano terra: scale mobili con collisione.
+// simmetriche agganciate all'estremita' della balconata 1 (y=6.5) e al
+// floor (y=0). Niente colonne bianche isolate: solette a sbalzo dalla
+// parete curva. Parapetti continui con ritorni radiali + end cap alle
+// estremita' (niente buchi). Padrone cammina piano terra: scale mobili
+// con collisione.
 export interface ArchRefs {
   group: THREE.Group;
   colliders: Array<{ x: number; z: number; r: number; y?: number }>;
@@ -11,35 +15,77 @@ export interface ArchRefs {
 }
 
 const BACK_A0 = -Math.PI + 0.32, BACK_A1 = -0.32; // arco retro (sin<0 => -Z)
+const BALC_R_IN = 26.5, BALC_R_OUT = 35.5, RAIL_R = 26.9;
+const BALC1_Y = 6.5;
+// Centro scala mobile sul bordo di estremita' balconata: larghezza 2.6,
+// span radiale 29.5..32.1, parapetto (r=26.9) resta continuo di fianco.
+const ESC_R = 30.8, ESC_HALF_W = 1.3;
 
-function balconyLevel(y: number, signs: Array<[string, number]>, mobile: boolean): THREE.Group {
+function balconyLevel(
+  y: number,
+  signs: Array<[string, number]>,
+  mobile: boolean,
+  escalatorEnds: boolean,
+): THREE.Group {
   const g = new THREE.Group();
-  const slab = ringSlab(MAT.white, 26.5, 35.5, y, 0.55, BACK_A0, BACK_A1, mobile ? 40 : 60);
+  const slab = ringSlab(MAT.white, BALC_R_IN, BALC_R_OUT, y, 0.55, BACK_A0, BACK_A1, mobile ? 40 : 60);
   g.add(slab);
   const woodTop = ringSlab(MAT.woodDark, 26.6, 35.4, y + 0.03, 0.05, BACK_A0, BACK_A1, mobile ? 40 : 60);
   g.add(woodTop);
   // Fascia bianca curva + profilo oro sotto.
-  g.add(cylSegment(MAT.white, 26.5, 0.9, y - 0.45, BACK_A0, BACK_A1));
+  g.add(cylSegment(MAT.white, BALC_R_IN, 0.9, y - 0.45, BACK_A0, BACK_A1));
   const trim = cylSegment(MAT.gold, 26.52, 0.12, y - 0.92, BACK_A0, BACK_A1);
   g.add(trim);
-  // Parapetto vetro + corrimano metallo.
-  const rail = cylSegment(MAT.glassRail, 26.9, 1.05, y + 0.55, BACK_A0, BACK_A1);
+  // Parapetto vetro + corrimano metallo, continui su tutto l'arco.
+  const rail = cylSegment(MAT.glassRail, RAIL_R, 1.05, y + 0.55, BACK_A0, BACK_A1);
   g.add(rail);
-  const hand = cylSegment(MAT.steel, 26.9, 0.09, y + 1.1, BACK_A0, BACK_A1);
+  const hand = cylSegment(MAT.steel, RAIL_R, 0.09, y + 1.1, BACK_A0, BACK_A1);
   g.add(hand);
-  // Colonne portanti istanziate.
-  const colGeo = new THREE.CylinderGeometry(0.32, 0.36, y, 10);
-  const nCol = mobile ? 9 : 13;
-  const cols = new THREE.InstancedMesh(colGeo, MAT.white, nCol);
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < nCol; i++) {
-    const a = BACK_A0 + (BACK_A1 - BACK_A0) * (i / (nCol - 1));
-    dummy.position.set(Math.cos(a) * 27.4, y / 2, Math.sin(a) * 27.4);
-    dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); cols.setMatrixAt(i, dummy.matrix);
+  // Chiusure di estremita': end cap soletta/fascia + ritorno radiale del
+  // parapetto (vetro+corrimano) + montanti di chiusura. Al livello 1 resta
+  // aperta solo la luce della scala mobile, riempita dal suo pianerottolo.
+  for (const a of [BACK_A0, BACK_A1]) {
+    const out = a === BACK_A1 ? 1 : -1; // verso tangente uscente dall'arco
+    const tx = -Math.sin(a), tz = Math.cos(a); // tangente (a crescente)
+    // Box radiale: lunghezza lungo x locale ruotata su direzione radiale,
+    // spessore tangenziale, offset tangenziale dal piano di estremita'.
+    const radialBox = (
+      mat: THREE.Material, r0: number, r1: number,
+      y0: number, y1: number, thick: number, offset: number,
+    ) => {
+      const rMid = (r0 + r1) / 2;
+      const m = box(
+        mat, r1 - r0, y1 - y0, thick,
+        Math.cos(a) * rMid + tx * out * offset, (y0 + y1) / 2,
+        Math.sin(a) * rMid + tz * out * offset, -a,
+      );
+      g.add(m);
+      return m;
+    };
+    const escR0 = ESC_R - ESC_HALF_W - 0.02, escR1 = ESC_R + ESC_HALF_W - 0.02;
+    // End cap soletta+fascia+trim (faccia interna a filo piano estremita').
+    if (escalatorEnds) {
+      radialBox(MAT.white, BALC_R_IN - 0.1, escR0, y - 0.98, y + 0.06, 0.18, 0.09);
+      radialBox(MAT.white, escR1, BALC_R_OUT + 0.1, y - 0.98, y + 0.06, 0.18, 0.09);
+      // Sotto il pianerottolo scala (piastra y-0.35..y): chiusura bassa.
+      radialBox(MAT.white, escR0, escR1, y - 0.98, y - 0.3, 0.18, 0.09);
+    } else {
+      radialBox(MAT.white, BALC_R_IN - 0.1, BALC_R_OUT + 0.1, y - 0.98, y + 0.06, 0.18, 0.09);
+    }
+    // Ritorno parapetto lungo il bordo di estremita' (appena dentro l'arco).
+    const returns: Array<[number, number]> = escalatorEnds
+      ? [[RAIL_R - 0.05, escR0 + 0.04], [escR1 - 0.04, BALC_R_OUT - 0.05]]
+      : [[RAIL_R - 0.05, BALC_R_OUT - 0.05]];
+    for (const [r0, r1] of returns) {
+      radialBox(MAT.glassRail, r0, r1, y + 0.02, y + 1.07, 0.08, -0.04);
+      radialBox(MAT.steel, r0, r1, y + 1.07, y + 1.16, 0.14, -0.04);
+    }
+    // Montante chiusura parapetto ad arco + montante chiusura parete curva.
+    radialBox(MAT.darkMetal, RAIL_R - 0.17, RAIL_R + 0.17, y, y + 1.16, 0.2, 0);
+    radialBox(MAT.white, BALC_R_OUT - 0.17, BALC_R_OUT + 0.17, y, y + 5.2, 0.3, 0);
   }
-  cols.castShadow = true; g.add(cols);
   // Parete curva dietro il balcone con porte e vetrate uffici.
-  const wall = cylSegment(new THREE.MeshStandardMaterial({ color: 0xf3ede0, roughness: 0.7, side: THREE.DoubleSide }), 35.5, 5.2, y + 2.6, BACK_A0, BACK_A1);
+  const wall = cylSegment(new THREE.MeshStandardMaterial({ color: 0xf3ede0, roughness: 0.7, side: THREE.DoubleSide }), BALC_R_OUT, 5.2, y + 2.6, BACK_A0, BACK_A1);
   g.add(wall);
   for (let i = 0; i < 7; i++) {
     const a = BACK_A0 + 0.35 + i * ((BACK_A1 - BACK_A0 - 0.7) / 6);
@@ -79,48 +125,127 @@ function balconyLevel(y: number, signs: Array<[string, number]>, mobile: boolean
   return g;
 }
 
+// Scala mobile: UNICO Group per scala. Frame locale: origine sul piano di
+// estremita' balconata 1 (r=ESC_R), +Z tangente discendente verso il floor,
+// +Y su, X trasversale (radiale). Pianerottolo alto a filo y=6.5 con
+// sovrapposizione dentro la soletta, pianerottolo basso con base y=0.
 function escalator(side: 1 | -1, mobile: boolean): { group: THREE.Group; colliders: ArchRefs['colliders'] } {
-  // Da terra (z=-4) sale al balcone 1 (y=6.5, z=-19), ai lati x=±27.
   const g = new THREE.Group();
-  const x = side * 27, z0 = -3, z1 = -19, y1 = 6.5;
-  const len = Math.hypot(z1 - z0, y1);
-  const ang = Math.atan2(y1, z0 - z1); // inclinazione
-  const midZ = (z0 + z1) / 2, midY = y1 / 2;
-  const body = box(MAT.white, 2.6, 0.7, len, x, midY - 0.35, midZ);
-  body.rotation.x = -ang; g.add(body);
-  // Gradini istanziati lungo la rampa.
+  g.name = side > 0 ? 'escalator-right' : 'escalator-left';
+  const aEnd = side > 0 ? BACK_A1 : BACK_A0;
+  const px = Math.cos(aEnd) * ESC_R, pz = Math.sin(aEnd) * ESC_R;
+  g.position.set(px, 0, pz);
+  g.rotation.y = side * 0.32; // +Z locale -> tangente uscente dall'arco
+
+  const TOP_Y = BALC1_Y, BOT_Y = 0.14, RUN = 12, Z_TOP = 0.9;
+  const Z_BOT = Z_TOP + RUN; // 12.9
+  const rise = TOP_Y - BOT_Y;
+  const ang = Math.atan2(rise, RUN); // inclinazione rampa ~27.9 gradi
+  const slopeLen = Math.hypot(RUN, rise);
+  const midZ = (Z_TOP + Z_BOT) / 2, midY = (TOP_Y + BOT_Y) / 2;
+  // Parte inclinata lungo la linea gradini: rotation.x=+ang abbassa
+  // l'estremita' +Z (discendente). offsetY verticale dal centro linea.
+  const inclined = (
+    mat: THREE.Material, w: number, h: number, len: number,
+    x: number, offsetY: number,
+  ) => {
+    const m = box(mat, w, h, len, x, midY + offsetY, midZ);
+    m.rotation.x = ang;
+    g.add(m);
+    return m;
+  };
+
+  // Pianerottoli collegati: alto a filo soletta (top y=6.5, entra 1.2
+  // dentro la balconata), basso base y=0 sul floor (top y=0.14).
+  g.add(box(MAT.white, 2.6, 0.35, 2.3, 0, TOP_Y - 0.175, -0.05)); // z -1.2..1.1
+  g.add(box(MAT.darkMetal, 1.9, 0.04, 0.5, 0, TOP_Y - 0.02, 0.85)); // pettine alto
+  g.add(box(MAT.white, 2.6, BOT_Y, 2.2, 0, BOT_Y / 2, Z_BOT + 0.9)); // z 12.7..14.9
+  g.add(box(MAT.darkMetal, 1.9, 0.04, 0.5, 0, BOT_Y - 0.02, Z_BOT + 0.1)); // pettine basso
+
+  // Corpo rampa sotto i gradini: estremita' alta dentro il pianerottolo
+  // alto, bassa sotto il floor/pianerottolo basso. Mai flottante.
+  inclined(MAT.white, 2.6, 0.75, slopeLen + 0.6, 0, -0.68);
+  // Fianchi pieni (deck laterali) + vetro + corrimano inclinati.
+  for (const s of [-1, 1]) {
+    inclined(MAT.white, 0.16, 1.1, slopeLen + 0.6, s * 1.22, -0.25);
+    inclined(MAT.glassRail, 0.08, 0.95, slopeLen + 0.4, s * 1.25, 0.78);
+    inclined(MAT.darkMetal, 0.16, 0.1, slopeLen + 0.7, s * 1.25, 1.3);
+    // Balaustra orizzontale sopra i pianerottoli, sovrapposta agli
+    // inclinati alle giunzioni + newel di chiusura alle estremita'.
+    g.add(box(MAT.glassRail, 0.08, 1.25, 2.5, s * 1.25, TOP_Y + 0.625, 0.05)); // z -1.2..1.3
+    g.add(box(MAT.darkMetal, 0.16, 0.1, 2.5, s * 1.25, TOP_Y + 1.3, 0.05));
+    g.add(box(MAT.darkMetal, 0.2, 1.3, 0.2, s * 1.25, TOP_Y + 0.65, -1.1)); // newel alto
+    g.add(box(MAT.glassRail, 0.08, 1.25, 2.4, s * 1.25, BOT_Y + 0.625, Z_BOT + 0.9)); // z 12.6..15.0
+    g.add(box(MAT.darkMetal, 0.16, 0.1, 2.4, s * 1.25, BOT_Y + 1.3, Z_BOT + 0.9));
+    g.add(box(MAT.darkMetal, 0.2, 1.3, 0.2, s * 1.25, BOT_Y + 0.65, Z_BOT + 1.9)); // newel basso
+  }
+
+  // Gradini: pedate orizzontali sulla linea rampa, altezza dy+0.22 cosi'
+  // ogni gradino si sovrappone al successivo e affonda nel corpo rampa:
+  // niente gradini flottanti, alzate chiuse.
   const steps = mobile ? 16 : 24;
-  const stepMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1.9, 0.16, 0.62), MAT.darkMetal, steps);
+  const dz = RUN / steps, dy = rise / steps;
+  const stepH = dy + 0.22;
+  const stepMesh = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.9, stepH, dz + 0.08), MAT.darkMetal, steps,
+  );
+  stepMesh.name = 'escalator-steps';
   const dummy = new THREE.Object3D();
   for (let i = 0; i < steps; i++) {
-    const t = i / (steps - 1);
-    dummy.position.set(x, 0.25 + t * y1, z0 + t * (z1 - z0));
+    const topY = TOP_Y - (i + 0.5) * dy;
+    dummy.position.set(0, topY - stepH / 2, Z_TOP + (i + 0.5) * dz);
     dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); stepMesh.setMatrixAt(i, dummy.matrix);
   }
+  stepMesh.castShadow = true; stepMesh.receiveShadow = true;
   g.add(stepMesh);
-  // Fianchi vetro + corrimano.
+
+  // Supporto intermedio snello sotto il corpo rampa, piedi sul floor.
   for (const s of [-1, 1]) {
-    const sideGlass = box(MAT.glassRail, 0.08, 1.0, len, x + s * 1.25, midY + 0.55, midZ);
-    sideGlass.rotation.x = -ang; g.add(sideGlass);
-    const rail = box(MAT.darkMetal, 0.14, 0.1, len, x + s * 1.25, midY + 1.08, midZ);
-    rail.rotation.x = -ang; g.add(rail);
+    g.add(box(MAT.darkMetal, 0.18, 1.45, 0.18, s * 1.05, 0.725, 8.6));
+    g.add(box(MAT.darkMetal, 0.5, 0.08, 0.5, s * 1.05, 0.04, 8.6));
   }
-  // Pianerottoli basso/alto.
-  g.add(box(MAT.white, 3.0, 0.3, 2.2, x, 0.15, z0 + 1.4));
-  g.add(box(MAT.white, 3.0, 0.35, 2.6, x, y1 - 0.17, z1 - 1.2));
-  const colliders: ArchRefs['colliders'] = [];
-  for (let i = 0; i <= 6; i++) {
-    const t = i / 6;
-    colliders.push({ x, z: z0 + 1.5 + t * (z1 - z0 - 1), r: 1.9 });
-  }
+  g.add(box(MAT.darkMetal, 2.28, 0.14, 0.14, 0, 0.5, 8.6));
+
+  // Collider lungo la centerline (coordinate locali architettura).
+  const tx = Math.sin(g.rotation.y), tz = Math.cos(g.rotation.y);
+  const colliders: ArchRefs['colliders'] = [0.5, 2.5, 4.5, 6.5, 8.5, 10.5, 12.5, 14.2]
+    .map((z) => ({ x: px + tx * z, z: pz + tz * z, r: 1.75 }));
   return { group: g, colliders };
+}
+
+// Debug opzionale (default OFF): bounding box magenta di scale mobili e
+// balconate. Attivo solo con ?debug-bbox=1, oppure chiamata esplicita.
+export function addArchitectureDebugBoundingBoxes(root: THREE.Group): THREE.Group {
+  const dbg = new THREE.Group();
+  dbg.name = 'debug-bounding-boxes';
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const targets: THREE.Object3D[] = [];
+  root.traverse((o) => {
+    if (/^(escalator-(left|right)|balcony-level-\d+)$/.test(o.name)) targets.push(o);
+  });
+  for (const t of targets) {
+    const box3 = new THREE.Box3().setFromObject(t).applyMatrix4(inv);
+    const helper = new THREE.Box3Helper(box3, 0xff00ff);
+    helper.name = `debug-bbox-${t.name}`;
+    dbg.add(helper);
+  }
+  root.add(dbg);
+  return dbg;
+}
+
+function debugBboxEnabled(): boolean {
+  return typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('debug-bbox') === '1';
 }
 
 export function buildArchitecture(mobile: boolean): ArchRefs {
   const g = new THREE.Group(); g.name = 'architecture-and-escalators';
   g.position.set(HUB_CENTER.x, 0, HUB_CENTER.z);
-  const l1 = balconyLevel(6.5, [['MANAGEMENT SUITES', -2.35], ['CAFETERIA / CO-WORKING', -0.8]], mobile);
-  const l2 = balconyLevel(12, [['RESEARCH & TECH ACADEMY', -2.35], ['VECTOR CENTER', -0.8]], mobile);
+  const l1 = balconyLevel(BALC1_Y, [['MANAGEMENT SUITES', -2.35], ['CAFETERIA / CO-WORKING', -0.8]], mobile, true);
+  l1.name = 'balcony-level-1';
+  const l2 = balconyLevel(12, [['RESEARCH & TECH ACADEMY', -2.35], ['VECTOR CENTER', -0.8]], mobile, false);
+  l2.name = 'balcony-level-2';
   g.add(l1); g.add(l2);
   // Portale centrale sotto maxischermo: porte vetro verso mare.
   const portal = new THREE.Group();
@@ -132,16 +257,13 @@ export function buildArchitecture(mobile: boolean): ArchRefs {
     portal.add(box(MAT.darkMetal, 0.09, 1.1, 0.09, i * 3.35 + 0.5, 2.4, -34.45));
   }
   g.add(portal);
+  // Collider: portale + scale mobili. Niente collider colonne (rimosse).
   const colliders: ArchRefs['colliders'] = [{ x: 0, z: HUB_CENTER.z - 34.6, r: 5.6 }];
   for (const side of [-1, 1] as const) {
     const esc = escalator(side, mobile);
     g.add(esc.group);
     for (const c of esc.colliders) colliders.push({ x: c.x, z: c.z + HUB_CENTER.z, r: c.r });
   }
-  // Colonne balcone: collisione piano terra.
-  for (let i = 0; i < 13; i++) {
-    const a = BACK_A0 + (BACK_A1 - BACK_A0) * (i / 12);
-    colliders.push({ x: Math.cos(a) * 27.4, z: HUB_CENTER.z + Math.sin(a) * 27.4, r: 0.75 });
-  }
+  if (debugBboxEnabled()) addArchitectureDebugBoundingBoxes(g);
   return { group: g, colliders, counts: { balconies: 2, escalators: 2 } };
 }

@@ -420,15 +420,18 @@ export function Office3DScene(props: Office3DSceneProps) {
       >
         <div ref={knobRef} className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: 'translate(-50%,-50%)' }} />
       </div>
-      <div className="absolute right-3 top-3 z-10 flex gap-2">
-        <button onClick={() => sceneApiRef.current?.resetHub()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista panoramica Hub</button>
-        <button onClick={() => sceneApiRef.current?.resetPhoto()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista foto</button>
-        <button onClick={() => setShowPerf((v) => !v)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">FPS</button>
-        <button onClick={() => setTestRoom(true)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Stanza test</button>
-        <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
+      {/* Bottoni compatti, sempre UNA riga: etichette corte, niente wrap,
+          su schermi stretti la riga scorre in orizzontale senza andare a capo. */}
+      <div className="absolute right-2 top-2 z-10 flex flex-nowrap gap-1.5 max-w-[calc(100%_-_1rem)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button onClick={() => sceneApiRef.current?.resetHub()} title="Vista panoramica Hub" aria-label="Vista panoramica Hub" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Hub</button>
+        <button onClick={() => sceneApiRef.current?.resetPhoto()} title="Vista foto" aria-label="Vista foto" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Foto</button>
+        <button onClick={() => setShowPerf((v) => !v)} title="Mostra FPS e draw call" aria-label="Mostra FPS e draw call" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">FPS</button>
+        <button onClick={() => setTestRoom(true)} title="Stanza test" aria-label="Stanza test" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Test</button>
+        <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} title="Audio passi" aria-label="Audio passi" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Passi</button>
       </div>
-      {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · Global Trading Hub · clic agente</div>
+      {showPerf && <div ref={perfRef} className="absolute right-2 top-10 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
+      {/* Hint tastiera: nascosto su touch (pointer coarse), resta il joystick. */}
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none [@media(pointer:coarse)]:hidden">WASD cammina · Shift corre · rotella zoom PC · clic agente</div>
     </div>
   );
 }

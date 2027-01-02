@@ -133,6 +133,20 @@ function limb(mat: THREE.Material, r: number, len: number) {
   m.scale.set(r * 2, len, r * 2); m.position.y = -len / 2;
   m.castShadow = true; return m;
 }
+// Busto rastremato in un solo profilo Lathe (vita stretta -> petto ->
+// pendenza spalle -> collo): silhouette pulita, niente cilindro + sfera
+// spalle incollati. Geometrie condivise da tutti gli agenti (draw bassi
+// con l'instancing dell'optimizer), rig/animazioni/LOD invariati.
+const bustGeo = new THREE.LatheGeometry([
+  [0.001, -0.02], [0.138, -0.02], [0.146, 0.04], [0.152, 0.14],
+  [0.168, 0.26], [0.184, 0.37], [0.19, 0.45], [0.178, 0.51],
+  [0.142, 0.555], [0.096, 0.585], [0.072, 0.6], [0.001, 0.605],
+].map(([r, y]) => new THREE.Vector2(r, y)), 20);
+// Camicia/cravatta: gusci curvi aderenti al petto (fronte = -Z, theta PI),
+// niente scatole piatte staccate dal busto.
+const shirtGeo = new THREE.CylinderGeometry(0.186, 0.158, 0.36, 12, 1, true, Math.PI - 0.46, 0.92);
+const tieGeo = new THREE.CylinderGeometry(0.192, 0.166, 0.3, 6, 1, true, Math.PI - 0.085, 0.17);
+const collarGeo = new THREE.TorusGeometry(0.08, 0.023, 8, 20);
 interface PersonRig {
   group: THREE.Group; hips: THREE.Group; torso: THREE.Group; head: THREE.Group;
   shoulder: [THREE.Group, THREE.Group]; elbow: [THREE.Group, THREE.Group];
@@ -147,14 +161,21 @@ function buildPerson(i: number): PersonRig {
   const shirt = sharedMat([0xf2ede2, 0xdfe8f2, 0xe8e2d4, 0xcfd8e4][i % 4], 0.85);
   const group = new THREE.Group(); group.userData.dynamic = true;
   const hips = new THREE.Group(); hips.position.y = 0.9; group.add(hips);
-  const pelvis = sph(pants, 0.19, 0, 0.02, 0, 1.05, 0.72, 0.78); hips.add(pelvis);
+  const pelvis = sph(pants, 0.185, 0, 0.02, 0, 0.98, 0.7, 0.74); hips.add(pelvis);
   const torso = new THREE.Group(); torso.position.y = 0.05; hips.add(torso);
-  const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.185, 0.16, 0.56, 16), cloth);
-  chest.scale.set(1.12, 1, 0.74); chest.position.y = 0.28; chest.castShadow = true; torso.add(chest);
-  torso.add(sph(cloth, 0.2, 0, 0.52, 0, 1.22, 0.52, 0.76)); // spalle
-  const shirtFront = box(shirt, 0.15, 0.4, 0.03, 0, 0.34, -0.135); shirtFront.rotation.x = 0.1; torso.add(shirtFront);
-  if (i % 3 === 0) { const tie = box(sharedMat(0x7a2436, 0.7), 0.055, 0.34, 0.015, 0, 0.32, -0.155); tie.rotation.x = 0.1; torso.add(tie); }
-  const collar = cyl(shirt, 0.085, 0.07, 0, 0.585, 0, 12); torso.add(collar);
+  // Busto ellittico (largo x, piatto z): spalle nel profilo, niente blob.
+  const bust = new THREE.Mesh(bustGeo, cloth);
+  bust.scale.set(1.18, 1, 0.72); bust.castShadow = true; torso.add(bust);
+  const shirtFront = new THREE.Mesh(shirtGeo, shirt);
+  shirtFront.scale.set(1.18, 1, 0.72); shirtFront.position.y = 0.32; torso.add(shirtFront);
+  if (i % 3 === 0) {
+    const tie = new THREE.Mesh(tieGeo, sharedMat(0x7a2436, 0.7));
+    tie.scale.set(1.18, 1, 0.72); tie.position.y = 0.33; torso.add(tie);
+  }
+  // Colletto camicia: anello schiacciato intorno al collo, leggero tilt.
+  const collar = new THREE.Mesh(collarGeo, shirt);
+  collar.scale.set(1.12, 0.82, 0.72); collar.position.y = 0.588;
+  collar.rotation.x = Math.PI / 2 - 0.14; torso.add(collar);
   torso.add(cyl(skin, 0.052, 0.12, 0, 0.62, 0, 10)); // collo
   // testa con faccia, capelli veri attaccati alla testa (girano insieme)
   const head = new THREE.Group(); head.position.y = 0.68; torso.add(head);
@@ -194,7 +215,7 @@ function buildPerson(i: number): PersonRig {
   const shortSleeve = i % 4 === 2;
   for (const [ai, s] of [[0, -1], [1, 1]] as const) {
     shoulder[ai].position.set(0.24 * s, 0.5, 0); torso.add(shoulder[ai]);
-    shoulder[ai].add(sph(cloth, 0.082, 0, 0, 0)); // deltoide
+    shoulder[ai].add(sph(cloth, 0.082, 0, 0, 0, 0.92, 1.18, 0.92)); // deltoide allungato, si salda alla pendenza spalle
     shoulder[ai].add(limb(cloth, 0.062, 0.3));
     elbow[ai].position.y = -0.3; shoulder[ai].add(elbow[ai]);
     elbow[ai].add(sph(shortSleeve ? skin : cloth, 0.052, 0, 0, 0));
@@ -544,6 +565,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // --- Postazioni PC vere + 30 agenti veri (niente file extra con persone finte) ---
   let deskCount = 0;
   const liveScreens: LiveScreen[] = [];
+  // Dischi ombra morbida a terra, uno per agente: raccolti qui, disegnati
+  // con UNA InstancedMesh (1 draw totale, l'optimizer la lascia stare).
+  const agentShadows: Array<{ x: number; z: number; ry: number }> = [];
   const clickTargets: THREE.Object3D[] = [];
   const agentPositions = new Map<string, { x: number; y: number; z: number }>();
   const sideScreenSets: Array<{ idx: number; mats: THREE.MeshBasicMaterial[] }> = [];
@@ -633,6 +657,8 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       poseSeated(rig, mouseHand);
       rig.group.position.set(0, 0, 0.62);
       w.add(rig.group);
+      // Centro disco sotto agente+sedia (locale z 0.66, postazione scala 1.08).
+      agentShadows.push({ x: x + Math.sin(ry) * 0.71, z: z + Math.cos(ry) * 0.71, ry });
       const phase = idx * 1.73;
       let lastDetailCheck = 0;
       anim.push((t, camPos) => {
@@ -709,6 +735,38 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   arcRow(0, -2, 21.5, 0.5, Math.PI - 0.5, 8);           // arco fronte esterno
   arcRow(0, -2, 23.5, -0.32, 0.34, 6);                  // cluster destro
   arcRow(0, -2, 23.5, Math.PI - 0.34, Math.PI + 0.32, 6); // cluster sinistro
+  // Ombre morbide a terra: gradiente radiale alpha, ellisse sotto
+  // agente+sedia, UNA InstancedMesh per tutti gli agenti (1 draw).
+  // Quota 0.155 = appena sopra l'ovale legno (top 0.14), niente z-fighting.
+  if (agentShadows.length) {
+    const shadowTex = canvasTex(128, 128, (x) => {
+      const grad = x.createRadialGradient(64, 64, 4, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(24,17,10,0.52)');
+      grad.addColorStop(0.55, 'rgba(24,17,10,0.30)');
+      grad.addColorStop(0.85, 'rgba(24,17,10,0.10)');
+      grad.addColorStop(1, 'rgba(24,17,10,0)');
+      x.fillStyle = grad; x.fillRect(0, 0, 128, 128);
+    });
+    const discGeo = new THREE.CircleGeometry(0.58, 24);
+    discGeo.rotateX(-Math.PI / 2);
+    const discs = new THREE.InstancedMesh(discGeo, new THREE.MeshBasicMaterial({
+      map: shadowTex, transparent: true, depthWrite: false,
+    }), agentShadows.length);
+    discs.name = 'agent-soft-shadows';
+    discs.renderOrder = 1;
+    discs.frustumCulled = false;
+    const q = new THREE.Quaternion(); const e = new THREE.Euler();
+    agentShadows.forEach((s, i) => {
+      q.setFromEuler(e.set(0, s.ry, 0));
+      dummy.position.set(s.x, 0.155, s.z);
+      dummy.quaternion.copy(q);
+      dummy.scale.set(1.05, 1, 1.32); // ellisse lungo la postazione
+      dummy.updateMatrix();
+      discs.setMatrixAt(i, dummy.matrix);
+    });
+    dummy.quaternion.identity(); dummy.scale.set(1, 1, 1); // dummy riusato altrove
+    g.add(discs);
+  }
   // PULIZIA: via bancone a gradini sopra i PC, scaffali, sale vetro,
   // tutte le tabelle/insegne (Profit Lounge e altre), mare/spiaggia dietro,
   // biliardo e bar. Solo computer + globo in mezzo.

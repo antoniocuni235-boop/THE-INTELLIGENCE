@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { MarketSnapshot } from '../../shared/types';
-import { HUB_CENTER, MAT, box, cylSegment } from './common';
+import { HUB_CENTER, MAT, box, cylSegment, ringSlab } from './common';
 
 // Maxischermo curvo "NEXUS AURELIA - GLOBAL TRADING HUB": CanvasTexture con
 // mercati VERI dal server, orologi veri, MT5 onesto. Redraw max 1 volta/sec.
@@ -84,16 +84,38 @@ export function buildTradingWall(mobile: boolean): TradingWallRefs {
   };
   draw();
 
-  // Schermo curvo + cornice.
+  // Schermo curvo + housing scuro con spessore: pannello retro dietro il
+  // display (r=31.45), chiusure sopra/sotto/lati tra display (r=31) e retro,
+  // bezel frontale sui bordi. Niente retro specchiato a vista.
   const a0 = -Math.PI / 2 - 0.48, a1 = -Math.PI / 2 + 0.48;
   const screen = cylSegment(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }), 31, 8.2, 13.6, a0, a1, 48);
   g.add(screen);
-  const frameTop = cylSegment(MAT.darkMetal, 31.15, 0.35, 17.85, a0 - 0.02, a1 + 0.02, 48);
-  const frameBot = cylSegment(MAT.darkMetal, 31.15, 0.35, 9.35, a0 - 0.02, a1 + 0.02, 48);
-  g.add(frameTop); g.add(frameBot);
+  const housing = new THREE.MeshStandardMaterial({
+    color: 0x11181f, roughness: 0.6, metalness: 0.4, side: THREE.DoubleSide,
+  });
+  const back = cylSegment(housing, 31.45, 8.95, 13.6, a0 - 0.04, a1 + 0.04, 48); // y 9.125..18.075
+  g.add(back);
+  g.add(ringSlab(housing, 30.9, 31.5, 18.08, 0.16, a0 - 0.04, a1 + 0.04, 48)); // chiusura sopra
+  g.add(ringSlab(housing, 30.9, 31.5, 9.28, 0.16, a0 - 0.04, a1 + 0.04, 48)); // chiusura sotto
+  for (const a of [a0 - 0.04, a1 + 0.04]) {
+    // Chiusura laterale radiale tra display e pannello retro.
+    g.add(box(housing, 0.62, 8.95, 0.18, Math.cos(a) * 31.2, 13.6, Math.sin(a) * 31.2, -a));
+  }
+  // Bezel frontale scuro sui 4 bordi del display.
+  g.add(cylSegment(MAT.darkMetal, 30.93, 0.34, 17.72, a0 - 0.015, a1 + 0.015, 48));
+  g.add(cylSegment(MAT.darkMetal, 30.93, 0.34, 9.48, a0 - 0.015, a1 + 0.015, 48));
   for (const a of [a0, a1]) {
-    const post = box(MAT.darkMetal, 0.35, 8.6, 0.35, Math.cos(a) * 31.1, 13.6, Math.sin(a) * 31.1);
-    g.add(post);
+    g.add(box(MAT.darkMetal, 0.18, 8.6, 0.18, Math.cos(a) * 30.93, 13.6, Math.sin(a) * 30.93, -a));
+  }
+  // Supporti radiali housing -> parete curva (r=35.5): 3 alti sulla parete
+  // balconata 2 (y=16.7), 3 bassi sulla parete balconata 1 (y=10.3, sotto
+  // la soletta livello 2). Piastre di attacco su retro e parete.
+  for (const a of [a0 + 0.14, -Math.PI / 2, a1 - 0.14]) {
+    for (const y of [16.7, 10.3]) {
+      g.add(box(MAT.darkMetal, 4.35, 0.22, 0.22, Math.cos(a) * 33.45, y, Math.sin(a) * 33.45, -a));
+      g.add(box(MAT.darkMetal, 0.16, 0.8, 0.8, Math.cos(a) * 31.52, y, Math.sin(a) * 31.52, -a));
+      g.add(box(MAT.darkMetal, 0.16, 0.8, 0.8, Math.cos(a) * 35.42, y, Math.sin(a) * 35.42, -a));
+    }
   }
   return {
     group: g,
