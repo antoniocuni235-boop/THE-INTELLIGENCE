@@ -4,7 +4,7 @@ import { HUB_CENTER, MAT } from './common';
 // Rifiniture globo olografico centrale (il globo Terra vive in
 // desksAndAgents/photoScene): anelli orbitali inclinati + alone controllato.
 export function buildHoloGlobe(): { group: THREE.Group; update: (t: number) => void } {
-  const g = new THREE.Group(); g.name = 'holo-globe-orbits';
+  const g = new THREE.Group(); g.name = 'holo-globe-orbits'; g.userData.dynamic = true;
   g.position.set(HUB_CENTER.x, 3.6, HUB_CENTER.z);
   const mkOrbit = (r: number, color: number, opacity: number, rx: number, rz: number) => {
     const ring = new THREE.Mesh(

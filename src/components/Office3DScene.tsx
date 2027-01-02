@@ -9,6 +9,7 @@ import { resolveGroundY } from '../shared/nexusAurelia';
 import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
 import { officeAudio } from './officeAudio';
 import { TestRoom3DScene } from './TestRoom3DScene';
+import { optimizeDrawCalls } from './scene/optimizeDrawCalls';
 
 interface Office3DSceneProps {
   agents: Agent[]; markets: MarketSnapshot[]; paperTrades: PaperTrade[]; studies: StudyRecord[];
@@ -195,19 +196,18 @@ export function Office3DScene(props: Office3DSceneProps) {
     // PULIZIA: via soffitto, vetrate, muri, colonne, pannello dietro.
     // Resta solo pavimento pulito + globo in mezzo + computer.
     const photoScene = buildDesksAndAgents({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
-    scene.add(photoScene.group);
+    const worldGroup = new THREE.Group(); worldGroup.name = 'nexus-optimized-world';
+    worldGroup.add(photoScene.group); scene.add(worldGroup);
     // Global Trading Hub foto: cupola/mare, anelli, balconate, scale mobili,
     // maxischermo dati veri, cascata primo piano (moduli scene/).
     const hub = buildGlobalTradingHub(portrait);
     hub.setData(props.markets, props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO');
-    scene.add(hub.group);
+    worldGroup.add(hub.group);
+    // InstancedMesh agenti + mergeGeometries statico: draw ~1607 -> <300 mobile.
+    const drawOptimizer = optimizeDrawCalls(worldGroup);
     const allColliders = [...photoScene.colliders, ...hub.colliders];
     // Caricamento a fasi: prima struttura/luci (ordine di creazione),
     // poi arredi e agenti in ~0,9 s. Niente crollo FPS al primo frame telefono.
-    const phaseChildren = photoScene.group.children;
-    let revealed = Math.ceil(phaseChildren.length * 0.35);
-    phaseChildren.forEach((c, i) => { if (i >= revealed) c.visible = false; });
-    const revealStart = performance.now();
     sceneApiRef.current = {
       setData: (d) => { photoScene.setData(d as never); const dd = d as unknown as { markets?: MarketSnapshot[]; mt5Label?: string }; hub.setData(dd.markets ?? [], dd.mt5Label ?? 'NON COLLEGATO'); },
       resetPhoto: () => { photoView = true; hubView = false; focusTarget = null; },
@@ -221,7 +221,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Personaggio padrone: capelli scuri ondulati, barba, felpa nera con
     // cappuccio, orologio oro polso sinistro, scarpe bianche (sue foto).
     const owner = buildOwnerCharacter();
-    owner.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = true; });
+    owner.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const sc = new THREE.Vector3(); m.getWorldScale(sc); m.castShadow = Math.max(sc.x, sc.y, sc.z) >= 0.25; } });
     owner.group.position.set(-4, 0, 16);
     owner.group.rotation.y = Math.PI; // guarda la vetrata (-Z)
     scene.add(owner.group);
@@ -270,7 +270,7 @@ export function Office3DScene(props: Office3DSceneProps) {
           perfRef.current.textContent = `FPS ${fpsEma.toFixed(0)}/${quality.targetFps} · draw ${renderer.info.render.calls} · tri ${(renderer.info.render.triangles / 1000).toFixed(0)}k · qualità ${qualityTier} · 1 luce`;
         }
       }
-      if (frameNo % 2 === 0) renderer.shadowMap.needsUpdate = true;
+      if (frameNo % 4 === 0) renderer.shadowMap.needsUpdate = true; // ombre 1 luce, update rado
       // Movimento padrone relativo alla camera: WASD/frecce + joystick mobile.
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
       const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
@@ -367,16 +367,11 @@ export function Office3DScene(props: Office3DSceneProps) {
           if (slot.life === 0) slot.mesh.visible = false;
         }
       }
-      if (revealed < phaseChildren.length) {
-        const frac = Math.min(1, 0.35 + ((now - revealStart) / 900) * 0.65);
-        const target = Math.ceil(phaseChildren.length * frac);
-        while (revealed < target) phaseChildren[revealed++].visible = true;
-      }
       if (targetCamDist !== null) {
         camDist += (targetCamDist - camDist) * (1 - Math.exp(-dt * 5));
         if (Math.abs(targetCamDist - camDist) < 0.02) targetCamDist = null;
       }
-      photoScene.update(now / 1000, camera.position); hub.update(now / 1000);
+      photoScene.update(now / 1000, camera.position); hub.update(now / 1000); drawOptimizer.update();
       renderer.render(scene, camera);
     };
     tick();

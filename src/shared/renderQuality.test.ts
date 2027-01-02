@@ -18,7 +18,7 @@ test('adaptive quality steps down under target and back up with headroom', () =>
   assert.equal(nextQualityTier(2, 10, 30), 2);
   assert.equal(nextQualityTier(2, 60, 30), 1);
   assert.equal(nextQualityTier(0, 60, 30), 0);
-  assert.equal(pixelRatioForTier(2, 1.35), 0.75);
+  assert.equal(pixelRatioForTier(2, 1.35), 0.7);
 });
 test('foot IK: straight leg near full reach, bent knee when foot is raised', () => {
   const straight = twoBoneIK(0.46, 0.46, 0.9);

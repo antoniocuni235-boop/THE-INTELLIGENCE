@@ -27,7 +27,8 @@ export function nextQualityTier(tier: number, fps: number, targetFps: number): n
   return tier;
 }
 export function pixelRatioForTier(tier: number, cap: number): number {
-  return tier === 0 ? cap : tier === 1 ? Math.min(1, cap) : 0.75;
+  // Mobile cap 1: tier veri 1 -> 0.85 -> 0.7 (prima tier1 = tier0, inutile).
+  return tier === 0 ? cap : tier === 1 ? Math.min(0.85, cap) : 0.7;
 }
 /**
  * Two-bone IK (thigh l1, shin l2) for a foot target at distance `dist`

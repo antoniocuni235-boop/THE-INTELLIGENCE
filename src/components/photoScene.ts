@@ -95,6 +95,19 @@ function woodTexture() {
   t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(10,10); return t;
 }
 const SKIN = [0xd9a184, 0xb97a56, 0x8a5a3b, 0xe8bfa3, 0x6f4630];
+const matCache = new Map<string, THREE.MeshStandardMaterial>();
+function sharedMat(color: number, roughness: number): THREE.MeshStandardMaterial {
+  const key = `${color}|${roughness}`;
+  let m = matCache.get(key);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness }); matCache.set(key, m); }
+  return m;
+}
+const basicCache = new Map<number, THREE.MeshBasicMaterial>();
+function sharedBasic(color: number): THREE.MeshBasicMaterial {
+  let m = basicCache.get(color);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color }); basicCache.set(color, m); }
+  return m;
+}
 const CLOTH = [0x22344d, 0x3b3f4a, 0x5b2d3a, 0x274e43, 0x6b5636, 0x2d3a67, 0x713f2a, 0x39424e];
 const HAIR = [0x2e2119, 0x14100d, 0x5a4028, 0x8a8d90, 0x3a2a1c];
 
@@ -127,11 +140,11 @@ interface PersonRig {
   thigh: [THREE.Group, THREE.Group]; knee: [THREE.Group, THREE.Group];
 }
 function buildPerson(i: number): PersonRig {
-  const cloth = new THREE.MeshStandardMaterial({ color: CLOTH[i % CLOTH.length], roughness: 0.82 });
-  const pants = new THREE.MeshStandardMaterial({ color: [0x2a2f38, 0x3a3f4a, 0x232a35, 0x4a4038][i % 4], roughness: 0.88 });
-  const skin = new THREE.MeshStandardMaterial({ color: SKIN[i % SKIN.length], roughness: 0.58 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: HAIR[i % HAIR.length], roughness: 0.92 });
-  const shirt = new THREE.MeshStandardMaterial({ color: [0xf2ede2, 0xdfe8f2, 0xe8e2d4, 0xcfd8e4][i % 4], roughness: 0.85 });
+  const cloth = sharedMat(CLOTH[i % CLOTH.length], 0.82);
+  const pants = sharedMat([0x2a2f38, 0x3a3f4a, 0x232a35, 0x4a4038][i % 4], 0.88);
+  const skin = sharedMat(SKIN[i % SKIN.length], 0.58);
+  const hairMat = sharedMat(HAIR[i % HAIR.length], 0.92);
+  const shirt = sharedMat([0xf2ede2, 0xdfe8f2, 0xe8e2d4, 0xcfd8e4][i % 4], 0.85);
   const group = new THREE.Group(); group.userData.dynamic = true;
   const hips = new THREE.Group(); hips.position.y = 0.9; group.add(hips);
   const pelvis = sph(pants, 0.19, 0, 0.02, 0, 1.05, 0.72, 0.78); hips.add(pelvis);
@@ -140,7 +153,7 @@ function buildPerson(i: number): PersonRig {
   chest.scale.set(1.12, 1, 0.74); chest.position.y = 0.28; chest.castShadow = true; torso.add(chest);
   torso.add(sph(cloth, 0.2, 0, 0.52, 0, 1.22, 0.52, 0.76)); // spalle
   const shirtFront = box(shirt, 0.15, 0.4, 0.03, 0, 0.34, -0.135); shirtFront.rotation.x = 0.1; torso.add(shirtFront);
-  if (i % 3 === 0) { const tie = box(new THREE.MeshStandardMaterial({ color: 0x7a2436, roughness: 0.7 }), 0.055, 0.34, 0.015, 0, 0.32, -0.155); tie.rotation.x = 0.1; torso.add(tie); }
+  if (i % 3 === 0) { const tie = box(sharedMat(0x7a2436, 0.7), 0.055, 0.34, 0.015, 0, 0.32, -0.155); tie.rotation.x = 0.1; torso.add(tie); }
   const collar = cyl(shirt, 0.085, 0.07, 0, 0.585, 0, 12); torso.add(collar);
   torso.add(cyl(skin, 0.052, 0.12, 0, 0.62, 0, 10)); // collo
   // testa con faccia, capelli veri attaccati alla testa (girano insieme)
@@ -152,7 +165,7 @@ function buildPerson(i: number): PersonRig {
     head.add(sph(skin, 0.032, 0.122 * s, 0.1, 0, 0.45, 0.8, 0.65)); // orecchie
   }
   const nose = sph(skin, 0.026, 0, 0.085, -0.132, 0.7, 1.15, 0.9); nose.castShadow = false; head.add(nose);
-  const mouth = box(new THREE.MeshStandardMaterial({ color: 0x8a5548, roughness: 0.7 }), 0.05, 0.011, 0.012, 0, 0.028, -0.115);
+  const mouth = box(sharedMat(0x8a5548, 0.7), 0.05, 0.011, 0.012, 0, 0.028, -0.115);
   mouth.castShadow = false; head.add(mouth);
   if (i % 4 === 1) { // occhiali
     for (const s of [-1, 1]) {
@@ -243,7 +256,7 @@ function poseStanding(r: PersonRig) {
 }
 function buildChair(): THREE.Group {
   const c = new THREE.Group();
-  const fabric = new THREE.MeshStandardMaterial({ color: 0x2b3442, roughness: 0.9 });
+  const fabric = sharedMat(0x2b3442, 0.9);
   const seat = box(fabric, 0.56, 0.09, 0.54, 0, 0.46, 0); c.add(seat);
   const backLow = box(fabric, 0.52, 0.42, 0.08, 0, 0.78, 0.3); backLow.rotation.x = 0.1; c.add(backLow);
   const backHigh = box(fabric, 0.5, 0.46, 0.08, 0, 1.18, 0.36); backHigh.rotation.x = 0.16; c.add(backHigh);
@@ -505,7 +518,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const woodOval = cyl(new THREE.MeshStandardMaterial({ map: woodTexture(), color: 0xa87c50, roughness: 0.72, envMapIntensity: 0.25 }), 34, 0.14, 0, 0.07, -2, 56);
   woodOval.scale.z = 34 * 2 * 0.78; // cyl() scala gia r*2: ovale vero
   woodOval.receiveShadow = true; g.add(woodOval);
-  const globe = new THREE.Group(); globe.position.set(0, 3.6, -2);
+  const globe = new THREE.Group(); globe.position.set(0, 3.6, -2); globe.userData.dynamic = true;
   const earth = new THREE.Mesh(new THREE.SphereGeometry(2.15, mobile ? 32 : 48, mobile ? 22 : 32),
     new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.42, transparent: true, opacity: 0.92 }));
   globe.add(earth);
@@ -539,7 +552,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // PULIZIA padrone: tutti seduti al computer, mani su tastiera/mouse.
   // Niente persone in piedi con mani strane (parlano/leggono/guardano).
   const activityFor = (_idx: number, _agent?: Agent, _task?: AgentWorkTask): Activity => 'seated';
-  const kbSide = new THREE.MeshStandardMaterial({ color: 0x161c26, roughness: 0.6 });
   const kbTop = new THREE.MeshStandardMaterial({ map: keyboardTexture(), roughness: 0.55 });
   const workstation = (x: number, y: number, z: number, ry: number, idx: number, agent?: Agent) => {
     deskCount++;
@@ -571,17 +583,17 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       mon.add(box(M.dark, mw, mh, 0.045, 0, 0, 0));
       const scr = new THREE.Mesh(new THREE.PlaneGeometry(mw - 0.07, mh - 0.07), sideMats[slot]);
       scr.position.z = 0.026; mon.add(scr);
-      mon.add(sph(new THREE.MeshBasicMaterial({ color: 0x2ecc71 }), 0.012, mw / 2 - 0.05, -mh / 2 + 0.035, 0.03)); // LED
+      mon.add(sph(sharedBasic(0x2ecc71), 0.012, mw / 2 - 0.05, -mh / 2 + 0.035, 0.03)); // LED
       mon.add(box(M.dark, 0.09, 0.2, 0.07, 0, -mh / 2 - 0.08, -0.05)); // collo stand
       const base = cyl(M.dark, 0.21, 0.035, 0, -mh / 2 - 0.19, -0.02, 18); base.scale.z *= 0.72; mon.add(base);
       mon.position.set(mx, center ? 1.46 : 1.37, -0.4); mon.rotation.y = -mx * 0.26; mon.rotation.x = -0.04; w.add(mon);
     }
     // tastiera vera con tasti + poggiapolsi, mouse con rotella e cavo
-    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.35), [kbSide, kbSide, kbTop, kbSide, kbSide, kbSide]);
+    const kb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.35), kbTop); // 1 materiale: fusione statica 1 draw
     kb.position.set(-0.05, 0.865, 0.12); kb.rotation.x = -0.055; kb.castShadow = true; w.add(kb);
-    w.add(box(new THREE.MeshStandardMaterial({ color: 0x39424e, roughness: 0.95 }), 0.92, 0.03, 0.11, -0.05, 0.855, 0.36));
+    w.add(box(sharedMat(0x39424e, 0.95), 0.92, 0.03, 0.11, -0.05, 0.855, 0.36));
     const mouse = sph(M.dark, 0.055, 0.5, 0.87, 0.14, 0.82, 0.5, 1.3); w.add(mouse);
-    const wheel = box(new THREE.MeshStandardMaterial({ color: 0x39d5ff, roughness: 0.4 }), 0.014, 0.02, 0.045, 0.5, 0.9, 0.085); w.add(wheel);
+    const wheel = box(sharedMat(0x39d5ff, 0.4), 0.014, 0.02, 0.045, 0.5, 0.9, 0.085); w.add(wheel);
     if (!mobile) {
       const cable = new THREE.Mesh(
         new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
@@ -591,23 +603,23 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       w.add(cable);
     }
     w.add(box(M.whiteMatte, 0.34, 0.02, 0.46, -0.88, 0.86, 0.14)); // documenti
-    const pen = cyl(new THREE.MeshStandardMaterial({ color: 0x2244aa, roughness: 0.4 }), 0.012, 0.17, -0.8, 0.885, 0.1, 8);
+    const pen = cyl(sharedMat(0x2244aa, 0.4), 0.012, 0.17, -0.8, 0.885, 0.1, 8);
     pen.rotation.z = Math.PI / 2; pen.rotation.y = 0.5; w.add(pen);
     const phone = box(M.dark, 0.09, 0.018, 0.19, 0.95, 0.86, -0.14); phone.rotation.y = 0.4; w.add(phone);
-    const phoneScr = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.17), new THREE.MeshBasicMaterial({ color: 0x1d4e6e }));
+    const phoneScr = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.17), sharedBasic(0x1d4e6e));
     phoneScr.rotation.x = -Math.PI / 2; phoneScr.rotation.z = -0.4; phoneScr.position.set(0.95, 0.871, -0.14); w.add(phoneScr);
-    const mug = cyl(new THREE.MeshStandardMaterial({ color: CLOTH[idx % CLOTH.length], roughness: 0.35 }), 0.05, 0.11, -1.18, 0.91, -0.18, 14); w.add(mug);
+    const mug = cyl(sharedMat(CLOTH[idx % CLOTH.length], 0.35), 0.05, 0.11, -1.18, 0.91, -0.18, 14); w.add(mug);
     const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 6, 14, Math.PI), mug.material as THREE.Material);
     mugHandle.position.set(-1.235, 0.91, -0.18); mugHandle.rotation.z = Math.PI / 2; w.add(mugHandle);
     // torre PC con vetro, ventole e luce di stato reale del task
     w.add(box(M.dark, 0.42, 0.78, 0.85, 1.32, 0.4, -0.05));
     for (let f = 0; f < 2; f++) {
-      const fan = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 6, 20), new THREE.MeshBasicMaterial({ color: 0x39d5ff }));
+      const fan = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 6, 20), sharedBasic(0x39d5ff));
       fan.position.set(1.32, 0.3 + f * 0.3, 0.385); w.add(fan);
     }
     const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
-    const statusLight = sph(new THREE.MeshBasicMaterial({ color: task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12 }), 0.04, 1.32, 0.85, -0.05);
-    w.add(statusLight);
+    const statusLight = sph(sharedBasic(task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12), 0.04, 1.32, 0.85, -0.05);
+    statusLight.userData.dynamic = true; w.add(statusLight);
     const activity = activityFor(idx, agent, task);
     const chair = buildChair();
     if (agent && activity !== 'seated') {
