@@ -96,6 +96,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     let pitch = 0.42; let photoView = true; // vista iniziale uguale foto: alta, ovale intero, mare dietro
     let camDist = portrait ? 10 : 11; // zoom vero: rotella mouse / pinch 2 dita, vicino ai PC
     let focusTarget: THREE.Vector3 | null = null;
+    let targetCamDist: number | null = null; // zoom focus morbido, niente scatti
     const pointers = new Map<number, { x: number; y: number }>();
     let pinchDist = 0;
     const keys = new Set<string>();
@@ -105,7 +106,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     const onPointerDown = (e: PointerEvent) => {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinchDist = Math.hypot(a.x - b.x, a.y - b.y); }
-      photoView = false; focusTarget = null; dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY;
+      photoView = false; focusTarget = null; targetCamDist = null; dragging = true; lastX = e.clientX; lastY = e.clientY; downX = e.clientX; downY = e.clientY;
       el.setPointerCapture(e.pointerId); el.style.cursor = 'grabbing';
     };
     const onPointerMove = (e: PointerEvent) => {
@@ -240,7 +241,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       color: 0xcfefff, transparent: true, opacity: 0.10, roughness: 0.04, metalness: 0.1,
       envMapIntensity: 1.7, side: THREE.DoubleSide, depthWrite: false,
     });
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.4, metalness: 0.15 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2b3a46, roughness: 0.35, metalness: 0.65 }); // montanti scuri sottili: profondita vetro
     const addGlassWall = (w: number, x: number, z: number, rotY: number) => {
       const g = new THREE.Group();
       const glass = new THREE.Mesh(new THREE.PlaneGeometry(w, H), glassMat);
@@ -249,7 +250,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       const bottom = new THREE.Mesh(new THREE.BoxGeometry(w, 0.28, 0.28), frameMat); bottom.position.y = 0.14; g.add(bottom);
       const count = Math.round(w / 4.5);
       for (let i = 0; i <= count; i++) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(0.12, H, 0.12), frameMat);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, H, 0.09), frameMat);
         m.position.set(-w / 2 + (i * w) / count, H / 2, 0); m.castShadow = true; g.add(m);
       }
       const mid = new THREE.Mesh(new THREE.BoxGeometry(w, 0.08, 0.08), frameMat); mid.position.y = H * 0.55; g.add(mid);
@@ -302,12 +303,18 @@ export function Office3DScene(props: Office3DSceneProps) {
 
     const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
+    // Caricamento a fasi: prima struttura/scale/luci (ordine di creazione),
+    // poi arredi e agenti in ~0,9 s. Niente crollo FPS al primo frame telefono.
+    const phaseChildren = photoScene.group.children;
+    let revealed = Math.ceil(phaseChildren.length * 0.35);
+    phaseChildren.forEach((c, i) => { if (i >= revealed) c.visible = false; });
+    const revealStart = performance.now();
     sceneApiRef.current = {
       setData: (d) => photoScene.setData(d as never),
       resetPhoto: () => { photoView = true; focusTarget = null; },
       focusAgent: (id) => {
         const pos = photoScene.agentPositions.get(id);
-        if (pos) { photoView = false; focusTarget = new THREE.Vector3(pos.x, pos.y + 1.3, pos.z); camDist = 4.2; }
+        if (pos) { photoView = false; focusTarget = new THREE.Vector3(pos.x, pos.y + 1.3, pos.z); targetCamDist = 4.2; } // inquadratura morbida
       },
     };
 
@@ -455,6 +462,15 @@ export function Office3DScene(props: Office3DSceneProps) {
           (slot.mesh.material as THREE.MeshBasicMaterial).opacity = slot.life * 0.32;
           if (slot.life === 0) slot.mesh.visible = false;
         }
+      }
+      if (revealed < phaseChildren.length) {
+        const frac = Math.min(1, 0.35 + ((now - revealStart) / 900) * 0.65);
+        const target = Math.ceil(phaseChildren.length * frac);
+        while (revealed < target) phaseChildren[revealed++].visible = true;
+      }
+      if (targetCamDist !== null) {
+        camDist += (targetCamDist - camDist) * (1 - Math.exp(-dt * 5));
+        if (Math.abs(targetCamDist - camDist) < 0.02) targetCamDist = null;
       }
       photoScene.update(now / 1000, camera.position);
       renderer.render(scene, camera);

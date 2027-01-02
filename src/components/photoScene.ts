@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Agent, AgentWorkTask, MarketSnapshot, PaperTrade, StudyRecord } from '../shared/types';
-import { STAIR_FLIGHTS, WALKWAYS, STEP_TREAD, nexusAssignment } from '../shared/nexusAurelia';
+import { STAIR_FLIGHTS, WALKWAYS, STEP_TREAD, STEP_RISE, nexusAssignment } from '../shared/nexusAurelia';
 import { makeWaterMaterial, waterClock } from './waterShader';
 
 // Centramind photo scene inside the 90x100x36 m shell. Procedural Three.js,
@@ -31,6 +31,12 @@ const M = {
   trunk: new THREE.MeshStandardMaterial({ color: 0x7a5c40, roughness: 0.9 }),
   sofa: new THREE.MeshStandardMaterial({ color: 0xe8e0d2, roughness: 0.85 }),
   sofaBlue: new THREE.MeshStandardMaterial({ color: 0x33506e, roughness: 0.85 }),
+  // Scale leggibili da lontano: pedata legno chiaro, alzata pietra scura,
+  // profilo LED sul bordo, corrimano metallo scuro (mai fuse col pavimento).
+  stairTread: new THREE.MeshStandardMaterial({ color: 0xc99a63, roughness: 0.62 }),
+  stairRiser: new THREE.MeshStandardMaterial({ color: 0x5d5148, roughness: 0.85 }),
+  stairLed: new THREE.MeshBasicMaterial({ color: 0x7fe7ff }),
+  darkMetal: new THREE.MeshStandardMaterial({ color: 0x2b3a46, roughness: 0.35, metalness: 0.75 }),
 };
 const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 const cylGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 14);
@@ -498,7 +504,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   );
   dome.scale.set(0.98, 0.72, 0.92); dome.position.set(0, 2.5, -12); g.add(dome);
   for (let i = 0; i < (mobile ? 9 : 15); i++) {
-    const rib = new THREE.Mesh(new THREE.TorusGeometry(45.2, 0.045, 6, mobile ? 28 : 44, Math.PI * 0.54), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.28, roughness: 0.4 }));
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(45.2, 0.045, 6, mobile ? 28 : 44, Math.PI * 0.54), new THREE.MeshStandardMaterial({ color: 0x2b3a46, transparent: true, opacity: 0.55, roughness: 0.35, metalness: 0.6 }));
     rib.scale.set(0.98, 0.72, 1); rib.position.set(0, 2.5, -12);
     rib.rotation.y = (i / (mobile ? 8 : 14)) * Math.PI; rib.rotation.z = Math.PI * 0.48;
     // orient arc over the top: rotate so arc spans front-back / side-side
@@ -508,7 +514,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     g.add(rib);
   }
   for (const [r, y] of [[38, 16], [29, 23], [17, 28.5]] as const) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, mobile ? 36 : 56), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, roughness: 0.4 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, mobile ? 36 : 56), new THREE.MeshStandardMaterial({ color: 0x2b3a46, transparent: true, opacity: 0.5, roughness: 0.35, metalness: 0.6 }));
     ring.rotation.x = Math.PI / 2; ring.scale.set(0.98, 0.92, 1); ring.position.set(0, y, -12); g.add(ring);
   }
 
@@ -536,6 +542,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     hand.rotation.x = Math.PI / 2; hand.rotation.z = -start; hand.position.set(cx, y + 1.65, cz); g.add(hand);
     const edge = new THREE.Mesh(new THREE.TorusGeometry(r - 8.5, 0.09, 6, mobile ? 32 : 52, len), M.gold);
     edge.rotation.x = Math.PI / 2; edge.rotation.z = -start; edge.position.set(cx, y - 0.1, cz); g.add(edge);
+    // Profilo LED sottile sul bordo anello: livelli distinti da lontano.
+    const ledEdge = new THREE.Mesh(new THREE.TorusGeometry(r - 8.42, 0.035, 5, mobile ? 32 : 52, len), M.stairLed);
+    ledEdge.rotation.x = Math.PI / 2; ledEdge.rotation.z = -start; ledEdge.position.set(cx, y + 0.38, cz); g.add(ledEdge);
   };
   // left sweeping levels
   balcony(-58, 6, 34, 7, -0.5, 2.05);
@@ -558,17 +567,43 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   // --- Scale dritte allineate SALIBILI + scale mobili (geometria nexusAurelia:
   // stessi numeri della superficie camminabile, alzata 0,175 pedata 0,30) ---
   const totalSteps = STAIR_FLIGHTS.reduce((n, f) => n + f.steps, 0);
-  const stepInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.whiteMatte, totalSteps);
+  // Pedata chiara / alzata scura / LED bordo: 3 istanze, stessi numeri camminabili.
+  const stepInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairTread, totalSteps);
+  const riserInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairRiser, totalSteps);
+  const ledInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), M.stairLed, totalSteps);
   const dummy = new THREE.Object3D(); let si = 0;
   for (const f of STAIR_FLIGHTS) {
     const dir = Math.sign(f.zEnd - f.zStart);
     for (let i = 0; i < f.steps; i++) {
       const t = (i + 0.5) / f.steps;
-      dummy.position.set(f.x, f.yStart + (f.yEnd - f.yStart) * ((i + 1) / f.steps) - 0.09, f.zStart + (f.zEnd - f.zStart) * t);
-      dummy.scale.set(f.width, 0.18, STEP_TREAD + 0.04); dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix(); stepInst.setMatrixAt(si++, dummy.matrix);
+      const topY = f.yStart + (f.yEnd - f.yStart) * ((i + 1) / f.steps);
+      const cz2 = f.zStart + (f.zEnd - f.zStart) * t;
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(f.x, topY - 0.045, cz2);
+      dummy.scale.set(f.width, 0.09, STEP_TREAD + 0.04);
+      dummy.updateMatrix(); stepInst.setMatrixAt(si, dummy.matrix);
+      // Alzata verticale scura sul fronte del gradino (contrasto immediato).
+      dummy.position.set(f.x, topY - STEP_RISE / 2, cz2 - dir * (STEP_TREAD / 2));
+      dummy.scale.set(f.width, STEP_RISE, 0.035);
+      dummy.updateMatrix(); riserInst.setMatrixAt(si, dummy.matrix);
+      // Profilo LED sottile sul bordo pedata.
+      dummy.position.set(f.x, topY + 0.012, cz2 - dir * (STEP_TREAD / 2 - 0.02));
+      dummy.scale.set(f.width, 0.025, 0.04);
+      dummy.updateMatrix(); ledInst.setMatrixAt(si, dummy.matrix);
+      si++;
     }
     dummy.scale.set(1, 1, 1);
+    // Piano inclinato invisibile di collisione: stessa rampa dei gradini e
+    // della superficie camminabile nexusAurelia (niente salti/affondamenti).
+    {
+      const run0 = Math.abs(f.zEnd - f.zStart), rise0 = f.yEnd - f.yStart;
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(f.width, 0.05, Math.hypot(run0, rise0)),
+        new THREE.MeshBasicMaterial({ visible: false }));
+      ramp.name = `rampa-collisione-${f.id}`;
+      ramp.position.set(f.x, (f.yStart + f.yEnd) / 2, (f.zStart + f.zEnd) / 2);
+      ramp.rotation.x = Math.atan2(rise0, run0) * dir;
+      g.add(ramp);
+    }
     // cosciali + parapetti vetro + corrimano oro lungo la rampa
     const run = Math.abs(f.zEnd - f.zStart), rise = f.yEnd - f.yStart;
     const len = Math.hypot(run, rise), ang = Math.atan2(rise, run) * dir;
@@ -577,8 +612,16 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       stringer.rotation.x = ang; g.add(stringer);
       const railGlass = box(M.glassRail, 0.06, 0.95, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 0.5, (f.zStart + f.zEnd) / 2);
       railGlass.rotation.x = ang; g.add(railGlass);
-      const hand = box(M.gold, 0.1, 0.08, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 1.0, (f.zStart + f.zEnd) / 2);
+      const hand = box(M.darkMetal, 0.09, 0.07, len, f.x + side * (f.width / 2 + 0.05), (f.yStart + f.yEnd) / 2 + 1.0, (f.zStart + f.zEnd) / 2);
       hand.rotation.x = ang; g.add(hand);
+      // Montanti metallo del corrimano, ancorati ai gradini veri.
+      for (let pi = 0; pi <= 4; pi++) {
+        const pt = pi / 4;
+        g.add(box(M.darkMetal, 0.055, 1.0, 0.055,
+          f.x + side * (f.width / 2 + 0.05),
+          f.yStart + (f.yEnd - f.yStart) * pt + 0.5,
+          f.zStart + (f.zEnd - f.zStart) * pt));
+      }
     }
     // pianerottoli piatti alle estremità, a filo dei piani balcone
     g.add(box(M.woodLight, f.width + 0.6, 0.22, 1.6, f.x, f.yStart - 0.11, f.zStart - dir * 0.8));
@@ -588,7 +631,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       strip.rotation.x = ang; g.add(strip);
     }
   }
-  stepInst.count = si; stepInst.castShadow = stepInst.receiveShadow = true; g.add(stepInst);
+  stepInst.count = riserInst.count = ledInst.count = si;
+  stepInst.castShadow = stepInst.receiveShadow = true; riserInst.receiveShadow = true;
+  g.add(stepInst); g.add(riserInst); g.add(ledInst);
   for (const w of WALKWAYS) { // passerelle piatte scala mobile -> balcone
     g.add(box(M.woodLight, w.x1 - w.x0, 0.24, w.z1 - w.z0, (w.x0 + w.x1) / 2, w.y - 0.12, (w.z0 + w.z1) / 2));
     g.add(box(M.glassRail, w.x1 - w.x0, 0.95, 0.06, (w.x0 + w.x1) / 2, w.y + 0.48, w.z0));
@@ -620,6 +665,32 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     fall.position.set(x + Math.sin(ry) * 2.1, h / 2 + 0.4, z + Math.cos(ry) * 2.1); fall.rotation.y = ry; g.add(fall);
     const fall2 = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.5, h * 0.92), fallsMat);
     fall2.position.set(x + Math.sin(ry) * 2.45, h / 2 + 0.3, z + Math.cos(ry) * 2.45); fall2.rotation.y = ry + 0.12; g.add(fall2);
+    // Particelle soft SOLO vicino al salto: schizzi leggeri, LOD distanza.
+    {
+      const N = mobile ? 60 : 120;
+      const pos = new Float32Array(N * 3); const seed = new Float32Array(N);
+      for (let i = 0; i < N; i++) seed[i] = (i * 0.618) % 1;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({
+        color: 0xeafcff, size: 0.14, transparent: true, opacity: 0.55,
+        depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+      }));
+      pts.position.set(x + Math.sin(ry) * 2.3, 0, z + Math.cos(ry) * 2.3);
+      pts.rotation.y = ry; g.add(pts);
+      const base = new THREE.Vector3(pts.position.x, 0.4, pts.position.z);
+      anim.push((t, camPos) => {
+        pts.visible = !camPos || camPos.distanceTo(base) < 38;
+        if (!pts.visible) return;
+        for (let i = 0; i < N; i++) {
+          const ph = (seed[i] + t * 0.9) % 1;
+          pos[i * 3] = (seed[(i + 7) % N] - 0.5) * w * 0.7;
+          pos[i * 3 + 1] = 0.35 + Math.sin(ph * Math.PI) * (0.5 + seed[i] * 0.9);
+          pos[i * 3 + 2] = ph * 1.1;
+        }
+        geo.attributes.position.needsUpdate = true;
+      });
+    }
     const pond = cyl(makeWaterMaterial(0.5, 0.5), w * 0.95, 0.22, x + Math.sin(ry) * 5.2, 0.12, z + Math.cos(ry) * 5.2, 26);
     pond.scale.z *= 0.62; g.add(pond);
     colliders.push({ x: pond.position.x, z: pond.position.z, r: w * 0.72 });
@@ -678,7 +749,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     podCount++;
     const domePod = new THREE.Mesh(new THREE.CylinderGeometry(r, r, r * 0.95, mobile ? 20 : 30, 1, true), M.glass);
     domePod.position.set(x, y + r * 0.48, z); g.add(domePod);
-    for (let mi = 0; mi < 8; mi++) { const ma = mi / 8 * Math.PI * 2; g.add(box(M.white, 0.09, r * 0.95, 0.09, x + Math.cos(ma) * r, y + r * 0.48, z + Math.sin(ma) * r)); }
+    for (let mi = 0; mi < 8; mi++) { const ma = mi / 8 * Math.PI * 2; g.add(box(M.darkMetal, 0.07, r * 0.95, 0.07, x + Math.cos(ma) * r, y + r * 0.48, z + Math.sin(ma) * r)); }
     const podTop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.07, 6, 36), M.white);
     podTop.rotation.x = Math.PI / 2; podTop.position.set(x, y + r * 0.96, z); g.add(podTop);
     g.add(cyl(M.white, r * 0.96, 0.3, x, y + 0.05, z, 26));
@@ -726,7 +797,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   goldRing.rotation.x = Math.PI / 2; goldRing.scale.set(1, 0.78, 1); goldRing.position.set(0, 0.28, -2); g.add(goldRing);
   const globe = new THREE.Group(); globe.position.set(2, 3.6, -2);
   const earth = new THREE.Mesh(new THREE.SphereGeometry(2.15, mobile ? 32 : 48, mobile ? 22 : 32),
-    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.85, transparent: true, opacity: 0.94 }));
+    new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 0.35, emissive: 0x1a5f9e, emissiveIntensity: 0.42, transparent: true, opacity: 0.92 }));
   globe.add(earth);
   const wire = new THREE.Mesh(new THREE.SphereGeometry(2.32, 24, 16),
     new THREE.MeshBasicMaterial({ color: 0x6fd3ff, wireframe: true, transparent: true, opacity: 0.07 }));
@@ -734,11 +805,18 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const orbit = new THREE.Mesh(new THREE.TorusGeometry(2.85, 0.04, 6, 64),
     new THREE.MeshBasicMaterial({ color: 0xf3d27a, transparent: true, opacity: 0.8 }));
   orbit.rotation.x = Math.PI / 2.35; globe.add(orbit);
+  // Anello luminoso esterno + glow additive controllato (non brucia il bianco).
+  const glowRing = new THREE.Mesh(new THREE.TorusGeometry(2.55, 0.035, 6, 72),
+    new THREE.MeshBasicMaterial({ color: 0x6fd3ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glowRing.rotation.x = Math.PI / 2; globe.add(glowRing);
+  const halo = new THREE.Mesh(new THREE.SphereGeometry(2.42, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x3fa9e0, transparent: true, opacity: 0.10, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide }));
+  globe.add(halo);
   g.add(globe);
   g.add(cyl(M.whiteMatte, 2.5, 0.55, 2, 0.45, -2, 30));
   g.add(cyl(M.gold, 2.7, 0.16, 2, 0.8, -2, 30));
   colliders.push({ x: 2, z: -2, r: 3.2 });
-  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; globe.position.y = 3.6 + Math.sin(t * 0.8) * 0.12; });
+  anim.push((t) => { earth.rotation.y = t * 0.12; wire.rotation.y = -t * 0.05; glowRing.rotation.z = t * 0.25; globe.position.y = 3.6 + Math.sin(t * 0.8) * 0.12; });
   const sign = new THREE.Mesh(new THREE.PlaneGeometry(15, 1.9), new THREE.MeshBasicMaterial({ map: signTexture() }));
   sign.position.set(-13, 5.2, -25.8); sign.rotation.y = 0.18; g.add(sign);
   const signBack = box(M.dark, 15.4, 2.2, 0.25, -13, 5.2, -26.05); signBack.rotation.y = 0.18; g.add(signBack);
@@ -766,6 +844,9 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
   const workstation = (x: number, y: number, z: number, ry: number, idx: number, agent?: Agent) => {
     deskCount++;
     const w = new THREE.Group();
+    // Zone ordinate: anello trading / isole vetro / lounge superiore.
+    w.userData.zone = idx < 10 ? 'trading-ring' : idx < 23 ? 'glass-islands' : 'upper-lounge';
+    w.name = `postazione-${w.userData.zone}-${idx}`;
     w.add(box(M.white, 3.1, 0.14, 1.25, 0, 0.78, 0));
     w.add(box(M.woodLight, 3.1, 0.72, 0.1, 0, 0.4, -0.55));
     for (const s of [-1, 1]) w.add(box(M.white, 0.1, 0.74, 1.15, 1.48 * s, 0.39, 0));
@@ -846,7 +927,10 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
         if (camPos && t - lastDetailCheck > 0.6) {
           lastDetailCheck = t;
           const far = camPos.distanceTo(new THREE.Vector3(x, y + 1, z)) > 26;
+          // LOD agente: lontano sagoma pulita testa/spalle/colore ruolo;
+          // vicino/selezionato dettaglio pieno (dita, faccia, capelli).
           for (const ai of [0, 1] as const) rig.fingers[ai].forEach((f) => { f.visible = !far; });
+          rig.head.children.forEach((c, ci) => { if (ci > 1) c.visible = !far; });
         }
         // digitazione a raffiche: intensita che sale/scende, pause per leggere
         const burst = working ? 0.35 + 0.65 * Math.max(0, Math.sin(t * 0.45 + phase)) : 0.18;
