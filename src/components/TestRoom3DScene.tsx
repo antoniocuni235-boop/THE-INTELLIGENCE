@@ -37,10 +37,11 @@ export function TestRoom3DScene(props: Props) {
   const [seated, setSeated] = useState(false);
   const [nearChair, setNearChair] = useState(false);
   const [note, setNote] = useState('');
+  const [dockOpen, setDockOpen] = useState(false);
   const seatedRef = useRef(false);
   const apiRef = useRef<{ stand: () => void }>({ stand: () => undefined });
 
-  const sit = () => { joyRef.current = { x: 0, y: 0 }; seatedRef.current = true; setSeated(true); };
+  const sit = () => { joyRef.current = { x: 0, y: 0 }; setDockOpen(false); seatedRef.current = true; setSeated(true); };
   const stand = () => { seatedRef.current = false; setSeated(false); apiRef.current.stand(); };
 
   useEffect(() => {
@@ -51,7 +52,8 @@ export function TestRoom3DScene(props: Props) {
     const budget = testRoomBudget(portrait);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x0b1220);
-    const camera = new THREE.PerspectiveCamera(portrait ? 68 : 58, 1, 0.1, 80);
+    const baseFov = portrait ? 68 : 58;
+    const camera = new THREE.PerspectiveCamera(baseFov, 1, 0.1, 80);
     const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, quality.pixelRatioCap));
     renderer.shadowMap.enabled = true;
@@ -427,11 +429,12 @@ export function TestRoom3DScene(props: Props) {
     LB(M.fabric, 1.7, 0.34, 0.78, -0.45, 0.34, 0, 0, Math.PI / 2, 0);
     LB(M.fabric, 1.7, 0.55, 0.2, -0.87, 0.72, 0, 0, Math.PI / 2, 0);
     for (const sd of [-1, 1]) LB(M.fabric, 0.78, 0.3, 0.2, -0.45, 0.62, sd * 0.78);
-    LB(M.leather, 0.42, 0.42, 0.12, -0.68, 0.72, -0.35, 0.15, 0.3, 0.1);
-    // Tavolino centrato davanti al divano, sul tappeto
-    LC(M.walnut, 0.34, 0.34, 0.04, 0.2, 0.42, 0, 24);
-    LC(M.blackMetal, 0.03, 0.03, 0.4, 0.2, 0.2, 0, 10);
-    LC(M.blackMetal, 0.2, 0.22, 0.03, 0.2, 0.015, 0, 20);
+    // Cuscini piatti contro lo schienale, lontani dai braccioli (niente blocchi incastrati)
+    for (const cz of [-0.4, 0.4]) LB(M.leather, 0.11, 0.38, 0.38, -0.7, 0.68, cz, 0, 0, -0.12);
+    // Tavolino piccolo e basso, centrato sul tappeto davanti al divano (non lo tocca)
+    LC(M.walnut, 0.26, 0.26, 0.035, 0.18, 0.36, 0, 28);
+    LC(M.blackMetal, 0.025, 0.025, 0.33, 0.18, 0.18, 0, 10);
+    LC(M.blackMetal, 0.15, 0.17, 0.03, 0.18, 0.015, 0, 20);
     // Lampada ad arco: base sul lato esterno (oltre il bracciolo nord), arco sopra il tappeto
     LC(M.blackMetal, 0.3, 0.34, 0.05, -0.8, 0.025, 1.25, 24);
     {
@@ -647,6 +650,7 @@ export function TestRoom3DScene(props: Props) {
       }
 
       if (!isSeated) {
+        if (Math.abs(camera.fov - baseFov) > 0.05) { camera.fov += (baseFov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
         const fwd = vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
         const right = vRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         let ix = ((keys.has('KeyD') || keys.has('ArrowRight')) ? 1 : 0) - ((keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : 0) + joyRef.current.x;
@@ -706,9 +710,12 @@ export function TestRoom3DScene(props: Props) {
         // Seduto: prima persona dietro i monitor, transizione fluida.
         if (!wasSeated) { seatedSince = now; keys.clear(); joyRef.current.x = 0; joyRef.current.y = 0; }
         camera.position.lerp(vSeat, 1 - Math.exp(-dt * 4.5));
+        // FOV leggermente più largo da seduto: i 3 monitor fanno da cornice
+        const targetFov = baseFov + 6;
+        if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
         const lookTarget = vSeatLook.set(
           Math.sin(lookYaw) * 2.2,
-          PRIVATE_SUITE.seatedCamera.y - 0.04 + lookPitch * 1.6,
+          1.14 + lookPitch * 1.6, // centro monitor
           PRIVATE_SUITE.monitorZ,
         );
         camera.lookAt(lookTarget);
@@ -778,15 +785,15 @@ export function TestRoom3DScene(props: Props) {
   return (
     <div className="relative w-full h-full min-h-0">
       <div ref={mountRef} className="absolute inset-0" aria-label="Private Trading Suite Nexus: pareti antracite, doghe acustiche, finestra sul mare, scrivania noce con tre monitor veri, sedia ergonomica, lampada ad arco, tre gradini, padrone cammina e si siede, FPS e budget asset veri" />
-      <div className="absolute left-3 top-3 z-10 rounded-xl bg-[#0b1220]/92 backdrop-blur text-white px-3 py-2 text-[12px] leading-snug pointer-events-none select-none">
+      {!seated && (<div className="absolute left-3 top-3 z-10 rounded-xl bg-[#0b1220]/92 backdrop-blur text-white px-3 py-2 text-[12px] leading-snug pointer-events-none select-none">
         <div className="font-semibold">Private Trading Suite · asset + FPS</div>
         <div className="text-white/75">Doghe · mare · 3 monitor · seduta</div>
         <div ref={statsRef} className="whitespace-pre-line text-emerald-200 mt-1">FPS …</div>
-      </div>
-      <div className="absolute right-3 top-3 z-20 flex gap-2">
+      </div>)}
+      {!seated && (<div className="absolute right-3 top-3 z-20 flex gap-2">
         <button onClick={() => resetStatsRef.current()} className="rounded-full bg-[#0b1220]/92 text-white text-[11px] px-3 py-1.5">Reset FPS</button>
         <button onClick={onExit} className="rounded-full bg-[#0b1220]/92 text-white text-[11px] px-3 py-1.5">Nexus grande</button>
-      </div>
+      </div>)}
 
       {!seated && nearChair && (
         <button
@@ -806,46 +813,44 @@ export function TestRoom3DScene(props: Props) {
       )}
 
       {seated && (
-        <div className="absolute left-2 right-2 bottom-2 z-30 max-h-[46%] overflow-y-auto rounded-2xl bg-[#0b1220]/95 backdrop-blur text-white p-3 shadow-2xl">
-          <div className="flex items-center justify-between gap-2">
-            <div className="font-semibold text-sm">Postazione · Operazioni vere</div>
-            <button onClick={stand} className="rounded-full bg-amber-400 text-black font-semibold text-[12px] px-4 py-1.5">Alzati</button>
-          </div>
-          <div className="mt-1 text-[12px] text-white/80">
-            {props.mt5Connected ? 'MT5 COLLEGATO' : 'MT5 NON COLLEGATO'} · PAPER NON PROVATO · PnL{' '}
-            <span className={pnl >= 0 ? 'text-emerald-300' : 'text-red-300'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} EUR</span>
-            {' '}· aperti {open.length} · agenti {props.agentsCount ?? 30}/30
-          </div>
-          <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
-            {markets.length ? markets.map((m) => (
-              <div key={m.symbol} className="flex justify-between gap-2">
-                <span className="font-semibold">{m.symbol}</span>
-                <span>{fmtPrice(m.price)}</span>
-                <span className={m.change24hPct == null ? 'text-white/60' : m.change24hPct >= 0 ? 'text-emerald-300' : 'text-red-300'}>
-                  {m.change24hPct == null ? 'N/D' : `${m.change24hPct >= 0 ? '+' : ''}${m.change24hPct.toFixed(2)}%`}
-                </span>
-              </div>
-            )) : <div className="text-white/70">DATA UNAVAILABLE</div>}
-          </div>
-          {open.length > 0 && (
-            <div className="mt-2 text-[12px] text-white/85">
-              {open.slice(0, 4).map((t) => (
-                <div key={t.ticketId} className="flex justify-between">
-                  <span>{t.symbol} {t.direction} · SL {fmtPrice(t.stopLoss)} · TP {fmtPrice(t.takeProfit)}</span>
-                  <span className={t.pnlEur >= 0 ? 'text-emerald-300' : 'text-red-300'}>{t.pnlEur >= 0 ? '+' : ''}{t.pnlEur.toFixed(2)} EUR</span>
+        <>
+          <button onClick={stand} className="absolute right-3 top-3 z-40 rounded-full bg-amber-400 text-black font-bold text-sm px-6 py-2.5 shadow-xl">Alzati</button>
+          <div className="absolute left-2 right-2 bottom-2 z-30 rounded-2xl bg-[#0b1220]/92 backdrop-blur text-white shadow-2xl">
+            <button onClick={() => setDockOpen((v) => !v)} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left">
+              <span className="text-[12px] truncate">
+                <span className="font-semibold">{markets[0] ? `${markets[0].symbol} ${fmtPrice(markets[0].price)}` : 'DATA UNAVAILABLE'}</span>
+                {' · '}{props.mt5Connected ? 'MT5 COLLEGATO' : 'MT5 NON COLLEGATO'} · PAPER{' '}
+                <span className={pnl >= 0 ? 'text-emerald-300' : 'text-red-300'}>{pnl >= 0 ? '+' : ''}{pnl.toFixed(2)} EUR</span>
+              </span>
+              <span className="shrink-0 rounded-full bg-white/10 text-[11px] px-3 py-1">{dockOpen ? 'Chiudi dati' : 'Dati · Nota'}</span>
+            </button>
+            {dockOpen && (
+              <div className="max-h-[32vh] overflow-y-auto px-3 pb-3">
+                <div className="text-[12px] text-white/80">PAPER NON PROVATO · aperti {open.length} · agenti {props.agentsCount ?? 30}/30 · stessi dati dei monitor 3D</div>
+                <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px]">
+                  {markets.length ? markets.map((m) => (
+                    <div key={m.symbol} className="flex justify-between gap-2">
+                      <span className="font-semibold">{m.symbol}</span>
+                      <span>{fmtPrice(m.price)}</span>
+                      <span className={m.change24hPct == null ? 'text-white/60' : m.change24hPct >= 0 ? 'text-emerald-300' : 'text-red-300'}>
+                        {m.change24hPct == null ? 'N/D' : `${m.change24hPct >= 0 ? '+' : ''}${m.change24hPct.toFixed(2)}%`}
+                      </span>
+                    </div>
+                  )) : <div className="text-white/70">DATA UNAVAILABLE</div>}
                 </div>
-              ))}
-            </div>
-          )}
-          <textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Nota rapida…"
-            rows={2}
-            className="mt-2 w-full rounded-xl bg-white/10 text-white placeholder-white/50 text-[13px] px-3 py-2 outline-none"
-          />
-          <div className="text-[11px] text-white/60">Trascina per guardare i monitor · Alzati per uscire dalla postazione</div>
-        </div>
+                {open.slice(0, 4).map((t) => (
+                  <div key={t.ticketId} className="mt-1 flex justify-between text-[12px] text-white/85">
+                    <span>{t.symbol} {t.direction} · SL {fmtPrice(t.stopLoss)} · TP {fmtPrice(t.takeProfit)}</span>
+                    <span className={t.pnlEur >= 0 ? 'text-emerald-300' : 'text-red-300'}>{t.pnlEur >= 0 ? '+' : ''}{t.pnlEur.toFixed(2)} EUR</span>
+                  </div>
+                ))}
+                <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nota rapida…" rows={2}
+                  className="mt-2 w-full rounded-xl bg-white/10 text-white placeholder-white/50 text-[13px] px-3 py-2 outline-none" />
+                <div className="text-[11px] text-white/60">Trascina per guardare i 3 monitor · Alzati in alto per uscire</div>
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {!seated && (
