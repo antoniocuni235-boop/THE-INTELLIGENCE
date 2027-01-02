@@ -15,7 +15,7 @@ export interface HubRefs {
   colliders: Array<{ x: number; z: number; r: number; y?: number }>;
   counts: { balconies: number; escalators: number };
   setData: (markets: MarketSnapshot[], mt5Label: string) => void;
-  update: (t: number) => void;
+  update: (t: number, camPos?: THREE.Vector3) => void;
 }
 
 export function buildGlobalTradingHub(mobile: boolean): HubRefs {
@@ -35,6 +35,6 @@ export function buildGlobalTradingHub(mobile: boolean): HubRefs {
     colliders: [...arch.colliders, ...falls.colliders],
     counts: arch.counts,
     setData: (markets, mt5Label) => wall.setData(markets, mt5Label),
-    update: (t) => { wall.update(t); falls.update(t); globe.update(t); },
+    update: (t, camPos) => { wall.update(t, camPos); falls.update(t); globe.update(t); },
   };
 }

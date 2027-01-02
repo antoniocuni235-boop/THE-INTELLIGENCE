@@ -51,7 +51,7 @@ function sph(mat: THREE.Material, r: number, x = 0, y = 0, z = 0, sx = 1, sy = 1
 function canvasTex(w: number, h: number, draw: (x: CanvasRenderingContext2D) => void) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 2; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
 }
 function earthTexture() {
   return canvasTex(512, 256, (x) => {
@@ -349,7 +349,7 @@ function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTa
   const W = mobile ? 768 : 1024, H = mobile ? 432 : 576;
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const x = canvas.getContext('2d')!;
-  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 2; tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+  const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4; tex.generateMipmaps = true; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
   let lines = agentCodeLines(agent, idx, task, market, studyCount, mt5Label);
   let cum: number[] = []; let total = 0;
   const rebuildCum = () => { cum = []; total = 0; for (const l of lines) { total += l.text.length + 1; cum.push(total); } };
@@ -403,6 +403,8 @@ function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTa
         x.fillStyle = '#39d5ff'; x.fillRect(66 + cw + 2, py - fontPx + 3, mobile ? 9 : 11, fontPx + 3);
       }
     }
+    const scanY = 52 + ((t * 90 + idx * 37) % Math.max(1, H - 94));
+    x.fillStyle = 'rgba(57,213,255,0.07)'; x.fillRect(0, scanY, W, 3); // scansione viva, LOD vicino
     x.fillStyle = '#0e2c52'; x.fillRect(0, H - 42, W, 42);
     x.fillStyle = '#cfe8ff'; x.font = `bold ${mobile ? 15 : 18}px sans-serif`;
     const foot = market && market.price !== null
@@ -424,73 +426,94 @@ function makeLiveScreen(agent: Agent | undefined, idx: number, task: AgentWorkTa
   return { material: new THREE.MeshBasicMaterial({ map: tex }), screen };
 }
 const marketTexCache = new Map<string, THREE.CanvasTexture>();
-function marketScreenTexture(market: MarketSnapshot | undefined, mt5Label: string): THREE.CanvasTexture {
-  const key = market ? `${market.symbol}|${market.timestamp}|${market.price}` : 'none';
+// Monitor A (sinistra): book/watchlist VERO dal server, 3 varianti condivise
+// tra le 30 postazioni (materiale condiviso = fusione statica, draw bassi).
+// Bid/ask derivati dallo spread DICHIARATO dal server, niente ordini finti.
+function marketScreenTexture(allMarkets: MarketSnapshot[], variant: number, mt5Label: string): THREE.CanvasTexture {
+  const live = allMarkets.filter((m) => typeof m.price === 'number' && m.price > 0);
+  const rows = live.length ? Array.from({ length: Math.min(8, live.length) }, (_, i) => live[(variant * 8 + i) % live.length]) : [];
+  const key = `${variant}|${mt5Label}|${rows.map((m) => `${m.symbol}:${m.price}:${m.timestamp}`).join(',')}`;
   const hit = marketTexCache.get(key); if (hit) return hit;
-  const tex = canvasTex(512, 320, (x) => {
-    x.fillStyle = '#081426'; x.fillRect(0, 0, 512, 320);
-    if (!market || market.price === null) {
-      x.fillStyle = '#f39c12'; x.font = 'bold 26px sans-serif'; x.fillText('DATA UNAVAILABLE', 24, 70);
-      x.fillStyle = '#8fb8d8'; x.font = '17px sans-serif';
-      x.fillText(`nessun prezzo inventato · MT5 ${mt5Label}`, 24, 104); return;
+  const tex = canvasTex(640, 400, (x) => {
+    x.fillStyle = '#081426'; x.fillRect(0, 0, 640, 400);
+    x.fillStyle = '#10294d'; x.fillRect(0, 0, 640, 52);
+    x.fillStyle = '#39d5ff'; x.font = 'bold 25px sans-serif';
+    x.fillText('BOOK / WATCHLIST', 18, 35);
+    x.fillStyle = '#8fb8d8'; x.font = 'bold 18px monospace'; x.textAlign = 'right';
+    x.fillText(`MT5 ${mt5Label}`, 622, 35); x.textAlign = 'left';
+    x.fillStyle = '#8fb8d8'; x.font = 'bold 17px sans-serif';
+    x.fillText('TICKER', 18, 82); x.fillText('BID', 190, 82); x.fillText('ASK', 330, 82); x.fillText('24H %', 480, 82);
+    if (!rows.length) {
+      x.fillStyle = '#f39c12'; x.font = 'bold 27px sans-serif'; x.fillText('DATA UNAVAILABLE', 18, 140);
+      x.fillStyle = '#8fb8d8'; x.font = '19px sans-serif';
+      x.fillText('nessun prezzo inventato', 18, 178);
     }
-    x.fillStyle = '#10294d'; x.fillRect(0, 0, 512, 56);
-    x.fillStyle = '#ffffff'; x.font = 'bold 27px sans-serif'; x.fillText(`${market.symbol} ${market.price}`, 18, 38);
-    x.fillStyle = (market.change24hPct ?? 0) >= 0 ? '#2ecc71' : '#e74c3c'; x.font = 'bold 22px sans-serif'; x.textAlign = 'right';
-    x.fillText(`${(market.change24hPct ?? 0) >= 0 ? '+' : ''}${(market.change24hPct ?? 0).toFixed(2)}%`, 494, 38); x.textAlign = 'left';
-    const candles = (market.candles ?? []).slice(-42);
-    if (candles.length > 2) {
-      const mn = Math.min(...candles.map((c) => c.low)), mx = Math.max(...candles.map((c) => c.high)), rg = mx - mn || 1;
-      const bw = 468 / candles.length;
-      candles.forEach((c, i) => {
-        const px = 22 + i * bw, up = c.close >= c.open;
-        const yO = 292 - ((c.open - mn) / rg) * 208, yC = 292 - ((c.close - mn) / rg) * 208;
-        const yH = 292 - ((c.high - mn) / rg) * 208, yL = 292 - ((c.low - mn) / rg) * 208;
-        x.strokeStyle = x.fillStyle = up ? '#2ecc71' : '#e74c3c';
-        x.beginPath(); x.moveTo(px + bw / 2, yH); x.lineTo(px + bw / 2, yL); x.stroke();
-        x.fillRect(px + 1, Math.min(yO, yC), bw - 2, Math.max(2, Math.abs(yC - yO)));
-      });
-    } else {
-      const pts = (market.recentPrices ?? []).slice(-60);
-      if (pts.length > 2) {
-        const mn = Math.min(...pts), mx = Math.max(...pts), rg = mx - mn || 1;
-        x.strokeStyle = '#f3d27a'; x.lineWidth = 2.5; x.beginPath();
-        pts.forEach((v, i) => { const px = 22 + i * (468 / (pts.length - 1)), py = 292 - ((v - mn) / rg) * 208; i ? x.lineTo(px, py) : x.moveTo(px, py); });
-        x.stroke();
-      } else { x.fillStyle = '#f39c12'; x.font = 'bold 20px sans-serif'; x.fillText('SERIE PREZZI NON DISPONIBILE', 24, 120); }
-    }
-    x.fillStyle = '#8fb8d8'; x.font = '15px sans-serif';
-    x.fillText(`fonte ${market.source} · ${market.timestamp.slice(11, 19)} UTC · MT5 ${mt5Label}`, 18, 314);
+    x.font = 'bold 23px monospace';
+    rows.forEach((m, i) => {
+      const ry = 118 + i * 34;
+      if (i % 2 === 0) { x.fillStyle = 'rgba(57,213,255,0.06)'; x.fillRect(10, ry - 25, 620, 32); }
+      const half = (m.price! * (m.spreadPctDeclared ?? 0)) / 200;
+      const bid = m.price! - half, ask = m.price! + half;
+      const fmt = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: v < 10 ? 4 : 2 });
+      x.fillStyle = '#dfeaf2'; x.fillText(m.symbol, 18, ry);
+      x.fillStyle = '#e74c3c'; x.fillText(fmt(bid), 190, ry);
+      x.fillStyle = '#2ecc71'; x.fillText(fmt(ask), 330, ry);
+      const chg = typeof m.change24hPct === 'number' ? m.change24hPct : null;
+      x.fillStyle = chg === null ? '#8aa5b8' : chg >= 0 ? '#7fd8a8' : '#e74c3c';
+      x.fillText(chg === null ? 'n/d' : `${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%`, 480, ry);
+    });
+    x.fillStyle = '#8fb8d8'; x.font = '16px sans-serif';
+    x.fillText('bid/ask da spread dichiarato server · prezzi veri', 18, 386);
   });
-  if (marketTexCache.size > 40) { const old = marketTexCache.keys().next().value; if (old) { marketTexCache.get(old)?.dispose(); marketTexCache.delete(old); } }
+  if (marketTexCache.size > 24) { const old = marketTexCache.keys().next().value; if (old) { marketTexCache.get(old)?.dispose(); marketTexCache.delete(old); } }
   marketTexCache.set(key, tex);
   return tex;
 }
 const marketMatCache = new Map<string, THREE.MeshBasicMaterial>();
-function marketScreenMaterial(market: MarketSnapshot | undefined, mt5Label: string): THREE.MeshBasicMaterial {
-  const tex = marketScreenTexture(market, mt5Label);
+function marketScreenMaterial(allMarkets: MarketSnapshot[], variant: number, mt5Label: string): THREE.MeshBasicMaterial {
+  const tex = marketScreenTexture(allMarkets, variant, mt5Label);
   let mat = marketMatCache.get(tex.uuid);
   if (!mat) { mat = new THREE.MeshBasicMaterial({ map: tex }); marketMatCache.set(tex.uuid, mat); }
   return mat;
 }
 function logScreenTexture(agent: Agent | undefined, task: AgentWorkTask | undefined): THREE.CanvasTexture {
-  return canvasTex(512, 320, (x) => {
-    x.fillStyle = '#0a101c'; x.fillRect(0, 0, 512, 320);
-    x.fillStyle = '#13273f'; x.fillRect(0, 0, 512, 44);
-    x.fillStyle = '#39d5ff'; x.font = 'bold 19px monospace';
-    x.fillText(`OUTPUT · ${(agent?.name ?? 'NESSUN AGENTE').slice(0, 22)}`, 16, 29);
-    x.font = '16px monospace';
-    const rows: Array<[string, string]> = [];
-    if (!agent) rows.push(['NESSUN AGENTE ASSEGNATO', '#f39c12'], ['postazione libera, nessun dato', '#8fb8d8']);
-    else {
-      rows.push([`stato ${task?.status ?? agent.status} · ${task?.kind ?? agent.department}`, '#ffffff']);
-      for (const e of (task?.log ?? []).slice(-5)) wrapText(`[${e.timestamp.slice(11, 19)}] ${e.event} ${e.detail}`, 46).forEach((l) => rows.push([l, '#7fd8a8']));
-      const out = task?.output ?? agent.lastDecision;
-      if (out) wrapText(out, 46).slice(0, 6).forEach((l) => rows.push([l, '#a8c8e8']));
-      else rows.push(['output NON PROVATO', '#f39c12']);
-      for (const p of (task?.proof ?? []).slice(0, 3)) wrapText(`proof: ${p}`, 46).forEach((l) => rows.push([l, '#f3d27a']));
+  return canvasTex(640, 400, (x) => {
+    x.fillStyle = '#0a101c'; x.fillRect(0, 0, 640, 400);
+    x.fillStyle = '#13273f'; x.fillRect(0, 0, 640, 50);
+    x.fillStyle = '#39d5ff'; x.font = 'bold 23px monospace';
+    x.fillText(`METRICHE / LOG · ${(agent?.name ?? 'NESSUN AGENTE').slice(0, 20)}`, 16, 34);
+    if (!agent) {
+      x.fillStyle = '#f39c12'; x.font = 'bold 24px sans-serif';
+      x.fillText('NESSUN AGENTE ASSEGNATO', 16, 100);
+      x.fillStyle = '#8fb8d8'; x.font = '19px sans-serif';
+      x.fillText('postazione libera, nessun dato', 16, 136);
+      return;
     }
-    rows.slice(0, 11).forEach(([l, c], i) => { x.fillStyle = c; x.fillText(l.slice(0, 48), 16, 74 + i * 23); });
+    // Metriche misurate vere dell'agente, score null = NON PROVATO onesto.
+    const metrics: Array<[string, string, string]> = [
+      ['PnL misurato', `${agent.measuredPnl >= 0 ? '+' : ''}${agent.measuredPnl.toFixed(2)} EUR`, agent.measuredPnl >= 0 ? '#7fd8a8' : '#e74c3c'],
+      ['Trade misurati', String(agent.measuredTrades), '#ffffff'],
+      ['Score', agent.score === null ? 'NON PROVATO' : agent.score.toFixed(1), agent.score === null ? '#f39c12' : '#ffffff'],
+      ['Studi', String(agent.studyCount), '#ffffff'],
+    ];
+    metrics.forEach(([label, value, color], i) => {
+      const mx = 16 + (i % 2) * 312, my = 66 + Math.floor(i / 2) * 74;
+      x.fillStyle = 'rgba(57,213,255,0.07)'; x.fillRect(mx, my, 296, 64);
+      x.fillStyle = '#8fb8d8'; x.font = 'bold 17px sans-serif'; x.fillText(label.toUpperCase(), mx + 14, my + 24);
+      x.fillStyle = color; x.font = 'bold 27px monospace'; x.fillText(value, mx + 14, my + 54);
+    });
+    const pct = Math.max(0, Math.min(100, task?.progressPct ?? (task?.status === 'COMPLETATO' ? 100 : 0)));
+    x.fillStyle = '#8fb8d8'; x.font = 'bold 17px sans-serif';
+    x.fillText(`TASK ${task?.status ?? agent.status} · ${pct.toFixed(0)}%`, 16, 238);
+    x.fillStyle = '#1b2c44'; x.fillRect(16, 248, 608, 14);
+    x.fillStyle = task?.status === 'FALLITO' ? '#e74c3c' : '#39d5ff'; x.fillRect(16, 248, 608 * pct / 100, 14);
+    x.font = '18px monospace';
+    const rows: Array<[string, string]> = [];
+    for (const e of (task?.log ?? []).slice(-3)) wrapText(`[${e.timestamp.slice(11, 19)}] ${e.event} ${e.detail}`, 54).forEach((l) => rows.push([l, '#7fd8a8']));
+    const out = task?.output ?? agent.lastDecision;
+    if (out) wrapText(out, 54).slice(0, 3).forEach((l) => rows.push([l, '#a8c8e8']));
+    else rows.push(['output NON PROVATO', '#f39c12']);
+    rows.slice(0, 5).forEach(([l, c], i) => { x.fillStyle = c; x.fillText(l.slice(0, 56), 16, 292 + i * 24); });
   });
 }
 let keyboardTex: THREE.CanvasTexture | null = null;
@@ -602,7 +625,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     const live = makeLiveScreen(agent, idx, task, market, studyCount, opts.mt5Label ?? 'NON COLLEGATO', mobile, new THREE.Vector3(x, y + 1.4, z));
     liveScreens.push(live.screen); sideScreenSets.push({ idx, mats: [] });
     const sideMats = [
-      marketScreenMaterial(market, opts.mt5Label ?? 'NON COLLEGATO'),
+      marketScreenMaterial(markets, idx % 3, opts.mt5Label ?? 'NON COLLEGATO'),
       live.material,
       new THREE.MeshBasicMaterial({ map: logScreenTexture(agent, task) }),
     ];
@@ -610,19 +633,25 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     // SEMPRE 3 monitor (anche telefono): mercato | codice live | log,
     // centrale dritto, laterali inclinati verso l'agente. Niente LED
     // pallino verde flottante.
+    // Braccio monitor unico scuro + colonna centrale (statico fuso, 0 draw extra).
+    const frameMat = sharedMat(0x111827, 0.45);
+    w.add(box(frameMat, 2.5, 0.07, 0.07, 0, 1.42, -0.52));
+    w.add(box(frameMat, 0.09, 0.62, 0.09, 0, 1.12, -0.52));
+    const armBase = cyl(frameMat, 0.24, 0.04, 0, 0.87, -0.46, 18); armBase.scale.z *= 0.72; w.add(armBase);
     for (let slot = 0; slot < 3; slot++) {
       const mx = (slot - 1) * 1.18;
       const center = slot === 1;
       const mw = center ? 1.24 : 0.96, mh = center ? 0.78 : 0.62;
       const mon = new THREE.Group();
       mon.name = `monitor-${slot}`;
-      mon.add(box(M.dark, mw, mh, 0.045, 0, 0, 0));
-      const scr = new THREE.Mesh(new THREE.PlaneGeometry(mw - 0.07, mh - 0.07), sideMats[slot]);
+      mon.add(box(frameMat, mw, mh, 0.045, 0, 0, 0)); // cornice sottile #111827
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(mw - 0.06, mh - 0.06), sideMats[slot]);
       scr.position.z = 0.026; mon.add(scr);
-      mon.add(box(M.dark, 0.09, 0.2, 0.07, 0, -mh / 2 - 0.08, -0.05)); // collo stand
-      const base = cyl(M.dark, 0.21, 0.035, 0, -mh / 2 - 0.19, -0.02, 18); base.scale.z *= 0.72; mon.add(base);
-      mon.position.set(mx, center ? 1.46 : 1.38, center ? -0.42 : -0.34); mon.rotation.y = -mx * 0.3; mon.rotation.x = -0.04; w.add(mon);
+      mon.position.set(mx, center ? 1.46 : 1.38, center ? -0.42 : -0.34);
+      mon.rotation.y = (1 - slot) * 0.22; // laterali +-0.22 rad verso l'agente
+      mon.rotation.x = -0.04; w.add(mon);
     }
+    w.add(box(sharedMat(0x161c26, 0.95), 1.7, 0.018, 0.62, 0.12, 0.855, 0.16)); // tappetino scuro tastiera+mouse
     // tastiera vera con tasti + poggiapolsi, mouse con rotella e cavo
     const kb = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.035, 0.35), kbTop); // 1 materiale: fusione statica 1 draw
     kb.position.set(-0.05, 0.865, 0.12); kb.rotation.x = -0.055; kb.castShadow = true; w.add(kb);
@@ -647,13 +676,13 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
     const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 6, 14, Math.PI), mug.material as THREE.Material);
     mugHandle.position.set(-1.235, 0.91, -0.18); mugHandle.rotation.z = Math.PI / 2; w.add(mugHandle);
     // torre PC con vetro, ventole e luce di stato reale del task
-    w.add(box(M.dark, 0.42, 0.78, 0.85, 1.32, 0.4, -0.05));
+    w.add(box(M.dark, 0.42, 0.62, 0.85, 1.14, 0.33, -0.05)); // mini-PC sotto il piano
     for (let f = 0; f < 2; f++) {
       const fan = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.016, 6, 20), sharedBasic(0x39d5ff));
-      fan.position.set(1.32, 0.3 + f * 0.3, 0.385); w.add(fan);
+      fan.position.set(1.14, 0.24 + f * 0.26, 0.385); w.add(fan);
     }
     const working = task?.status === 'IN_CORSO' || agent?.status === 'attivo';
-    const statusLight = sph(sharedBasic(task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12), 0.04, 1.32, 0.85, -0.05);
+    const statusLight = sph(sharedBasic(task?.status === 'IN_CORSO' ? 0x2ecc71 : task?.status === 'FALLITO' ? 0xe74c3c : 0xf39c12), 0.04, 1.14, 0.68, -0.05);
     statusLight.userData.dynamic = true; w.add(statusLight);
     const activity = activityFor(idx, agent, task);
     const chair = buildChair();
@@ -815,7 +844,7 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
         sc.update(agent, task, market, studyCount, d.mt5Label ?? 'NON COLLEGATO');
         const set = sideScreenSets.find((x) => x.idx === sc.idx);
         if (set && set.mats.length === 3) {
-          set.mats[0].map = marketScreenTexture(market, d.mt5Label ?? 'NON COLLEGATO'); set.mats[0].needsUpdate = true;
+          set.mats[0].map = marketScreenTexture(mkts, sc.idx % 3, d.mt5Label ?? 'NON COLLEGATO'); set.mats[0].needsUpdate = true;
           const oldLog = set.mats[2].map; set.mats[2].map = logScreenTexture(agent, task); set.mats[2].needsUpdate = true; oldLog?.dispose();
         }
       }

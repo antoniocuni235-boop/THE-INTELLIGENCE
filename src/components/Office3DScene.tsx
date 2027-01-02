@@ -52,6 +52,13 @@ export function Office3DScene(props: Office3DSceneProps) {
   const propsRef = useRef(props); propsRef.current = props;
   const sceneApiRef = useRef<{ setData: (d: never) => void; resetPhoto: () => void; resetHub: () => void; focusAgent: (id: string) => void } | null>(null);
   const [showPerf, setShowPerf] = useState(false);
+  const [showWall, setShowWall] = useState(false); // Zoom schermo HTML nitido
+  const [wallTick, setWallTick] = useState(0);
+  useEffect(() => {
+    if (!showWall) return;
+    const id = window.setInterval(() => setWallTick((v) => v + 1), 250);
+    return () => window.clearInterval(id);
+  }, [showWall]);
   const [testRoom, setTestRoom] = useState(() => {
     const q = new URLSearchParams(window.location.search);
     return q.has('stanza-test') || q.has('testroom');
@@ -383,7 +390,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         camDist += (targetCamDist - camDist) * (1 - Math.exp(-dt * 5));
         if (Math.abs(targetCamDist - camDist) < 0.02) targetCamDist = null;
       }
-      photoScene.update(now / 1000, camera.position); hub.update(now / 1000); drawOptimizer.update();
+      photoScene.update(now / 1000, camera.position); hub.update(now / 1000, camera.position); drawOptimizer.update();
       renderer.render(scene, camera);
     };
     tick();
@@ -437,6 +444,7 @@ export function Office3DScene(props: Office3DSceneProps) {
       <div className="absolute right-2 top-2 z-10 flex flex-nowrap gap-1.5 max-w-[calc(100%_-_1rem)] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button onClick={() => sceneApiRef.current?.resetHub()} title="Vista panoramica Hub" aria-label="Vista panoramica Hub" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Hub</button>
         <button onClick={() => sceneApiRef.current?.resetPhoto()} title="Vista foto" aria-label="Vista foto" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Foto</button>
+        <button onClick={() => setShowWall((v) => !v)} title="Zoom schermo maxischermo" aria-label="Zoom schermo maxischermo" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Schermo</button>
         <button onClick={() => setShowPerf((v) => !v)} title="Mostra FPS e draw call" aria-label="Mostra FPS e draw call" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">FPS</button>
         <button onClick={() => setTestRoom(true)} title="Stanza test" aria-label="Stanza test" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Test</button>
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} title="Audio passi" aria-label="Audio passi" className="shrink-0 whitespace-nowrap rounded-full bg-black/45 text-white text-[10px] sm:text-[11px] leading-none px-2.5 py-1.5">Passi</button>
@@ -444,6 +452,41 @@ export function Office3DScene(props: Office3DSceneProps) {
       {/* Badge statistiche compatto in alto a sinistra, sotto la nav:
           mai sopra il titolo del maxischermo al centro. */}
       {showPerf && <div ref={perfRef} className="absolute left-2 top-2 z-10 max-w-[calc(100%_-_1rem)] truncate whitespace-nowrap rounded-full bg-black/55 text-emerald-200 text-[10px] leading-none px-2 py-1.5 pointer-events-none">FPS …</div>}
+      {showWall && (
+        <div className="absolute inset-x-2 top-11 bottom-16 z-20 overflow-auto rounded-2xl bg-[#081426]/95 text-white p-3 shadow-2xl" role="dialog" aria-label="Zoom maxischermo Nexus Aurelia">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="font-serif font-bold text-base sm:text-xl">NEXUS AURELIA - GLOBAL TRADING HUB</div>
+              <div className="text-[11px] text-cyan-200">MT5 {props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO'} · PAPER NON PROVATO · mercati veri server · tick {wallTick}</div>
+            </div>
+            <button onClick={() => setShowWall(false)} aria-label="Chiudi zoom schermo" className="shrink-0 rounded-full bg-white/15 px-3 py-1 text-xs">Chiudi</button>
+          </div>
+          <div className="mt-3 grid grid-cols-5 gap-1.5 text-center">
+            {([['NEW YORK', 'America/New_York'], ['LONDRA', 'Europe/London'], ['ATENE', 'Europe/Athens'], ['TOKYO', 'Asia/Tokyo'], ['SYDNEY', 'Australia/Sydney']] as const).map(([label, tz]) => (
+              <div key={tz} className="rounded-xl bg-white/5 px-1 py-2">
+                <div className="text-[9px] sm:text-[10px] text-cyan-200 font-bold">{label}</div>
+                <div className="font-mono font-bold text-[11px] sm:text-base">{new Intl.DateTimeFormat('it-IT', { timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date())}</div>
+              </div>
+            ))}
+          </div>
+          <table className="mt-3 w-full text-left font-mono text-[11px] sm:text-sm">
+            <thead><tr className="text-cyan-200"><th className="py-1">Ticker</th><th>Prezzo</th><th>24h %</th><th>Spread dic.</th></tr></thead>
+            <tbody>
+              {props.markets.filter((m) => typeof m.price === 'number' && m.price > 0).slice(0, 12).map((m) => (
+                <tr key={m.symbol} className="border-t border-white/10">
+                  <td className="py-1 font-bold">{m.symbol}</td>
+                  <td>{m.price!.toLocaleString('it-IT', { maximumFractionDigits: m.price! < 10 ? 4 : 2 })}</td>
+                  <td className={typeof m.change24hPct === 'number' && m.change24hPct < 0 ? 'text-red-300' : 'text-emerald-300'}>{typeof m.change24hPct === 'number' ? `${m.change24hPct >= 0 ? '+' : ''}${m.change24hPct.toFixed(2)}%` : 'n/d'}</td>
+                  <td>{(m.spreadPctDeclared ?? 0).toFixed(3)}%</td>
+                </tr>
+              ))}
+              {!props.markets.some((m) => typeof m.price === 'number' && m.price > 0) && (
+                <tr><td colSpan={4} className="py-2 text-amber-300">MERCATI DATA UNAVAILABLE · nessun prezzo inventato</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       {/* Hint tastiera: nascosto su touch (pointer coarse), resta il joystick. */}
       <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none [@media(pointer:coarse)]:hidden">WASD cammina · Shift corre · rotella zoom PC · clic agente</div>
     </div>
