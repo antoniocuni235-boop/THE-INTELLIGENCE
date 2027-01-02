@@ -24,7 +24,7 @@ export const FLAT_SHELL = {
   ownerRunShift: true,
   ownerCollisionsWallsGlass: true,
   photoScene: true,
-  photoSceneContents: ['clean-ground-floor-only','no-stairs-no-glass-no-signs','earth-globe-center','curved-desks-pc-30-agents-seated','owner-walks','chat-below'] as const,
+  photoSceneContents: ['global-trading-hub-photo','glass-dome-ocean-panorama','trading-wall-live-data','two-balcony-levels','two-escalators','earth-globe-center','gold-cyan-floor-rings','curved-desks-pc-30-agents-seated','waterfall-foreground','owner-walks-ground','chat-below'] as const,
   photoSceneMobileLod: true,
   contents: ['owner-character','photo-scene-30-agents'] as const,
 } as const;

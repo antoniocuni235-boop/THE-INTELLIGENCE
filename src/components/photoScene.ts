@@ -690,11 +690,13 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
       workstation(x, y, z, ry, idx, active[idx]);
     }
   };
-  // 30 computer in 3 anelli puliti intorno al globo in mezzo, tutti
-  // faccia al globo, agenti seduti a lavorare. Nient'altro intorno.
-  arcRow(0, -2, 12.5, 0.31, 0.31 + Math.PI * 2 * 9 / 10, 10);
-  arcRow(0, -2, 19, 0.05, 0.05 + Math.PI * 2 * 11 / 12, 12);
-  arcRow(0, -2, 25.5, 0.39, 0.39 + Math.PI * 2 * 7 / 8, 8);
+  // Foto Global Trading Hub: scrivanie curve in 2 archi fronte (primo
+  // piano foto) + cluster laterali, tutti faccia al globo centrale.
+  // Retro libero per balconate/scale mobili/maxischermo (moduli scene/).
+  arcRow(0, -2, 15.5, 0.42, Math.PI - 0.42, 10);        // arco fronte interno
+  arcRow(0, -2, 21.5, 0.5, Math.PI - 0.5, 8);           // arco fronte esterno
+  arcRow(0, -2, 23.5, -0.32, 0.34, 6);                  // cluster destro
+  arcRow(0, -2, 23.5, Math.PI - 0.34, Math.PI + 0.32, 6); // cluster sinistro
   // PULIZIA: via bancone a gradini sopra i PC, scaffali, sale vetro,
   // tutte le tabelle/insegne (Profit Lounge e altre), mare/spiaggia dietro,
   // biliardo e bar. Solo computer + globo in mezzo.
@@ -759,6 +761,6 @@ export function buildPhotoScene(opts: { mobile: boolean; agents: Agent[]; market
         sc.nextDraw = t + sc.interval * (d > 13 ? 3.5 : 1);
       }
     },
-    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: 0, pods: 0, waterfalls: 0, stairs: 0, rooms: 0 },
+    counts: { agents: Math.min(30, active.length), desks: deskCount, balconies: 2, pods: 0, waterfalls: 1, stairs: 2, rooms: 0 },
   };
 }

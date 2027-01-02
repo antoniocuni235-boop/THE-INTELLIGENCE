@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import type { Agent, AgentDialogue, MarketSnapshot, NewsItem, PaperTrade, ProfitLoungeStatus, StudyRecord, AgentWorkTask } from '../shared/types';
 import { FLAT_SHELL } from '../shared/flatShell';
 import { buildOwnerCharacter } from './ownerWalkCity';
-import { buildPhotoScene } from './photoScene';
+import { buildDesksAndAgents } from './scene/desksAndAgents';
+import { buildGlobalTradingHub } from './scene/globalTradingHub';
 import { resolveGroundY } from '../shared/nexusAurelia';
 import { qualityProfile, nextQualityTier, pixelRatioForTier, surfaceAt } from '../shared/renderQuality';
 import { officeAudio } from './officeAudio';
@@ -48,7 +49,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   const joyRef = useRef({ x: 0, y: 0 });
   const knobRef = useRef<HTMLDivElement>(null);
   const propsRef = useRef(props); propsRef.current = props;
-  const sceneApiRef = useRef<{ setData: (d: never) => void; resetPhoto: () => void; focusAgent: (id: string) => void } | null>(null);
+  const sceneApiRef = useRef<{ setData: (d: never) => void; resetPhoto: () => void; resetHub: () => void; focusAgent: (id: string) => void } | null>(null);
   const [showPerf, setShowPerf] = useState(false);
   const [testRoom, setTestRoom] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -93,7 +94,7 @@ export function Office3DScene(props: Office3DSceneProps) {
     // Look 360 da dentro: trascina (touch/mouse) per girare davanti/dietro/lati.
     // WASD/frecce muovono piano dentro la struttura, sempre restando dentro.
     let yaw = 0; // 0 = vetrata davanti (-Z); PI = muro dietro (+Z)
-    let pitch = 0.42; let photoView = true; // vista iniziale uguale foto: alta, ovale intero, mare dietro
+    let pitch = 0.42; let photoView = true; let hubView = true; // apertura = Vista panoramica Hub come foto
     let camDist = portrait ? 10 : 11; // zoom vero: rotella mouse / pinch 2 dita, vicino ai PC
     let focusTarget: THREE.Vector3 | null = null;
     let targetCamDist: number | null = null; // zoom focus morbido, niente scatti
@@ -193,8 +194,14 @@ export function Office3DScene(props: Office3DSceneProps) {
 
     // PULIZIA: via soffitto, vetrate, muri, colonne, pannello dietro.
     // Resta solo pavimento pulito + globo in mezzo + computer.
-    const photoScene = buildPhotoScene({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
+    const photoScene = buildDesksAndAgents({ mobile: portrait, agents: props.agents, markets: props.markets, workTasks: props.workTasks, studies: props.studies, paperTrades: props.paperTrades, mt5Label: props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO' });
     scene.add(photoScene.group);
+    // Global Trading Hub foto: cupola/mare, anelli, balconate, scale mobili,
+    // maxischermo dati veri, cascata primo piano (moduli scene/).
+    const hub = buildGlobalTradingHub(portrait);
+    hub.setData(props.markets, props.mt5Connected ? 'DEMO COLLEGATO' : 'NON COLLEGATO');
+    scene.add(hub.group);
+    const allColliders = [...photoScene.colliders, ...hub.colliders];
     // Caricamento a fasi: prima struttura/luci (ordine di creazione),
     // poi arredi e agenti in ~0,9 s. Niente crollo FPS al primo frame telefono.
     const phaseChildren = photoScene.group.children;
@@ -202,8 +209,9 @@ export function Office3DScene(props: Office3DSceneProps) {
     phaseChildren.forEach((c, i) => { if (i >= revealed) c.visible = false; });
     const revealStart = performance.now();
     sceneApiRef.current = {
-      setData: (d) => photoScene.setData(d as never),
-      resetPhoto: () => { photoView = true; focusTarget = null; },
+      setData: (d) => { photoScene.setData(d as never); const dd = d as unknown as { markets?: MarketSnapshot[]; mt5Label?: string }; hub.setData(dd.markets ?? [], dd.mt5Label ?? 'NON COLLEGATO'); },
+      resetPhoto: () => { photoView = true; hubView = false; focusTarget = null; },
+      resetHub: () => { photoView = true; hubView = true; focusTarget = null; },
       focusAgent: (id) => {
         const pos = photoScene.agentPositions.get(id);
         if (pos) { photoView = false; focusTarget = new THREE.Vector3(pos.x, pos.y + 1.3, pos.z); targetCamDist = 4.2; } // inquadratura morbida
@@ -297,7 +305,7 @@ export function Office3DScene(props: Office3DSceneProps) {
           const d = Math.hypot(dx, dz);
           if (d < 1.1 && d > 0.001) { owner.group.position.x = cx + (dx / d) * 1.1; owner.group.position.z = cz + (dz / d) * 1.1; }
         }
-        for (const c of photoScene.colliders) {
+        for (const c of allColliders) {
           const dx = owner.group.position.x - c.x, dz = owner.group.position.z - c.z;
           const d = Math.hypot(dx, dz);
           if (Math.abs(owner.group.position.y - (c.y ?? 0)) < 2.2 && d < c.r && d > 0.001) { owner.group.position.x = c.x + (dx / d) * c.r; owner.group.position.z = c.z + (dz / d) * c.r; }
@@ -341,8 +349,13 @@ export function Office3DScene(props: Office3DSceneProps) {
       camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 1.2, D / 2 - 1.2);
       camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.6, 32);
       if (photoView) {
-        camera.position.lerp(new THREE.Vector3(portrait ? -6 : -11, portrait ? 22 : 21, portrait ? 44 : 42), 1 - Math.exp(-dt * 4));
-        camera.lookAt(5, 1.0, -9);
+        // Vista panoramica Hub = foto: alta fronte, globo centro, scale
+        // mobili laterali, maxischermo retro, cascata in primo piano.
+        const target = hubView
+          ? new THREE.Vector3(0, portrait ? 30 : 26, portrait ? 52 : 48)
+          : new THREE.Vector3(portrait ? -6 : -11, portrait ? 22 : 21, portrait ? 44 : 42);
+        camera.position.lerp(target, 1 - Math.exp(-dt * 4));
+        camera.lookAt(0, hubView ? 4.5 : 1.0, -8);
       } else {
         camera.position.lerp(camTarget, 1 - Math.exp(-dt * 8));
         camera.lookAt(lookBase.x + fwd.x * 2.5, lookBase.y + 0.25, lookBase.z + fwd.z * 2.5);
@@ -363,7 +376,7 @@ export function Office3DScene(props: Office3DSceneProps) {
         camDist += (targetCamDist - camDist) * (1 - Math.exp(-dt * 5));
         if (Math.abs(targetCamDist - camDist) < 0.02) targetCamDist = null;
       }
-      photoScene.update(now / 1000, camera.position);
+      photoScene.update(now / 1000, camera.position); hub.update(now / 1000);
       renderer.render(scene, camera);
     };
     tick();
@@ -402,7 +415,7 @@ export function Office3DScene(props: Office3DSceneProps) {
   if (testRoom) return <TestRoom3DScene onExit={() => setTestRoom(false)} />;
   return (
     <div className="relative w-full h-full min-h-0">
-      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia pulito, solo piano terra: niente scale, niente vetri dietro, niente tabelle, solo globo in mezzo e 30 computer con agenti seduti che lavorano, padrone cammina con WASD o joystick, chat sotto" />
+      <div ref={mountRef} className="absolute inset-0" aria-label="Nexus Aurelia Global Trading Hub: cupola vetro sul mare, maxischermo, due balconate, due scale mobili, globo olografico centrale, anelli oro ciano, scrivanie curve con 30 agenti ai computer, cascata primo piano, padrone cammina piano terra con WASD o joystick, chat sotto" />
       <div
         role="application" aria-label="Joystick per camminare"
         className="absolute left-4 bottom-4 z-10 w-28 h-28 rounded-full border border-white/40 bg-black/25 backdrop-blur-sm touch-none select-none"
@@ -413,13 +426,14 @@ export function Office3DScene(props: Office3DSceneProps) {
         <div ref={knobRef} className="absolute left-1/2 top-1/2 w-12 h-12 rounded-full bg-white/85 shadow" style={{ transform: 'translate(-50%,-50%)' }} />
       </div>
       <div className="absolute right-3 top-3 z-10 flex gap-2">
+        <button onClick={() => sceneApiRef.current?.resetHub()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista panoramica Hub</button>
         <button onClick={() => sceneApiRef.current?.resetPhoto()} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Vista foto</button>
         <button onClick={() => setShowPerf((v) => !v)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">FPS</button>
         <button onClick={() => setTestRoom(true)} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Stanza test</button>
         <button onClick={(e) => { const on = officeAudio.toggle(); (e.currentTarget as HTMLButtonElement).textContent = on ? 'Passi ON' : 'Passi'; }} className="rounded-full bg-black/45 text-white text-[11px] px-3 py-1.5">Passi</button>
       </div>
       {showPerf && <div ref={perfRef} className="absolute right-3 top-12 z-10 rounded bg-black/55 text-emerald-200 text-[11px] px-2 py-1 pointer-events-none">FPS …</div>}
-      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · pulito: globo + computer · clic agente</div>
+      <div className="absolute right-3 bottom-3 z-10 rounded-full bg-black/35 text-white/90 text-[11px] px-3 py-1 pointer-events-none select-none">WASD cammina · Shift corre · rotella/pinch zoom PC · Global Trading Hub · clic agente</div>
     </div>
   );
 }

@@ -29,7 +29,9 @@ test('huge shell tall, owner walks inside, glass front only and solid other wall
   assert.equal(FLAT_SHELL.photoScene, true);
   assert.equal(FLAT_SHELL.photoSceneMobileLod, true);
   assert.ok(FLAT_SHELL.photoSceneContents.includes('earth-globe-center'));
-  assert.ok(FLAT_SHELL.photoSceneContents.includes('no-stairs-no-glass-no-signs')); // pulizia padrone 2027-01-02
+  assert.ok(FLAT_SHELL.photoSceneContents.includes('global-trading-hub-photo')); // foto Hub padrone 2027-01-02
+  assert.ok(FLAT_SHELL.photoSceneContents.includes('two-escalators'));
+  assert.ok(FLAT_SHELL.photoSceneContents.includes('trading-wall-live-data'));
   assert.ok(FLAT_SHELL.photoSceneContents.includes('curved-desks-pc-30-agents-seated'));
   assert.deepEqual(FLAT_SHELL.contents, ['owner-character', 'photo-scene-30-agents']);
 });
