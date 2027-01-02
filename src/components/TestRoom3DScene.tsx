@@ -40,7 +40,7 @@ export function TestRoom3DScene(props: Props) {
   const seatedRef = useRef(false);
   const apiRef = useRef<{ stand: () => void }>({ stand: () => undefined });
 
-  const sit = () => { seatedRef.current = true; setSeated(true); };
+  const sit = () => { joyRef.current = { x: 0, y: 0 }; seatedRef.current = true; setSeated(true); };
   const stand = () => { seatedRef.current = false; setSeated(false); apiRef.current.stand(); };
 
   useEffect(() => {
@@ -234,7 +234,6 @@ export function TestRoom3DScene(props: Props) {
     // Tappeto scuro sotto postazione + tappeto lounge
     B(M.rug, 3.6, 0.022, 2.5, 0, 0.011, -1.35);
     B(M.gold, 3.6, 0.024, 0.035, 0, 0.012, -0.115);
-    C(M.rug, 1.05, 1.05, 0.02, -2.55, 0.01, 1.55, 32);
 
     // ---- Scrivania noce, gambe a portale, gestione cavi nascosta
     const deskY = PRIVATE_SUITE.deskTopY;
@@ -272,34 +271,53 @@ export function TestRoom3DScene(props: Props) {
     B(M.blackMetal, 1.32, 0.5, 0.035, 0, monY, -2.3);
     for (const s of [-1, 1]) B(M.blackMetal, 0.56, 0.72, 0.035, s * 1.0, monY + 0.04, -2.22, 0, s * -0.42, 0);
 
-    const screenCanvas = (w: number, h: number) => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-      t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
-      return { c, x: c.getContext('2d')!, t };
+    // UNA CanvasTexture atlas condivisa dai 3 monitor (centro|sinistra|destra),
+    // MeshBasicMaterial = pannelli accesi a basso costo, un solo upload.
+    const atlasCanvas = document.createElement('canvas'); atlasCanvas.width = 2048; atlasCanvas.height = 512;
+    const atlasCtx = atlasCanvas.getContext('2d')!;
+    const atlasTex = new THREE.CanvasTexture(atlasCanvas);
+    atlasTex.colorSpace = THREE.SRGBColorSpace; atlasTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    atlasTex.generateMipmaps = true; atlasTex.minFilter = THREE.LinearMipmapLinearFilter; atlasTex.magFilter = THREE.LinearFilter;
+    const screenMat = new THREE.MeshBasicMaterial({ map: atlasTex });
+    // Regione atlas -> UV (v ribaltata: canvas y giu, UV y su)
+    const atlasUV = (geo: THREE.BufferGeometry, x0: number, y0: number, w: number, h: number) => {
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, (x0 + uv.getX(i) * w) / 2048, 1 - (y0 + (1 - uv.getY(i)) * h) / 512);
+      }
+      return geo;
     };
-    const scrCenter = screenCanvas(1024, 384);
-    const scrLeft = screenCanvas(384, 512);
-    const scrRight = screenCanvas(384, 512);
-    const centerScreen = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.6, 2.6, 0.46, 32, 1, true, Math.PI / 2 - 0.245, 0.49),
-      new THREE.MeshBasicMaterial({ map: scrCenter.t, side: THREE.BackSide }),
-    );
-    centerScreen.position.set(0, monY, -2.3 + 2.6 - 0.02);
-    scene.add(centerScreen);
-    for (const [s, scr] of [[-1, scrLeft], [1, scrRight]] as const) {
-      const p = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.68), new THREE.MeshBasicMaterial({ map: scr.t }));
-      p.position.set(s * 1.0 + Math.sin(s * -0.42) * -0.021, monY + 0.04, -2.22 + Math.cos(0.42) * 0.021);
-      p.rotation.y = s * -0.42;
-      scene.add(p);
+    // Stesso Group della postazione: schermi agganciati alle cornici, mai fluttuanti.
+    const workstationGroup = new THREE.Group(); workstationGroup.name = 'workstationGroup';
+    scene.add(workstationGroup);
+    {
+      // Centrale ultrawide curvo: piano piegato, centro a filo cornice, bordi verso chi guarda.
+      const geo = new THREE.PlaneGeometry(1.28, 0.46, 32, 1);
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) { const x = pos.getX(i); pos.setZ(i, 0.07 * (x / 0.64) ** 2); }
+      geo.computeVertexNormals();
+      const centerScreen = new THREE.Mesh(atlasUV(geo, 0, 64, 1024, 384), screenMat);
+      centerScreen.position.set(0, monY, -2.278);
+      workstationGroup.add(centerScreen);
+      for (const [side, ax] of [[-1, 1024], [1, 1408]] as const) {
+        const ry = side * -0.42;
+        const p = new THREE.Mesh(atlasUV(new THREE.PlaneGeometry(0.52, 0.68), ax, 0, 384, 512), screenMat);
+        // A filo della cornice: offset lungo la normale frontale del pannello.
+        p.position.set(side * 1.0 + Math.sin(ry) * 0.021, monY + 0.04, -2.22 + Math.cos(ry) * 0.021);
+        p.rotation.y = ry;
+        workstationGroup.add(p);
+      }
     }
+    const scrCenter = { x: atlasCtx, t: atlasTex };
+    const scrLeft = { x: atlasCtx, t: atlasTex };
+    const scrRight = { x: atlasCtx, t: atlasTex };
     const drawScreens = () => {
       const { markets = [], paperTrades = [], mt5Connected: mt5 = false } = propsRef.current;
       const live = markets.filter((m) => m.price != null);
+      atlasCtx.fillStyle = '#0a101c'; atlasCtx.fillRect(0, 0, 2048, 512);
       // Centro: candele/linea vere del primo mercato con serie
       {
-        const x = scrCenter.x; const Wd = 1024, Hd = 384;
+        const x = scrCenter.x; const Wd = 1024, Hd = 384; x.save(); x.translate(0, 64); x.beginPath(); x.rect(0, 0, Wd, Hd); x.clip();
         x.fillStyle = '#0a101c'; x.fillRect(0, 0, Wd, Hd);
         const m = live.find((q) => (q.candles?.length ?? 0) > 8) ?? live[0];
         x.fillStyle = '#e2e8f0'; x.font = 'bold 30px system-ui'; x.fillText(m ? `${m.symbol} · ${fmtPrice(m.price)}` : 'DATA UNAVAILABLE', 26, 44);
@@ -320,11 +338,11 @@ export function TestRoom3DScene(props: Props) {
           x.fillStyle = '#94a3b8'; x.font = '20px system-ui';
           x.fillText(fmtPrice(max), Wd - 100, 96); x.fillText(fmtPrice(min), Wd - 100, 344);
         } else { x.fillStyle = '#94a3b8'; x.font = '26px system-ui'; x.fillText('Serie prezzi non disponibile', 26, 200); }
-        scrCenter.t.needsUpdate = true;
+        x.restore();
       }
       // Sinistra: watchlist vera
       {
-        const x = scrLeft.x;
+        const x = scrLeft.x; x.save(); x.translate(1024, 0); x.beginPath(); x.rect(0, 0, 384, 512); x.clip();
         x.fillStyle = '#0a101c'; x.fillRect(0, 0, 384, 512);
         x.fillStyle = '#e2e8f0'; x.font = 'bold 26px system-ui'; x.fillText('WATCHLIST', 20, 40);
         live.slice(0, 11).forEach((m, i) => {
@@ -336,11 +354,11 @@ export function TestRoom3DScene(props: Props) {
           x.fillText(ch == null ? 'N/D' : `${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%`, 282, y);
         });
         if (!live.length) { x.fillStyle = '#94a3b8'; x.font = '22px system-ui'; x.fillText('DATA UNAVAILABLE', 20, 120); }
-        scrLeft.t.needsUpdate = true;
+        x.restore();
       }
       // Destra: metriche PAPER vere + log
       {
-        const x = scrRight.x;
+        const x = scrRight.x; x.save(); x.translate(1408, 0); x.beginPath(); x.rect(0, 0, 384, 512); x.clip();
         x.fillStyle = '#0a101c'; x.fillRect(0, 0, 384, 512);
         const open = paperTrades.filter((t) => t.status === 'APERTO');
         const closed = paperTrades.filter((t) => t.status === 'CHIUSO');
@@ -359,8 +377,9 @@ export function TestRoom3DScene(props: Props) {
           x.fillStyle = t.pnlEur >= 0 ? '#34d399' : '#f87171';
           x.fillText(`${t.pnlEur >= 0 ? '+' : ''}${t.pnlEur.toFixed(2)}`, 272, y);
         });
-        scrRight.t.needsUpdate = true;
+        x.restore();
       }
+      atlasTex.needsUpdate = true; // un solo upload per i 3 monitor
     };
     drawScreens();
     const screenTimer = window.setInterval(drawScreens, 2000);
@@ -382,37 +401,70 @@ export function TestRoom3DScene(props: Props) {
       S(M.dark, 0.04, chair.x + Math.cos(a) * 0.36, 0.04, chair.z + Math.sin(a) * 0.36);
     }
 
-    // ---- Lampada ad arco nera, luce calda sul tappeto lounge (1 luce dinamica)
-    C(M.blackMetal, 0.3, 0.34, 0.05, -3.35, 0.025, 2.35, 24);
+    // ---- Lounge: UN loungeGroup, origine al centro del tappeto.
+    // Coordinate locali condivise: divano tangente alla parete sinistra,
+    // tavolino centrato davanti, lampada ad arco sul lato esterno.
+    const loungeGroup = new THREE.Group(); loungeGroup.name = 'loungeGroup';
+    loungeGroup.position.set(-2.55, 0, 0.95);
+    scene.add(loungeGroup);
+    const loungeBag = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const lpush = (mat: THREE.Material, geo: THREE.BufferGeometry, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+      geo.applyMatrix4(new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y, z),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+        new THREE.Vector3(1, 1, 1),
+      ));
+      const arr = loungeBag.get(mat) ?? []; arr.push(geo); loungeBag.set(mat, arr);
+    };
+    const LB = (mat: THREE.Material, w: number, h: number, d: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) =>
+      lpush(mat, new THREE.BoxGeometry(w, h, d), x, y, z, rx, ry, rz);
+    const LC = (mat: THREE.Material, rt: number, rb: number, h: number, x = 0, y = 0, z = 0, seg = 18, rx = 0, ry = 0, rz = 0) =>
+      lpush(mat, new THREE.CylinderGeometry(rt, rb, h, seg), x, y, z, rx, ry, rz);
+    // Tappeto centrato (origine del gruppo) + bordo oro
+    LC(M.rug, 1.05, 1.05, 0.02, 0, 0.01, 0, 32);
+    LC(M.gold, 1.06, 1.06, 0.012, 0, 0.006, 0, 32);
+    // Divano tangente alla parete (schienale a x locale -0.87, margine dalla parete)
+    LB(M.fabric, 1.7, 0.34, 0.78, -0.45, 0.34, 0, 0, Math.PI / 2, 0);
+    LB(M.fabric, 1.7, 0.55, 0.2, -0.87, 0.72, 0, 0, Math.PI / 2, 0);
+    for (const sd of [-1, 1]) LB(M.fabric, 0.78, 0.3, 0.2, -0.45, 0.62, sd * 0.78);
+    LB(M.leather, 0.42, 0.42, 0.12, -0.68, 0.72, -0.35, 0.15, 0.3, 0.1);
+    // Tavolino centrato davanti al divano, sul tappeto
+    LC(M.walnut, 0.34, 0.34, 0.04, 0.2, 0.42, 0, 24);
+    LC(M.blackMetal, 0.03, 0.03, 0.4, 0.2, 0.2, 0, 10);
+    LC(M.blackMetal, 0.2, 0.22, 0.03, 0.2, 0.015, 0, 20);
+    // Lampada ad arco: base sul lato esterno (oltre il bracciolo nord), arco sopra il tappeto
+    LC(M.blackMetal, 0.3, 0.34, 0.05, -0.8, 0.025, 1.25, 24);
     {
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-3.35, 0.05, 2.35),
-        new THREE.Vector3(-3.35, 1.9, 2.35),
-        new THREE.Vector3(-3.05, 2.25, 2.1),
-        new THREE.Vector3(-2.45, 2.2, 1.7),
+        new THREE.Vector3(-0.8, 0.05, 1.25),
+        new THREE.Vector3(-0.8, 1.9, 1.25),
+        new THREE.Vector3(-0.55, 2.25, 1.05),
+        new THREE.Vector3(0.05, 2.2, 0.75),
       ]);
-      push(M.blackMetal, new THREE.TubeGeometry(curve, 24, 0.028, 8));
+      lpush(M.blackMetal, new THREE.TubeGeometry(curve, 24, 0.028, 8));
     }
-    C(M.blackMetal, 0.09, 0.19, 0.24, -2.42, 2.08, 1.68, 20, 0.5, 0, -0.35);
+    LC(M.blackMetal, 0.09, 0.19, 0.24, 0.08, 2.08, 0.72, 20, 0.5, 0, -0.35);
+    for (const [mat, geos] of loungeBag) {
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (!merged) continue;
+      const mesh = new THREE.Mesh(merged, mat);
+      mesh.castShadow = true; mesh.receiveShadow = true;
+      loungeGroup.add(mesh);
+    }
+    loungeBag.clear();
     const bulb = new THREE.Mesh(
       new THREE.SphereGeometry(0.055, 12, 8),
       new THREE.MeshBasicMaterial({ color: 0xffe2ae }),
     );
-    bulb.position.set(-2.4, 2.0, 1.66); scene.add(bulb);
+    bulb.position.set(0.1, 2.0, 0.7); loungeGroup.add(bulb);
     const lamp = new THREE.SpotLight(0xffd9a0, 60, 13, Math.PI / 3.1, 0.6, 1.6);
-    lamp.position.set(-2.4, 2.05, 1.66);
-    lamp.target.position.set(-1.7, 0, 0.9);
+    lamp.position.set(0.1, 2.05, 0.7);
+    lamp.target.position.set(0.2, 0, 0);
     lamp.castShadow = true;
     lamp.shadow.mapSize.set(budget.shadowMapPx, budget.shadowMapPx);
-    scene.add(lamp, lamp.target);
+    loungeGroup.add(lamp, lamp.target);
 
-    // Divano lounge + tavolino + pianta
-    B(M.fabric, 1.7, 0.34, 0.78, -3.0, 0.34, 0.95, 0, Math.PI / 2, 0);
-    B(M.fabric, 1.7, 0.55, 0.2, -3.42, 0.72, 0.95, 0, Math.PI / 2, 0);
-    for (const s of [-1, 1]) B(M.fabric, 0.2, 0.3, 0.78, -3.0, 0.62, 0.95 + s * 0.78);
-    B(M.leather, 0.42, 0.42, 0.12, -3.25, 0.72, 0.62, 0.15, 0.3, 0.1);
-    C(M.walnut, 0.34, 0.34, 0.04, -2.35, 0.42, 0.95, 24);
-    C(M.blackMetal, 0.03, 0.03, 0.4, -2.35, 0.2, 0.95, 10);
     C(M.dark, 0.26, 0.2, 0.42, 3.45, 0.21, 2.3, 20);
     for (let i = 0; i < 10; i++) {
       push(M.leaf, new THREE.ConeGeometry(0.09, 0.95, 5),
@@ -546,9 +598,15 @@ export function TestRoom3DScene(props: Props) {
     let raf = 0, lastT = performance.now(), lastStats = 0, lastQuality = performance.now(), tier = 0, fpsEma = 60;
     let wasNear = false, lastNearCheck = 0;
     const colliders = [
-      { x: -3.35, z: 2.35, r: 0.45 }, { x: 0, z: -2.05, r: 1.05 }, { x: chair.x, z: chair.z, r: 0.42 },
+      { x: -3.35, z: 2.2, r: 0.45 }, { x: 0, z: -2.05, r: 1.05 }, { x: chair.x, z: chair.z, r: 0.42 },
       { x: 3.45, z: 2.3, r: 0.45 }, { x: -3.0, z: 0.95, r: 0.85 },
     ];
+    // Vettori preallocati: zero allocazioni per frame/transizione (niente picchi FPS).
+    const vFwd = new THREE.Vector3(), vRight = new THREE.Vector3(), vMove = new THREE.Vector3();
+    const vLook = new THREE.Vector3(), vCam = new THREE.Vector3(), vSeat = new THREE.Vector3(
+      PRIVATE_SUITE.seatedCamera.x, PRIVATE_SUITE.seatedCamera.y, PRIVATE_SUITE.seatedCamera.z);
+    const vSeatLook = new THREE.Vector3(), vIntro = new THREE.Vector3(portrait ? 3.1 : 3.45, 2.35, 2.55);
+    let seatedSince = 0, wasSeated = false;
     const tick = () => {
       raf = requestAnimationFrame(tick);
       if (document.hidden) { lastT = performance.now(); return; }
@@ -579,6 +637,7 @@ export function TestRoom3DScene(props: Props) {
       });
 
       const isSeated = seatedRef.current;
+      const seatTransition = isSeated && now - seatedSince < 700;
       owner.group.visible = !isSeated;
       if (now - lastNearCheck > 200) {
         lastNearCheck = now;
@@ -588,15 +647,15 @@ export function TestRoom3DScene(props: Props) {
       }
 
       if (!isSeated) {
-        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
-        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const fwd = vFwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const right = vRight.set(Math.cos(yaw), 0, -Math.sin(yaw));
         let ix = ((keys.has('KeyD') || keys.has('ArrowRight')) ? 1 : 0) - ((keys.has('KeyA') || keys.has('ArrowLeft')) ? 1 : 0) + joyRef.current.x;
         let iz = ((keys.has('KeyW') || keys.has('ArrowUp')) ? 1 : 0) - ((keys.has('KeyS') || keys.has('ArrowDown')) ? 1 : 0) - joyRef.current.y;
         const mag = Math.hypot(ix, iz);
         if (mag > 1) { ix /= mag; iz /= mag; }
         const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || mag > 0.93;
         const speed = (run ? 4.6 : 2.4) * Math.min(1, mag);
-        const move = new THREE.Vector3().addScaledVector(fwd, iz).addScaledVector(right, ix);
+        const move = vMove.set(0, 0, 0).addScaledVector(fwd, iz).addScaledVector(right, ix);
         if (mag > 0.08 && move.lengthSq() > 0) {
           move.normalize();
           const prevX = owner.group.position.x, prevZ = owner.group.position.z, prevY = owner.group.position.y;
@@ -630,14 +689,14 @@ export function TestRoom3DScene(props: Props) {
         } else owner.setWalk(now / 1000, 0);
 
         if (joyRef.current.x || joyRef.current.y) introView = false;
-        const look = new THREE.Vector3(owner.group.position.x, owner.group.position.y + 1.45, owner.group.position.z);
+        const look = vLook.set(owner.group.position.x, owner.group.position.y + 1.45, owner.group.position.z);
         const horiz = Math.cos(pitch) * camDist;
-        const camTarget = new THREE.Vector3(look.x - fwd.x * horiz, look.y + Math.sin(pitch) * camDist + 0.35, look.z - fwd.z * horiz);
+        const camTarget = vCam.set(look.x - fwd.x * horiz, look.y + Math.sin(pitch) * camDist + 0.35, look.z - fwd.z * horiz);
         camTarget.x = THREE.MathUtils.clamp(camTarget.x, -W / 2 + 0.35, W / 2 - 0.35);
         camTarget.z = THREE.MathUtils.clamp(camTarget.z, -D / 2 + 0.35, D / 2 - 0.35);
         camTarget.y = THREE.MathUtils.clamp(camTarget.y, 0.55, H - 0.18);
         if (introView) {
-          camera.position.lerp(new THREE.Vector3(portrait ? 3.1 : 3.45, 2.35, 2.55), 1 - Math.exp(-dt * 5));
+          camera.position.lerp(vIntro, 1 - Math.exp(-dt * 5));
           camera.lookAt(-0.55, 0.85, -1.5);
         } else {
           camera.position.lerp(camTarget, 1 - Math.exp(-dt * 8));
@@ -645,9 +704,9 @@ export function TestRoom3DScene(props: Props) {
         }
       } else {
         // Seduto: prima persona dietro i monitor, transizione fluida.
-        const seatCam = new THREE.Vector3(PRIVATE_SUITE.seatedCamera.x, PRIVATE_SUITE.seatedCamera.y, PRIVATE_SUITE.seatedCamera.z);
-        camera.position.lerp(seatCam, 1 - Math.exp(-dt * 4.5));
-        const lookTarget = new THREE.Vector3(
+        if (!wasSeated) { seatedSince = now; keys.clear(); joyRef.current.x = 0; joyRef.current.y = 0; }
+        camera.position.lerp(vSeat, 1 - Math.exp(-dt * 4.5));
+        const lookTarget = vSeatLook.set(
           Math.sin(lookYaw) * 2.2,
           PRIVATE_SUITE.seatedCamera.y - 0.04 + lookPitch * 1.6,
           PRIVATE_SUITE.monitorZ,
@@ -655,6 +714,7 @@ export function TestRoom3DScene(props: Props) {
         camera.lookAt(lookTarget);
       }
 
+      wasSeated = isSeated;
       for (const slot of prints) {
         if (slot.life > 0) {
           slot.life = Math.max(0, slot.life - dt / 5);
@@ -663,7 +723,7 @@ export function TestRoom3DScene(props: Props) {
         }
       }
       renderer.render(scene, camera);
-      if (statsRef.current && now - lastStats > 500) {
+      if (statsRef.current && !seatTransition && now - lastStats > 500) {
         lastStats = now;
         const stats = frameStats(samples);
         const verdict = fpsVerdict(stats, quality.targetFps);
